@@ -135,6 +135,8 @@ export const CALENDAR_LIMITS = {
   rangeDays: 62,
   undated: 50,
   title: 300,
+  /** O texto de um item no painel (T34745). */
+  text: 20_000,
   /** A duração mais longa de um item com hora: o `calendar.create` e o `calendar.update` recusam mais, e o esticar
    *  da tela para nela (#480). */
   spanHours: 24,
@@ -160,11 +162,11 @@ export interface CalendarCreate {
   repeat?: CalendarRepeat | null;
 }
 
-/** O que o `calendar.delete` devolve (T34753): o item que saiu e a nota que mudou. */
-export interface CalendarDeleted {
-  id: string;
-  path: string;
-}
+/**
+ * O que o `calendar.delete` devolve: o item que saiu e a nota que mudou (T34753), com o Desfazer da tela (T34745). É o
+ * mesmo `CalendarUndo`; o nome fica para a ferramenta do agente.
+ */
+export type CalendarDeleted = CalendarUndo;
 
 /** O que o `calendar.update` muda: arrastar (start/end), esticar (end), Feito (done), o aviso e o resto. */
 export interface CalendarUpdate {
@@ -178,10 +180,81 @@ export interface CalendarUpdate {
   kind?: CalendarKind;
   repeat?: CalendarRepeat | null;
   /**
+   * O projeto (T34745): a linha sai da nota onde está e vai para `<projeto>/Pendências.md` (ou `Calendário.md` com
+   * `null`), igual à que o `calendar.create` escreve. Só nas linhas: uma nota com `agenda:` muda de pasta pelas Notas.
+   */
+  project?: string | null;
+  /**
    * Só esta vez (#485): numa vez de uma repetição, com o `start`, a vez ganha um `⏭` e uma linha avulsa logo abaixo
    * leva a vez para o `start` novo. A série e a hora dela não mudam. É o Sim da sugestão "atrasada".
    */
   only?: boolean;
+  /**
+   * O texto do item (T34745), sozinho: numa linha, as linhas embaixo dela (com recuo; as em branco saem, porque uma
+   * linha em branco acaba o bloco); numa nota com `agenda:`, o corpo inteiro. O frontmatter e a linha do item ficam.
+   */
+  text?: string;
+}
+
+/**
+ * O que o `calendar.delete` apaga (T34745). Numa vez de uma repetição, `only` tira só aquela vez (um `⏭`); sem ele, sai
+ * a série inteira. A nota com `agenda:` fica: sai só o `agenda:` (e o `aviso:`) do frontmatter.
+ */
+export interface CalendarDelete {
+  id: string;
+  only?: boolean;
+}
+
+/**
+ * O Desfazer de um apagar (T34745): o trecho da nota que mudou, para o `calendar.restore` pôr de volta. `removed` são as
+ * linhas que saíram em `at` (0-based), `added` as que entraram no lugar, e `prev` a linha logo acima, para achar o
+ * lugar se a nota mudou em cima.
+ */
+export interface CalendarUndo {
+  /** O item que saiu (o id que o `calendar.delete` recebeu). */
+  id: string;
+  path: string;
+  at: number;
+  removed: string[];
+  added: string[];
+  prev: string | null;
+}
+
+/** O recuo de uma linha, com o tab valendo 4. */
+const indentOf = (s: string) => /^[ \t]*/.exec(s)![0].replace(/\t/g, "    ").length;
+
+/** O fim (exclusivo) do bloco de um item: a linha dele e as de baixo com recuo maior, o texto que ele leva (T34745). */
+export function blockEndOf(lines: readonly string[], line: number): number {
+  const own = indentOf(lines[line] ?? "");
+  let end = line + 1;
+  while (end < lines.length && lines[end]!.trim() && indentOf(lines[end]!) > own) end++;
+  return end;
+}
+
+/** A primeira linha do corpo, depois do frontmatter; 0 sem ele. */
+export function bodyStartOf(lines: readonly string[]): number {
+  if (lines[0]?.replace(/\r$/, "") !== "---") return 0;
+  const k = lines.findIndex((l, i) => i > 0 && l.replace(/\r$/, "") === "---");
+  return k < 0 ? 0 : k + 1;
+}
+
+/**
+ * O texto de um item (T34745), o que o painel mostra para editar: numa linha, as linhas embaixo dela com recuo maior,
+ * sem o recuo em comum; numa nota com `agenda:` (`line` null), o corpo, sem o frontmatter e as linhas em branco do
+ * começo e do fim.
+ */
+export function itemTextOf(text: string, line: number | null): string {
+  const lines = text.split("\n").map((l) => l.replace(/\r$/, ""));
+  if (line === null) {
+    const body = lines.slice(bodyStartOf(lines));
+    while (body.length && !body[0]!.trim()) body.shift();
+    while (body.length && !body[body.length - 1]!.trim()) body.pop();
+    return body.join("\n");
+  }
+  const kids = lines.slice(line + 1, blockEndOf(lines, line));
+  if (!kids.length) return "";
+  const cut = Math.min(...kids.map((l) => /^[ \t]*/.exec(l)![0].length));
+  return kids.map((l) => l.slice(cut)).join("\n");
 }
 
 // ---------------------------------------------------------------- datas
@@ -365,6 +438,43 @@ export function formatWhen(
  * Troca, no texto de um item, só o que mudou: a data, o tipo, o aviso ou a repetição. O resto da linha (links, ênfase,
  * outras tags) fica como estava. Um pedaço que a linha não tinha vai no fim.
  */
+/** Onde começa o 1º pedaço do item na linha (a data, a tag do tipo, o aviso, a repetição, o ⏭); sem nenhum, o fim. */
+function firstToken(rest: string): number {
+  let at = rest.length;
+  const seen = (m: RegExpExecArray | null) => {
+    if (m) at = Math.min(at, m.index + m[1]!.length);
+  };
+  for (const re of [WHEN, BELL, MUTE, REPEAT]) seen(re.exec(rest));
+  for (const m of rest.matchAll(SKIP)) seen(m);
+  for (const m of rest.matchAll(TAG)) if (KIND_TAGS[m[2]!.toLowerCase()]) seen(m);
+  return at;
+}
+
+/** Os pedaços da pessoa que um título novo não pode levar embora: os `[[links]]` e as tags que não são do tipo. */
+const KEEP = /\[\[[^\]]+\]\]|(?<=^|\s)#[\p{L}][\p{L}\d_/-]*/gu;
+
+/**
+ * Um título novo (#527) troca só o começo da linha, até o 1º pedaço do item; o que vem depois (a data, as tags, os
+ * `[[links]]`, o texto) fica. O cartão mostra o título inteiro, com o texto de depois da data, e o devolve junto: ele não
+ * entra duas vezes. Um link ou uma tag do começo que o título novo não traz continua na linha, no fim do título.
+ */
+function retitle(rest: string, title: string): string {
+  const norm = (t: string) => t.replace(/\s+/g, " ").trim();
+  const at = firstToken(rest);
+  const lead = rest.slice(0, at);
+  const tail = rest.slice(at);
+  // O texto da pessoa depois do 1º pedaço; sem data na linha, uma data de mentira só para a leitura.
+  const read = parseWhen(`x ${tail}`) ?? parseWhen(`x ${tail} @ 2026-01-01`);
+  const after = norm(read?.title.replace(/^x\b/, "") ?? "");
+  let head = norm(title);
+  if (after && head.endsWith(` ${after}`)) head = head.slice(0, -after.length - 1);
+  else if (after && head === after) head = "";
+  const kept = (lead.match(KEEP) ?? []).filter((k) => !` ${head} `.includes(k) && !` ${after} `.includes(` ${k} `));
+  head = norm([head, ...kept].join(" "));
+  if (!tail) return head;
+  return `${head}${/^\s/.test(tail) ? "" : " "}${tail}`;
+}
+
 export function rewriteWhen(
   rest: string,
   patch: { title?: string; start?: string; end?: string | null; allDay?: boolean; kind?: CalendarKind; notify?: CalendarNotify | null; repeat?: CalendarRepeat | null; skip?: readonly string[] },
@@ -375,23 +485,7 @@ export function rewriteWhen(
   const add = (s: string) => {
     out = `${out.replace(/\s+$/, "")} ${s}`;
   };
-  if (patch.title !== undefined) {
-    // Um título novo troca o texto todo: os pedaços do item voltam do zero.
-    const base = cur ?? { kind: null, start: patch.start ?? "", end: null, allDay: true, notify: null, repeat: null, skip: [] };
-    return formatWhen(
-      {
-        title: patch.title,
-        kind: patch.kind ?? base.kind ?? "task",
-        start: patch.start ?? base.start,
-        end: patch.end !== undefined ? patch.end : base.end,
-        allDay: patch.allDay ?? base.allDay,
-        notify: patch.notify !== undefined ? patch.notify : base.notify,
-        repeat: patch.repeat !== undefined ? patch.repeat : base.repeat,
-        skip: patch.skip ?? base.skip,
-      },
-      locale,
-    );
-  }
+  if (patch.title !== undefined) out = retitle(rest, patch.title);
   if (patch.start !== undefined || patch.end !== undefined || patch.allDay !== undefined) {
     const allDay = patch.allDay ?? cur?.allDay ?? true;
     const start = patch.start ?? cur?.start ?? "";

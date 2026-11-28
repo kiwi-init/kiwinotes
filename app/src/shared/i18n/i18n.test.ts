@@ -90,6 +90,7 @@ describe("catálogo", () => {
     "calendar.view.agenda": "palavra igual nas duas",
     "calendar.tab.item": "palavra igual nas duas",
     "calendar.more": "só o parâmetro",
+    "calendar.notify.otherHint": "exemplos de antecedência, com as unidades que valem nas duas (m, h, d)",
     "calendarKiwi.alert.title": "só o molde, as palavras vêm traduzidas",
     "calendarKiwi.alert.bodyProject": "só o molde, as palavras vêm traduzidas",
     "calendarKiwi.alert.speech": "só o molde, as palavras vêm traduzidas",
