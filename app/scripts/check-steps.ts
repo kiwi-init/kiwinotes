@@ -1,0 +1,115 @@
+// O filtro de passos dos roteiros de tela (T35326, harry #35304): o bench é um só, e cada um roda só os passos da sua
+// task. `ONLY=3a,4e` roda só esses passos, com o mesmo preparo (as notas inventadas e a aba aberta); `LANG_ONLY=pt` roda
+// uma língua só. Sem as duas, roda tudo, como antes. Cada passo marca o tempo dele, e a saída diz qual pesa.
+
+export interface StepSpec {
+  id: string;
+  /** O que o passo diz, para a lista de passos na ajuda. */
+  what: string;
+  /** Passos que deixam o estado de que este precisa (na mesma língua): entram junto no `ONLY`. */
+  needs?: readonly string[];
+}
+
+export interface StepEnv {
+  ONLY?: string;
+  LANG_ONLY?: string;
+}
+
+interface Lap {
+  id: string;
+  lang: string;
+  ms: number;
+}
+
+/** O `ONLY` com as dependências de cada passo, ou `null` (todos). Um id que não existe é erro, para o filtro nunca rodar nada calado. */
+export function expandOnly(specs: readonly StepSpec[], only: string | undefined): Set<string> | null {
+  const ids = (only ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (!ids.length) return null;
+  const byId = new Map(specs.map((s) => [s.id, s]));
+  const unknown = ids.filter((id) => !byId.has(id));
+  if (unknown.length) throw new Error(`ONLY: passo desconhecido ${unknown.join(", ")}. Os passos: ${specs.map((s) => s.id).join(", ")}`);
+  const out = new Set<string>();
+  const add = (id: string) => {
+    if (out.has(id)) return;
+    out.add(id);
+    for (const n of byId.get(id)?.needs ?? []) add(n);
+  };
+  ids.forEach(add);
+  return out;
+}
+
+/** As línguas da rodada: `LANG_ONLY=pt` ou `en`, ou as duas. */
+export function langsOf(all: readonly string[], langOnly: string | undefined): string[] {
+  const l = langOnly?.trim();
+  if (!l) return [...all];
+  if (!all.includes(l)) throw new Error(`LANG_ONLY: "${l}" não é uma das línguas (${all.join(", ")})`);
+  return [l];
+}
+
+export class Steps {
+  readonly only: Set<string> | null;
+  readonly langs: string[];
+  private lap: { id: string; lang: string; t0: number } | null = null;
+  private readonly laps: Lap[] = [];
+  private readonly done = new Set<string>();
+  readonly skipped: string[] = [];
+
+  constructor(
+    readonly specs: readonly StepSpec[],
+    allLangs: readonly string[],
+    env: StepEnv = { ONLY: process.env.ONLY, LANG_ONLY: process.env.LANG_ONLY },
+    private readonly now: () => number = () => performance.now(),
+  ) {
+    this.only = expandOnly(specs, env.ONLY);
+    this.langs = langsOf(allLangs, env.LANG_ONLY);
+  }
+
+  /** O passo entra nesta rodada (o `ONLY` vazio quer todos). */
+  wants(id: string): boolean {
+    if (!this.specs.some((s) => s.id === id)) throw new Error(`passo sem cadastro: ${id}`);
+    return !this.only || this.only.has(id);
+  }
+
+  /**
+   * Começa o passo, se ele entra: fecha a volta do anterior e abre a dele. `always`: o passo é também o preparo dos
+   * outros (abrir a aba), e roda sempre; o tempo dele conta igual.
+   */
+  run(id: string, lang: string, opts: { always?: boolean } = {}): boolean {
+    this.end();
+    if (!opts.always && !this.wants(id)) return false;
+    this.lap = { id, lang, t0: this.now() };
+    this.done.add(`${lang}:${id}`);
+    return true;
+  }
+
+  /** O passo `id` já rodou nesta execução, na língua `lang`. */
+  ran(id: string, lang: string): boolean {
+    return this.done.has(`${lang}:${id}`);
+  }
+
+  /** Um passo que precisa de outro de outra língua (o en do 4c lê o que o pt esticou): sem ele, fica de fora, dito na saída. */
+  after(id: string, lang: string, other: string): boolean {
+    if (this.ran(id, other)) return true;
+    this.skipped.push(`${lang} ${id}: pulado, precisa do ${id} do ${other} na mesma execução`);
+    return false;
+  }
+
+  /** Fecha a volta aberta (o fim de uma língua, ou o fim do roteiro). */
+  end(): void {
+    if (!this.lap) return;
+    this.laps.push({ id: this.lap.id, lang: this.lap.lang, ms: this.now() - this.lap.t0 });
+    this.lap = null;
+  }
+
+  /** As linhas de tempo, na ordem em que rodaram, e o total. */
+  report(): string[] {
+    this.end();
+    const s = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+    const total = this.laps.reduce((a, l) => a + l.ms, 0);
+    return [
+      ...this.laps.map((l) => `tempo  ${l.lang.padEnd(5)} ${l.id.padEnd(4)} ${s(l.ms).padStart(7)}`),
+      `tempo  total      ${s(total).padStart(7)}${this.only ? `  (ONLY=${[...this.only].join(",")})` : ""}`,
+      ...this.skipped,
+    ];
+  }
+}

@@ -16,12 +16,15 @@
 //   respondendo, com a resposta debaixo dela; o × fecha. Com um vídeo curto da animação.
 // Os prints de cada vista, em pt e en, e um vídeo da ida e da volta do painel largo.
 // Da raiz do app: `bun scripts/calendar-ui-check.ts [pasta]`. Pegue `kiwi lock bench`.
+// Só alguns passos (T35326): `ONLY=3a,4e bun scripts/calendar-ui-check.ts [pasta]`, com o mesmo preparo; `LANG_ONLY=pt`
+// roda uma língua só. Os passos e o que cada um precisa estão no `STEPS`; a saída termina com o tempo de cada passo.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { webkit, type Page } from "playwright-core";
 import { fakeRegistry } from "../src/agent/fake/registry";
+import { Steps, type StepSpec } from "./check-steps";
 import { connect, request } from "./cli";
 import { openWindow, type UiContext } from "./ui-page";
 
@@ -122,6 +125,31 @@ async function hoverCard(p: Page, title: string) {
   assert.ok(card.x + card.width - (xp.x + xp.width) < card.width / 4, "o ⤢ fica à direita");
 }
 
+/** Os passos, na ordem em que rodam. O 1 abre a aba, e roda sempre: é o preparo dos outros. */
+const STEPS: StepSpec[] = [
+  { id: "1", what: "a aba depois de Ditado, na Semana" },
+  { id: "2", what: "as quatro vistas e as cabeças de data (#494)" },
+  { id: "3", what: "o hover, o ⤢ e o ⤡, e o aviso livre (T34753)" },
+  { id: "3a", what: "lado a lado, o +N e o Dia estreito (ponto 9)" },
+  { id: "3b", what: "o filtro por projeto e por tipo (T32408)" },
+  { id: "3d", what: "o rodapé do + Novo (#492)" },
+  { id: "3c", what: "editar à mão, apagar e o Desfazer, e a repetição (T34745)" },
+  { id: "5", what: "criar no vazio e a borda de cima (T34748)" },
+  { id: "4a", what: "arrastar e esticar (só pt)" },
+  { id: "4c", what: "esticar além de 24 h (pt) e o (+1 day) dele (en)", needs: ["4a"] },
+  { id: "4d", what: "o Sim da atrasada numa repetição (#485, só pt)" },
+  { id: "4e", what: "as Ligações e o Adiar numa vez (#530, #532, só pt)" },
+  { id: "4f", what: "a faixa do dia todo com teto (10.8, só pt)" },
+  { id: "4b", what: "o + Novo: o título com tag ou data, criar, e o Mês seguinte (#491, #493)" },
+  { id: "4g", what: "o link da nota no cartão (só pt)" },
+  { id: "4h", what: "a Semana da Início abre o calendário (só pt)" },
+  { id: "7", what: "a barra Peça ao Kiwi, com o agente falso, e o vídeo dela (T34755)" },
+  { id: "6", what: "o vídeo do painel largo" },
+];
+/** Os passos da 1ª rodada (uma janela por língua): sem nenhum deles no ONLY, ela não abre. */
+const LOOP1 = STEPS.map((s) => s.id).filter((id) => id !== "7" && id !== "6");
+const steps = new Steps(STEPS, ["pt", "en"]);
+
 const browser = await webkit.launch({ headless: true });
 const checks: string[] = [];
 try {
@@ -145,7 +173,8 @@ try {
   await invoke("notes.create", { folder: "Oficina", title: "Edição", content: `# Edição\n\n- [ ] Pintar a cerca @ ${day(0)} 08:00\n- [ ] Trocar a lâmpada @ ${day(0)} 12:00\n- [ ] Lavar o carro @ ${day(0)} 18:00\n- [ ] Podar a roseira @ ${day(0)} 20:00\n` });
   await invoke("settings.set", { kiwicat: { overlay: false, show: true } });
 
-  for (const lang of ["pt", "en"] as const) {
+  // Sem nenhum passo da 1ª rodada no ONLY, ela nem abre a janela.
+  for (const lang of LOOP1.some((id) => steps.wants(id)) ? (steps.langs as ("pt" | "en")[]) : []) {
     await invoke("settings.set", { language: lang });
     const shots = join(out, lang);
     mkdirSync(shots, { recursive: true });
@@ -153,6 +182,7 @@ try {
     const p = w.page;
     try {
       // 1. A aba vem depois de Ditado e abre na Semana, com o painel do Kiwi.
+      steps.run("1", lang, { always: true });
       const order = await p.locator('[role="tab"][data-section]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.section));
       assert.equal(order[order.indexOf("dictation") + 1], "calendar", `a ordem das abas: ${order}`);
       await tab(p, "calendar").click();
@@ -170,49 +200,53 @@ try {
       checks.push(`${lang}: a aba Calendário depois de Ditado, com a pílula nela, na Semana, com os itens e o painel do Kiwi`);
 
       // 2. Cada vista, com o print.
-      for (const v of VIEWS) {
-        await view(p, v);
-        if (v !== "month") await p.waitForSelector(item("Revisar o orçamento"));
-        if (v === "day" || v === "week") await show(p, "Revisar o orçamento");
-        await p.screenshot({ path: join(shots, `${v}.png`) });
-        // As cabeças de data saem como o `format.ts` as escreve, só com a 1ª maiúscula: nenhum CSS muda o texto. Em pt,
-        // o `capitalize` punha "Sexta-Feira, 27 De Novembro" na Agenda (#494).
-        const heads = await p.locator(`${pane} .kn-cal-dayhead, ${pane} .kn-cal-month-head span, ${pane} .kn-cal-agenda-day h3`).evaluateAll((els) =>
-          // Sem os espaços: o número do dia é um item do flex, e o innerText põe uma quebra entre ele e o nome.
-          els.map((e) => ({ shown: (e as HTMLElement).innerText.replace(/\s+/g, ""), text: (e.textContent ?? "").replace(/\s+/g, "") })),
-        );
-        assert.ok(heads.length > 0, `${lang}/${v}: nenhuma cabeça de data`);
-        for (const h of heads) assert.equal(h.shown, h.text, `${lang}/${v}: a cabeça de data saiu diferente do texto (#494)`);
+      if (steps.run("2", lang)) {
+        for (const v of VIEWS) {
+          await view(p, v);
+          if (v !== "month") await p.waitForSelector(item("Revisar o orçamento"));
+          if (v === "day" || v === "week") await show(p, "Revisar o orçamento");
+          await p.screenshot({ path: join(shots, `${v}.png`) });
+          // As cabeças de data saem como o `format.ts` as escreve, só com a 1ª maiúscula: nenhum CSS muda o texto. Em pt,
+          // o `capitalize` punha "Sexta-Feira, 27 De Novembro" na Agenda (#494).
+          const heads = await p.locator(`${pane} .kn-cal-dayhead, ${pane} .kn-cal-month-head span, ${pane} .kn-cal-agenda-day h3`).evaluateAll((els) =>
+            // Sem os espaços: o número do dia é um item do flex, e o innerText põe uma quebra entre ele e o nome.
+            els.map((e) => ({ shown: (e as HTMLElement).innerText.replace(/\s+/g, ""), text: (e.textContent ?? "").replace(/\s+/g, "") })),
+          );
+          assert.ok(heads.length > 0, `${lang}/${v}: nenhuma cabeça de data`);
+          for (const h of heads) assert.equal(h.shown, h.text, `${lang}/${v}: a cabeça de data saiu diferente do texto (#494)`);
+        }
+        await view(p, "week");
+        checks.push(`${lang}: Dia · Semana · Mês · Agenda, com um print de cada, e as cabeças de data como o format.ts as escreve (#494)`);
       }
-      await view(p, "week");
-      checks.push(`${lang}: Dia · Semana · Mês · Agenda, com um print de cada, e as cabeças de data como o format.ts as escreve (#494)`);
 
       // 3. O hover, o ⤢ e o ⤡.
-      await hoverCard(p, "Revisão do Projeto X");
-      await p.screenshot({ path: join(shots, "hover.png") });
-      await p.locator(`${pane} .kn-cal-card .kn-cal-expand`).click();
-      await wide(p, "open");
-      assert.equal(await p.locator(`${pane} .kn-cal-item[data-open]`).count(), 1, "o item aberto fica marcado");
-      for (const t of ["item", "note", "links"]) assert.equal(await p.locator(`${pane} .kn-cal-wide [role="tab"][data-tab="${t}"]`).count(), 1, `a aba ${t}`);
-      await p.screenshot({ path: join(shots, "largo.png") });
-      await p.locator(`${pane} .kn-cal-collapse`).click();
-      await wide(p, "gone");
+      if (steps.run("3", lang)) {
+        await hoverCard(p, "Revisão do Projeto X");
+        await p.screenshot({ path: join(shots, "hover.png") });
+        await p.locator(`${pane} .kn-cal-card .kn-cal-expand`).click();
+        await wide(p, "open");
+        assert.equal(await p.locator(`${pane} .kn-cal-item[data-open]`).count(), 1, "o item aberto fica marcado");
+        for (const t of ["item", "note", "links"]) assert.equal(await p.locator(`${pane} .kn-cal-wide [role="tab"][data-tab="${t}"]`).count(), 1, `a aba ${t}`);
+        await p.screenshot({ path: join(shots, "largo.png") });
+        await p.locator(`${pane} .kn-cal-collapse`).click();
+        await wide(p, "gone");
 
-      // 3. (fim) O aviso livre (T34753): o "🔔 50m" da linha sai no cartão como "50 min antes".
-      await show(p, "Pagar a conta");
-      await p.locator(item("Pagar a conta")).first().hover({ position: { x: 8, y: 8 } });
-      const free = lang === "pt" ? "50 min antes" : "50 min before";
-      await p.waitForFunction(([s, t]) => [...document.querySelectorAll(s)].some((e) => e.textContent?.includes(t)), [`${pane} .kn-cal-card .kn-cal-kw`, free] as const, { timeout: 5_000 })
-        .catch(async () => assert.fail(`o aviso no cartão: ${await p.locator(`${pane} .kn-cal-card .kn-cal-kw`).allTextContents()}`));
-      await p.screenshot({ path: join(shots, "aviso-livre.png") });
-      await p.mouse.move(2, 2);
-      await p.waitForSelector(`${pane} .kn-cal-card`, { state: "detached" }).catch(() => {});
-      checks.push(`${lang}: o "🔔 50m" da linha sai no cartão como "${free}" (T34753)`);
-      assert.equal(await p.locator(`${pane} .kn-cal-item[data-open]`).count(), 0, "nenhum item marcado depois do ⤡");
-      checks.push(`${lang}: o hover com um só ⤢ no canto, o painel largo com Item · Nota · Ligações, e o ⤡ de volta`);
+        // 3. (fim) O aviso livre (T34753): o "🔔 50m" da linha sai no cartão como "50 min antes".
+        await show(p, "Pagar a conta");
+        await p.locator(item("Pagar a conta")).first().hover({ position: { x: 8, y: 8 } });
+        const free = lang === "pt" ? "50 min antes" : "50 min before";
+        await p.waitForFunction(([s, t]) => [...document.querySelectorAll(s)].some((e) => e.textContent?.includes(t)), [`${pane} .kn-cal-card .kn-cal-kw`, free] as const, { timeout: 5_000 })
+          .catch(async () => assert.fail(`o aviso no cartão: ${await p.locator(`${pane} .kn-cal-card .kn-cal-kw`).allTextContents()}`));
+        await p.screenshot({ path: join(shots, "aviso-livre.png") });
+        await p.mouse.move(2, 2);
+        await p.waitForSelector(`${pane} .kn-cal-card`, { state: "detached" }).catch(() => {});
+        checks.push(`${lang}: o "🔔 50m" da linha sai no cartão como "${free}" (T34753)`);
+        assert.equal(await p.locator(`${pane} .kn-cal-item[data-open]`).count(), 0, "nenhum item marcado depois do ⤡");
+        checks.push(`${lang}: o hover com um só ⤢ no canto, o painel largo com Item · Nota · Ligações, e o ⤡ de volta`);
+      }
 
       // 3a. Lado a lado (ponto 9, spec #34706): amanhã, pelo Dia e pela Semana dele.
-      {
+      if (steps.run("3a", lang)) {
         const col = `${pane} .kn-cal-col[data-day="${day(1)}"]`;
         const boxes = (titles: string[]) => Promise.all(titles.map(async (t) => {
           const l = p.locator(`${col} .kn-cal-block:has-text("${t}")`);
@@ -323,38 +357,40 @@ try {
       }
 
       // 3b. O filtro (T32408): esconder um projeto e um tipo, na grade e no painel do Kiwi, e ele fica ao recarregar.
-      const gone = (sel: string) => p.waitForSelector(sel, { state: "detached" });
-      const undated = (t: string) => `${pane} .kn-cal-kiwi-undated li:has-text("${t}")`;
-      await p.waitForSelector(undated("Escolher o fornecedor"));
-      await p.locator(`${pane} .kn-cal-projects-bt`).click();
-      await p.locator(`${pane} .kn-cal-projects [data-project="Projeto X"] input`).uncheck();
-      await gone(item("Revisar o orçamento"));
-      await gone(undated("Escolher o fornecedor"));
-      await p.waitForSelector(item("Revisão do Projeto X"));
-      await p.waitForSelector(undated("Levar a geladeira"));
-      assert.equal(await p.locator(`${pane} .kn-cal-projects[data-filtered]`).count(), 1, "o botão mostra que há filtro");
-      await p.screenshot({ path: join(shots, "filtro-projeto.png") });
-      await p.locator(`${pane} .kn-cal-projects [data-project-all] input`).check();
-      await p.waitForSelector(item("Revisar o orçamento"));
-      await p.keyboard.press("Escape");
-      await gone(`${pane} .kn-cal-projects-pop`);
-      const meeting = p.locator(`${pane} .kn-cal-legend [data-kind="meeting"]`);
-      await meeting.click();
-      assert.equal(await meeting.getAttribute("aria-pressed"), "false");
-      await gone(item("Revisão do Projeto X"));
-      await p.waitForSelector(item("Revisar o orçamento"));
-      await p.screenshot({ path: join(shots, "filtro-tipo.png") });
-      await p.reload();
-      await tab(p, "calendar").click();
-      await p.waitForSelector(item("Revisar o orçamento"));
-      assert.equal(await p.locator(`${pane} .kn-cal-legend [data-kind="meeting"]`).getAttribute("aria-pressed"), "false", "o filtro fica ao recarregar");
-      assert.equal(await p.locator(item("Revisão do Projeto X")).count(), 0, "a reunião segue escondida ao recarregar");
-      await p.locator(`${pane} .kn-cal-legend [data-kind="meeting"]`).click();
-      await p.waitForSelector(item("Revisão do Projeto X"));
-      checks.push(`${lang}: o filtro esconde o Projeto X (na grade e no sem data) e as reuniões, e fica ao recarregar`);
+      if (steps.run("3b", lang)) {
+        const gone = (sel: string) => p.waitForSelector(sel, { state: "detached" });
+        const undated = (t: string) => `${pane} .kn-cal-kiwi-undated li:has-text("${t}")`;
+        await p.waitForSelector(undated("Escolher o fornecedor"));
+        await p.locator(`${pane} .kn-cal-projects-bt`).click();
+        await p.locator(`${pane} .kn-cal-projects [data-project="Projeto X"] input`).uncheck();
+        await gone(item("Revisar o orçamento"));
+        await gone(undated("Escolher o fornecedor"));
+        await p.waitForSelector(item("Revisão do Projeto X"));
+        await p.waitForSelector(undated("Levar a geladeira"));
+        assert.equal(await p.locator(`${pane} .kn-cal-projects[data-filtered]`).count(), 1, "o botão mostra que há filtro");
+        await p.screenshot({ path: join(shots, "filtro-projeto.png") });
+        await p.locator(`${pane} .kn-cal-projects [data-project-all] input`).check();
+        await p.waitForSelector(item("Revisar o orçamento"));
+        await p.keyboard.press("Escape");
+        await gone(`${pane} .kn-cal-projects-pop`);
+        const meeting = p.locator(`${pane} .kn-cal-legend [data-kind="meeting"]`);
+        await meeting.click();
+        assert.equal(await meeting.getAttribute("aria-pressed"), "false");
+        await gone(item("Revisão do Projeto X"));
+        await p.waitForSelector(item("Revisar o orçamento"));
+        await p.screenshot({ path: join(shots, "filtro-tipo.png") });
+        await p.reload();
+        await tab(p, "calendar").click();
+        await p.waitForSelector(item("Revisar o orçamento"));
+        assert.equal(await p.locator(`${pane} .kn-cal-legend [data-kind="meeting"]`).getAttribute("aria-pressed"), "false", "o filtro fica ao recarregar");
+        assert.equal(await p.locator(item("Revisão do Projeto X")).count(), 0, "a reunião segue escondida ao recarregar");
+        await p.locator(`${pane} .kn-cal-legend [data-kind="meeting"]`).click();
+        await p.waitForSelector(item("Revisão do Projeto X"));
+        checks.push(`${lang}: o filtro esconde o Projeto X (na grade e no sem data) e as reuniões, e fica ao recarregar`);
+      }
 
-      // O rodapé do + Novo diz o arquivo de verdade: a pendência vai ao Calendário.md, e a Nota vira uma nota nova com o título (#492).
-      {
+      // 3d. O rodapé do + Novo diz o arquivo de verdade: a pendência vai ao Calendário.md, e a Nota vira uma nota nova com o título (#492).
+      if (steps.run("3d", lang)) {
         const where = () => p.locator(`${pane} .kn-cal-newform .kn-cal-where`).innerText();
         await p.locator(`${pane} .kn-cal-new`).click();
         assert.equal(await where(), lang === "pt" ? "Vai para Calendário.md." : "Goes to Calendário.md.");
@@ -371,7 +407,7 @@ try {
 
       // 3c. Editar à mão no cartão e no painel largo, e apagar com o Desfazer (T34745). No Dia de hoje, onde nada vai
       // para o "+N": no en, o item de 24 h que o pt esticou (4c) divide a tarde com os dois daqui, e a Semana esconderia um.
-      {
+      if (steps.run("3c", lang)) {
         await view(p, "day");
         await p.locator(`${pane} .kn-cal-tool > .kn-cal-btn`).first().click();
         await p.waitForSelector(`${pane} .kn-cal-col[data-day="${day(0)}"]`);
@@ -561,7 +597,7 @@ try {
       // 5. Criar no vazio e esticar a borda de cima (spec #34706, ponto 5, T34748), no Dia de hoje: o clique às 9:35 abre o
       // rascunho das 9:30 às 10:00 com o formulário ao lado, e o Enter cria; arrastar das 7:05 às 8:20 marca 7:00–8:30, e o
       // Esc desiste sem gravar; o vazio de um dia do Mês abre o + Novo nele; a borda de cima puxa o começo 1 h para cima.
-      {
+      if (steps.run("5", lang)) {
         const title = lang === "pt" ? "Almoço com o Rui" : "Lunch with Rui";
         const cal = async () => ((await invoke("notes.get", { path: "Calendário.md" }).catch(() => ({ content: "" }))).content as string);
         const calHas = async (re: RegExp, what: string) => {
@@ -750,21 +786,25 @@ try {
 
       if (lang === "en") {
         // O item que o pt esticou até 24 h (4c), em inglês: o bloco e o cartão com o (+1 day) (T34131).
-        await plusOneDay(p, "11:00–11:00 (+1 day)");
-        await p.screenshot({ path: join(shots, "mais-um-dia.png") });
-        checks.push(`${lang}: o item de 24 h mostra 11:00–11:00 (+1 day) no bloco e no cartão`);
+        if (steps.run("4c", lang) && steps.after("4c", lang, "pt")) {
+          await plusOneDay(p, "11:00–11:00 (+1 day)");
+          await p.screenshot({ path: join(shots, "mais-um-dia.png") });
+          checks.push(`${lang}: o item de 24 h mostra 11:00–11:00 (+1 day) no bloco e no cartão`);
+        }
 
         // O motivo do título com a tag do tipo (#493), em inglês; o Cancelar fecha sem criar.
-        await p.locator(`${pane} .kn-cal-new`).click();
-        await p.fill(`${pane} .kn-cal-newform input[name="title"]`, "Plan the #focus block");
-        const why = p.locator(`${pane} .kn-cal-newform .kn-cal-title-problem`);
-        await why.waitFor();
-        assert.equal((await why.textContent())?.trim(), "The title can’t have “#focus”: in the note, it sets the item’s kind, alert, repetition or date.");
-        assert.ok(await p.locator(`${pane} .kn-cal-newform button[type="submit"]`).isDisabled(), "Create is off");
-        await p.locator(`${pane} .kn-cal-newform`).screenshot({ path: join(shots, "titulo-com-tag.png") });
-        await p.locator(`${pane} .kn-cal-newform button[type="button"].kn-cal-btn`).click();
-        assert.equal(await p.locator(`${pane} .kn-cal-newform`).count(), 0, "o Cancelar fecha o + Novo");
-        checks.push(`${lang}: o + Novo com "Plan the #focus block" mostra o motivo em inglês e desliga o Create`);
+        if (steps.run("4b", lang)) {
+          await p.locator(`${pane} .kn-cal-new`).click();
+          await p.fill(`${pane} .kn-cal-newform input[name="title"]`, "Plan the #focus block");
+          const why = p.locator(`${pane} .kn-cal-newform .kn-cal-title-problem`);
+          await why.waitFor();
+          assert.equal((await why.textContent())?.trim(), "The title can’t have “#focus”: in the note, it sets the item’s kind, alert, repetition or date.");
+          assert.ok(await p.locator(`${pane} .kn-cal-newform button[type="submit"]`).isDisabled(), "Create is off");
+          await p.locator(`${pane} .kn-cal-newform`).screenshot({ path: join(shots, "titulo-com-tag.png") });
+          await p.locator(`${pane} .kn-cal-newform button[type="button"].kn-cal-btn`).click();
+          assert.equal(await p.locator(`${pane} .kn-cal-newform`).count(), 0, "o Cancelar fecha o + Novo");
+          checks.push(`${lang}: o + Novo com "Plan the #focus block" mostra o motivo em inglês e desliga o Create`);
+        }
       }
 
       if (lang === "pt") {
@@ -783,182 +823,199 @@ try {
           await p.mouse.move(x, y + dy, { steps: 8 });
           await p.mouse.up();
         };
-        await drag(item("Revisar o orçamento"), 48);
-        await until(new RegExp(`@ ${day(0)} 11:00`), "arrastar 1 h");
-        await p.locator(item("Revisar o orçamento")).first().hover();
-        await drag(`${item("Revisar o orçamento")} .kn-cal-resize:not(.kn-cal-resize-top)`, 48);
-        await until(new RegExp(`@ ${day(0)} 11:00-\\d\\d:\\d\\d`), "esticar a borda");
-        checks.push(`${lang}: arrastar muda a hora na nota (${(await line()).trim()}), e esticar põe o fim`);
+        if (steps.run("4a", lang)) {
+          await drag(item("Revisar o orçamento"), 48);
+          await until(new RegExp(`@ ${day(0)} 11:00`), "arrastar 1 h");
+          await p.locator(item("Revisar o orçamento")).first().hover();
+          await drag(`${item("Revisar o orçamento")} .kn-cal-resize:not(.kn-cal-resize-top)`, 48);
+          await until(new RegExp(`@ ${day(0)} 11:00-\\d\\d:\\d\\d`), "esticar a borda");
+          checks.push(`${lang}: arrastar muda a hora na nota (${(await line()).trim()}), e esticar põe o fim`);
+        }
 
         // 4c. Esticar além de 24 h (#480): o esticar para em 24 h, a nota fica com o fim no dia seguinte, na mesma hora,
         // e a tela não mostra o "Não consegui gravar". 30 h passam da janela: o resto do gesto vai à window, onde a tela
         // escuta o pointermove e o pointerup depois do pointerdown na borda.
-        await show(p, "Revisar o orçamento");
-        await p.locator(item("Revisar o orçamento")).first().hover();
-        const rb = await p.locator(`${item("Revisar o orçamento")} .kn-cal-resize:not(.kn-cal-resize-top)`).first().boundingBox();
-        assert.ok(rb);
-        const [rx, ry] = [rb.x + rb.width / 2, rb.y + rb.height / 2];
-        await p.mouse.move(rx, ry);
-        await p.mouse.down();
-        await p.mouse.move(rx, ry + 40, { steps: 4 });
-        await p.evaluate(([x, y]) => {
-          dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, bubbles: true }));
-          dispatchEvent(new PointerEvent("pointerup", { clientX: x, clientY: y, bubbles: true }));
-        }, [rx, ry + 30 * 48] as const);
-        await p.mouse.up();
-        await until(new RegExp(`@ ${day(0)} 11:00-11:00`), "esticar além de 24 h para em 24 h");
-        await Bun.sleep(300);
-        assert.equal(await p.locator(`${pane} .kn-cal-notice`).count(), 0, `sem o aviso de erro: ${await p.locator(`${pane} .kn-cal-notice`).first().textContent().catch(() => "")}`);
-        // O bloco e o cartão dizem que o fim é no dia seguinte (T34131): sem isso, 11:00–11:00 parecia duração zero.
-        await plusOneDay(p, "11:00–11:00 (+1 dia)");
-        await p.screenshot({ path: join(shots, "esticar-24h.png") });
-        checks.push(`${lang}: esticar além de 24 h para em 24 h (${(await line()).trim()}), sem aviso de erro, e o bloco e o cartão dizem 11:00–11:00 (+1 dia)`);
+        if (steps.run("4c", lang)) {
+          await show(p, "Revisar o orçamento");
+          await p.locator(item("Revisar o orçamento")).first().hover();
+          const rb = await p.locator(`${item("Revisar o orçamento")} .kn-cal-resize:not(.kn-cal-resize-top)`).first().boundingBox();
+          assert.ok(rb);
+          const [rx, ry] = [rb.x + rb.width / 2, rb.y + rb.height / 2];
+          await p.mouse.move(rx, ry);
+          await p.mouse.down();
+          await p.mouse.move(rx, ry + 40, { steps: 4 });
+          await p.evaluate(([x, y]) => {
+            dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, bubbles: true }));
+            dispatchEvent(new PointerEvent("pointerup", { clientX: x, clientY: y, bubbles: true }));
+          }, [rx, ry + 30 * 48] as const);
+          await p.mouse.up();
+          await until(new RegExp(`@ ${day(0)} 11:00-11:00`), "esticar além de 24 h para em 24 h");
+          await Bun.sleep(300);
+          assert.equal(await p.locator(`${pane} .kn-cal-notice`).count(), 0, `sem o aviso de erro: ${await p.locator(`${pane} .kn-cal-notice`).first().textContent().catch(() => "")}`);
+          // O bloco e o cartão dizem que o fim é no dia seguinte (T34131): sem isso, 11:00–11:00 parecia duração zero.
+          await plusOneDay(p, "11:00–11:00 (+1 dia)");
+          await p.screenshot({ path: join(shots, "esticar-24h.png") });
+          checks.push(`${lang}: esticar além de 24 h para em 24 h (${(await line()).trim()}), sem aviso de erro, e o bloco e o cartão dizem 11:00–11:00 (+1 dia)`);
+        }
 
         // 4d. O Sim da "atrasada" numa pendência repetida (#485). O painel usa o relógio de verdade, e outra pendência pode ser
         // a atrasada mais nova: o "Agora não" nas outras até a sugestão ser a da Rotina.
-        const sug = `${pane} .kn-cal-kiwi-sug`;
-        const sugItem = () => p.locator(sug).getAttribute("data-item", { timeout: 5_000 }).catch(() => null);
-        const rotina = async () => (await invoke("notes.get", { path: "Casa/Rotina.md" })).content as string;
-        for (let n = 0; ; n++) {
-          await p.waitForSelector(`${sug}[data-rule="overdue"]`);
-          const was = await sugItem();
-          if (was?.includes("Rotina.md")) break;
-          assert.ok(n < 8, `a sugestão da pendência repetida não apareceu: ${was}`);
-          await p.locator(`${sug} [data-action="dismiss"]`).click();
-          await p.waitForFunction(([s, w]) => document.querySelector(s)?.getAttribute("data-item") !== w, [sug, was] as const);
+        if (steps.run("4d", lang)) {
+          const sug = `${pane} .kn-cal-kiwi-sug`;
+          const sugItem = () => p.locator(sug).getAttribute("data-item", { timeout: 5_000 }).catch(() => null);
+          const rotina = async () => (await invoke("notes.get", { path: "Casa/Rotina.md" })).content as string;
+          for (let n = 0; ; n++) {
+            await p.waitForSelector(`${sug}[data-rule="overdue"]`);
+            const was = await sugItem();
+            if (was?.includes("Rotina.md")) break;
+            assert.ok(n < 8, `a sugestão da pendência repetida não apareceu: ${was}`);
+            await p.locator(`${sug} [data-action="dismiss"]`).click();
+            await p.waitForFunction(([s, w]) => document.querySelector(s)?.getAttribute("data-item") !== w, [sug, was] as const);
+          }
+          const asked = (await sugItem())!;
+          const vez = asked.split("~")[1]!;
+          await p.locator(`${sug} [data-action="accept"]`).click();
+          // A nota: a série ganha o ⏭ da vez, e a linha avulsa leva a vez para amanhã, 9h. A hora da série não muda.
+          for (let n = 0; !(await rotina()).includes(`- [ ] Regar as plantas @ ${day(1)} 09:00\n`); n++) { assert.ok(n < 50, await rotina()); await Bun.sleep(100); }
+          assert.ok((await rotina()).includes(`- [ ] Regar as plantas @ ${day(-3)} 00:00 🔁 dia ⏭ ${vez}\n`), await rotina());
+          // A vez anterior segue aberta e atrasada (a pendência segura a série, #483): sem a resposta guardada, ela voltaria.
+          const antes = (await invoke("calendar.items", { from: day(-3), to: vez })).items as { title: string; start: string; done?: boolean }[];
+          assert.ok(antes.some((i) => i.title === "Regar as plantas" && !i.done), "a vez anterior está aberta");
+          // A sugestão sai da vez respondida, e por 1 s nenhuma vez da Rotina volta (o painel relê depois do Sim).
+          await p.waitForFunction(([s, w]) => document.querySelector(s)?.getAttribute("data-item") !== w, [sug, asked] as const);
+          // Só a atrasada conta: o "prazo sem aviso" da vez de amanhã da mesma série é outra regra e pode vir (T34748; antes, os
+          // itens que o passo 5 deixava às 18:00 de hoje chegavam primeiro nessa regra e a escondiam).
+          for (let n = 0; n < 10; n++) {
+            const now = await p.locator(sug).getAttribute("data-item", { timeout: 100 }).catch(() => null);
+            const rule = now ? await p.locator(sug).getAttribute("data-rule", { timeout: 100 }).catch(() => null) : null;
+            assert.ok(!(rule === "overdue" && now?.includes("Rotina.md")), `a atrasada voltou na vez anterior: ${now}`);
+            await Bun.sleep(100);
+          }
+          await p.screenshot({ path: join(shots, "sim-repeticao.png") });
+          checks.push(`${lang}: o Sim da atrasada na pendência repetida põe o ⏭ ${vez} e a linha de amanhã, 9h, e a sugestão não volta na vez anterior (#485)`);
         }
-        const asked = (await sugItem())!;
-        const vez = asked.split("~")[1]!;
-        await p.locator(`${sug} [data-action="accept"]`).click();
-        // A nota: a série ganha o ⏭ da vez, e a linha avulsa leva a vez para amanhã, 9h. A hora da série não muda.
-        for (let n = 0; !(await rotina()).includes(`- [ ] Regar as plantas @ ${day(1)} 09:00\n`); n++) { assert.ok(n < 50, await rotina()); await Bun.sleep(100); }
-        assert.ok((await rotina()).includes(`- [ ] Regar as plantas @ ${day(-3)} 00:00 🔁 dia ⏭ ${vez}\n`), await rotina());
-        // A vez anterior segue aberta e atrasada (a pendência segura a série, #483): sem a resposta guardada, ela voltaria.
-        const antes = (await invoke("calendar.items", { from: day(-3), to: vez })).items as { title: string; start: string; done?: boolean }[];
-        assert.ok(antes.some((i) => i.title === "Regar as plantas" && !i.done), "a vez anterior está aberta");
-        // A sugestão sai da vez respondida, e por 1 s nenhuma vez da Rotina volta (o painel relê depois do Sim).
-        await p.waitForFunction(([s, w]) => document.querySelector(s)?.getAttribute("data-item") !== w, [sug, asked] as const);
-        // Só a atrasada conta: o "prazo sem aviso" da vez de amanhã da mesma série é outra regra e pode vir (T34748; antes, os
-        // itens que o passo 5 deixava às 18:00 de hoje chegavam primeiro nessa regra e a escondiam).
-        for (let n = 0; n < 10; n++) {
-          const now = await p.locator(sug).getAttribute("data-item", { timeout: 100 }).catch(() => null);
-          const rule = now ? await p.locator(sug).getAttribute("data-rule", { timeout: 100 }).catch(() => null) : null;
-          assert.ok(!(rule === "overdue" && now?.includes("Rotina.md")), `a atrasada voltou na vez anterior: ${now}`);
-          await Bun.sleep(100);
-        }
-        await p.screenshot({ path: join(shots, "sim-repeticao.png") });
-        checks.push(`${lang}: o Sim da atrasada na pendência repetida põe o ⏭ ${vez} e a linha de amanhã, 9h, e a sugestão não volta na vez anterior (#485)`);
 
         // 4e. Na Agenda (14 dias, a série inteira à vista): as Ligações do Café mostram o "Tomar água" uma vez só (#532), e o
         // Adiar numa vez leva só ela para o dia seguinte; a série continua começando amanhã (#530).
-        await view(p, "agenda");
-        const habitos = async () => (await invoke("notes.get", { path: "Casa/Hábitos.md" })).content as string;
-        const water = `${pane} .kn-cal-item[data-path="Casa/Hábitos.md"][data-id$="~${day(2)}"]`;
-        await p.waitForSelector(water);
-        assert.ok((await p.locator(`${pane} .kn-cal-item:has-text("Tomar água")`).count()) >= 10, "a série na Agenda");
-        await hoverCard(p, "Café com a Ana");
-        await p.locator(`${pane} .kn-cal-card .kn-cal-expand`).click();
-        await wide(p, "open");
-        await p.locator(`${pane} .kn-cal-wide [role="tab"][data-tab="links"]`).click();
-        await p.waitForSelector(`${pane} .kn-cal-links`);
-        const links = await p.locator(`${pane} .kn-cal-links .kn-cal-link-row`).allTextContents();
-        assert.equal(links.filter((l) => l.includes("Tomar água")).length, 1, `as Ligações: ${links}`);
-        await p.screenshot({ path: join(shots, "ligacoes-repeticao.png") });
-        await p.locator(`${pane} .kn-cal-collapse`).click();
-        await wide(p, "gone");
-        await p.locator(water).hover({ position: { x: 8, y: 8 } });
-        await p.waitForSelector(`${pane} .kn-cal-card`);
-        await p.locator(`${pane} .kn-cal-card .kn-cal-btn`, { hasText: "Adiar" }).click();
-        for (let n = 0; !(await habitos()).includes(`- [ ] Tomar água @ ${day(3)} 08:00\n`); n++) { assert.ok(n < 50, await habitos()); await Bun.sleep(100); }
-        assert.ok((await habitos()).includes(`- [ ] Tomar água @ ${day(1)} 08:00 🔁 dia ⏭ ${day(2)}\n`), await habitos());
-        await p.waitForSelector(water, { state: "detached" });
-        await view(p, "week");
-        checks.push(`${lang}: as Ligações do Café mostram o "Tomar água" uma vez (#532), e o Adiar na vez de ${day(2)} põe o ⏭ e a linha avulsa de ${day(3)}, com a série em ${day(1)} (#530)`);
+        if (steps.run("4e", lang)) {
+          await view(p, "agenda");
+          const habitos = async () => (await invoke("notes.get", { path: "Casa/Hábitos.md" })).content as string;
+          const water = `${pane} .kn-cal-item[data-path="Casa/Hábitos.md"][data-id$="~${day(2)}"]`;
+          await p.waitForSelector(water);
+          assert.ok((await p.locator(`${pane} .kn-cal-item:has-text("Tomar água")`).count()) >= 10, "a série na Agenda");
+          await hoverCard(p, "Café com a Ana");
+          await p.locator(`${pane} .kn-cal-card .kn-cal-expand`).click();
+          await wide(p, "open");
+          await p.locator(`${pane} .kn-cal-wide [role="tab"][data-tab="links"]`).click();
+          await p.waitForSelector(`${pane} .kn-cal-links`);
+          const links = await p.locator(`${pane} .kn-cal-links .kn-cal-link-row`).allTextContents();
+          assert.equal(links.filter((l) => l.includes("Tomar água")).length, 1, `as Ligações: ${links}`);
+          await p.screenshot({ path: join(shots, "ligacoes-repeticao.png") });
+          await p.locator(`${pane} .kn-cal-collapse`).click();
+          await wide(p, "gone");
+          await p.locator(water).hover({ position: { x: 8, y: 8 } });
+          await p.waitForSelector(`${pane} .kn-cal-card`);
+          await p.locator(`${pane} .kn-cal-card .kn-cal-btn`, { hasText: "Adiar" }).click();
+          for (let n = 0; !(await habitos()).includes(`- [ ] Tomar água @ ${day(3)} 08:00\n`); n++) { assert.ok(n < 50, await habitos()); await Bun.sleep(100); }
+          assert.ok((await habitos()).includes(`- [ ] Tomar água @ ${day(1)} 08:00 🔁 dia ⏭ ${day(2)}\n`), await habitos());
+          await p.waitForSelector(water, { state: "detached" });
+          await view(p, "week");
+          checks.push(`${lang}: as Ligações do Café mostram o "Tomar água" uma vez (#532), e o Adiar na vez de ${day(2)} põe o ⏭ e a linha avulsa de ${day(3)}, com a série em ${day(1)} (#530)`);
+        }
 
         // 4f. A faixa do dia todo com teto (10.8): no Dia de daqui a 3 dias, dois à vista e o "+3"; o "+3" abre os cinco, e o
         // "Mostrar menos" fecha.
-        await view(p, "day");
-        const strip = `${pane} .kn-cal-allday-cell[data-day="${day(3)}"]`;
-        for (let n = 0; !(await p.locator(strip).count()); n++) {
-          assert.ok(n < 4, "o Dia de daqui a 3 dias");
-          await p.locator(`${pane} .kn-cal-tool > .kn-cal-ic`, { hasText: "›" }).click();
-          await Bun.sleep(150);
+        if (steps.run("4f", lang)) {
+          await view(p, "day");
+          const strip = `${pane} .kn-cal-allday-cell[data-day="${day(3)}"]`;
+          for (let n = 0; !(await p.locator(strip).count()); n++) {
+            assert.ok(n < 4, "o Dia de daqui a 3 dias");
+            await p.locator(`${pane} .kn-cal-tool > .kn-cal-ic`, { hasText: "›" }).click();
+            await Bun.sleep(150);
+          }
+          const chips = p.locator(`${strip} .kn-cal-chip`);
+          await p.waitForFunction((sel) => document.querySelectorAll(sel).length === 2, `${strip} .kn-cal-chip`);
+          const stripMore = p.locator(`${strip} .kn-cal-allday-more`);
+          assert.equal((await stripMore.textContent())?.trim(), "+3", "o +N da faixa");
+          assert.equal(await stripMore.getAttribute("aria-label"), lang === "pt" ? "Mais 3 no dia todo" : "3 more all day");
+          await p.screenshot({ path: join(shots, "dia-todo-teto.png") });
+          await stripMore.click();
+          await p.waitForFunction((sel) => document.querySelectorAll(sel).length === 5, `${strip} .kn-cal-chip`);
+          const less = p.locator(`${strip} .kn-cal-allday-less`);
+          assert.equal((await less.textContent())?.trim(), lang === "pt" ? "Mostrar menos" : "Show less");
+          await p.screenshot({ path: join(shots, "dia-todo-aberto.png") });
+          await less.click();
+          await p.waitForFunction((sel) => document.querySelectorAll(sel).length === 2, `${strip} .kn-cal-chip`);
+          assert.equal(await chips.count(), 2);
+          await p.locator(`${pane} .kn-cal-tool > .kn-cal-btn`).first().click();
+          await view(p, "week");
+          checks.push(`${lang}: a faixa do dia todo com cinco mostra dois e o +3, abre os cinco e fecha pelo Mostrar menos (10.8)`);
         }
-        const chips = p.locator(`${strip} .kn-cal-chip`);
-        await p.waitForFunction((sel) => document.querySelectorAll(sel).length === 2, `${strip} .kn-cal-chip`);
-        const stripMore = p.locator(`${strip} .kn-cal-allday-more`);
-        assert.equal((await stripMore.textContent())?.trim(), "+3", "o +N da faixa");
-        assert.equal(await stripMore.getAttribute("aria-label"), lang === "pt" ? "Mais 3 no dia todo" : "3 more all day");
-        await p.screenshot({ path: join(shots, "dia-todo-teto.png") });
-        await stripMore.click();
-        await p.waitForFunction((sel) => document.querySelectorAll(sel).length === 5, `${strip} .kn-cal-chip`);
-        const less = p.locator(`${strip} .kn-cal-allday-less`);
-        assert.equal((await less.textContent())?.trim(), lang === "pt" ? "Mostrar menos" : "Show less");
-        await p.screenshot({ path: join(shots, "dia-todo-aberto.png") });
-        await less.click();
-        await p.waitForFunction((sel) => document.querySelectorAll(sel).length === 2, `${strip} .kn-cal-chip`);
-        assert.equal(await chips.count(), 2);
-        await p.locator(`${pane} .kn-cal-tool > .kn-cal-btn`).first().click();
-        await view(p, "week");
-        checks.push(`${lang}: a faixa do dia todo com cinco mostra dois e o +3, abre os cinco e fecha pelo Mostrar menos (10.8)`);
 
         // 4b. O + Novo, sem projeto, cria a linha no Calendário.md e o item na tela.
-        await p.locator(`${pane} .kn-cal-new`).click();
-        // 4b'. Um título com a tag do tipo (#493): o motivo aparece embaixo do campo, com o pedaço, e o Criar desliga.
-        await p.fill(`${pane} .kn-cal-newform input[name="title"]`, "Revisar #foco do mês");
-        const why = p.locator(`${pane} .kn-cal-newform .kn-cal-title-problem`);
-        await why.waitFor();
-        assert.equal((await why.textContent())?.trim(), "O título não pode ter “#foco”: na nota, isso vira o tipo, o aviso, a repetição ou a data do item.");
-        assert.ok(await p.locator(`${pane} .kn-cal-newform button[type="submit"]`).isDisabled(), "o Criar fica desligado");
-        await p.locator(`${pane} .kn-cal-newform`).screenshot({ path: join(shots, "titulo-com-tag.png") });
-        checks.push(`${lang}: o + Novo com "Revisar #foco do mês" mostra o motivo com o pedaço e desliga o Criar`);
-        // Uma data com hora no título: o aviso cita a data inteira, não só "@ 2" (lead #34500).
-        await p.fill(`${pane} .kn-cal-newform input[name="title"]`, `Aula @ ${day(1)} 10:00-11:30 sala 3`);
-        await p.waitForFunction((s) => document.querySelector(s)?.textContent?.includes("10:00-11:30"), `${pane} .kn-cal-newform .kn-cal-title-problem`);
-        assert.equal((await why.textContent())?.trim(), `O título não pode ter “@ ${day(1)} 10:00-11:30”: na nota, isso vira o tipo, o aviso, a repetição ou a data do item.`);
-        await p.locator(`${pane} .kn-cal-newform`).screenshot({ path: join(shots, "titulo-com-data.png") });
-        checks.push(`${lang}: o + Novo com uma data e hora no título cita "@ ${day(1)} 10:00-11:30" inteira`);
-        await p.fill(`${pane} .kn-cal-newform input[name="title"]`, "Ligar para o Bruno");
-        assert.equal(await why.count(), 0, "o motivo some com o título comum");
-        await p.fill(`${pane} .kn-cal-newform input[name="day"]`, day(0));
-        await p.fill(`${pane} .kn-cal-newform input[name="time"]`, "16:00");
-        await p.locator(`${pane} .kn-cal-newform button[type="submit"]`).click();
-        await p.waitForSelector(item("Ligar para o Bruno"));
-        assert.match((await invoke("notes.get", { path: "Calendário.md" })).content, new RegExp(`Ligar para o Bruno @ ${day(0)} 16:00`));
-        checks.push(`${lang}: o + Novo cria "Ligar para o Bruno" no Calendário.md e na tela`);
+        if (steps.run("4b", lang)) {
+          await p.locator(`${pane} .kn-cal-new`).click();
+          // 4b'. Um título com a tag do tipo (#493): o motivo aparece embaixo do campo, com o pedaço, e o Criar desliga.
+          await p.fill(`${pane} .kn-cal-newform input[name="title"]`, "Revisar #foco do mês");
+          const why = p.locator(`${pane} .kn-cal-newform .kn-cal-title-problem`);
+          await why.waitFor();
+          assert.equal((await why.textContent())?.trim(), "O título não pode ter “#foco”: na nota, isso vira o tipo, o aviso, a repetição ou a data do item.");
+          assert.ok(await p.locator(`${pane} .kn-cal-newform button[type="submit"]`).isDisabled(), "o Criar fica desligado");
+          await p.locator(`${pane} .kn-cal-newform`).screenshot({ path: join(shots, "titulo-com-tag.png") });
+          checks.push(`${lang}: o + Novo com "Revisar #foco do mês" mostra o motivo com o pedaço e desliga o Criar`);
+          // Uma data com hora no título: o aviso cita a data inteira, não só "@ 2" (lead #34500).
+          await p.fill(`${pane} .kn-cal-newform input[name="title"]`, `Aula @ ${day(1)} 10:00-11:30 sala 3`);
+          await p.waitForFunction((s) => document.querySelector(s)?.textContent?.includes("10:00-11:30"), `${pane} .kn-cal-newform .kn-cal-title-problem`);
+          assert.equal((await why.textContent())?.trim(), `O título não pode ter “@ ${day(1)} 10:00-11:30”: na nota, isso vira o tipo, o aviso, a repetição ou a data do item.`);
+          await p.locator(`${pane} .kn-cal-newform`).screenshot({ path: join(shots, "titulo-com-data.png") });
+          checks.push(`${lang}: o + Novo com uma data e hora no título cita "@ ${day(1)} 10:00-11:30" inteira`);
+          await p.fill(`${pane} .kn-cal-newform input[name="title"]`, "Ligar para o Bruno");
+          assert.equal(await why.count(), 0, "o motivo some com o título comum");
+          await p.fill(`${pane} .kn-cal-newform input[name="day"]`, day(0));
+          await p.fill(`${pane} .kn-cal-newform input[name="time"]`, "16:00");
+          await p.locator(`${pane} .kn-cal-newform button[type="submit"]`).click();
+          await p.waitForSelector(item("Ligar para o Bruno"));
+          assert.match((await invoke("notes.get", { path: "Calendário.md" })).content, new RegExp(`Ligar para o Bruno @ ${day(0)} 16:00`));
+          checks.push(`${lang}: o + Novo cria "Ligar para o Bruno" no Calendário.md e na tela`);
 
-        // 4b'. No Mês seguinte, o + Novo sugere o dia 1 dele, não a segunda da grade, que cai no mês de hoje (#491).
-        const before = (await p.locator(`${pane} .kn-cal`).getAttribute("data-view")) as (typeof VIEWS)[number];
-        await view(p, "month");
-        await p.locator(`${pane} .kn-cal-tool > .kn-cal-ic`, { hasText: "›" }).click();
-        const n = new Date();
-        const first = `${new Date(n.getFullYear(), n.getMonth() + 1, 1).getFullYear()}-${String(((n.getMonth() + 1) % 12) + 1).padStart(2, "0")}-01`;
-        await p.locator(`${pane} .kn-cal-new`).click();
-        assert.equal(await p.inputValue(`${pane} .kn-cal-newform input[name="day"]`), first, `${lang}: o + Novo no Mês seguinte sugere o dia 1 (#491)`);
-        await p.screenshot({ path: join(shots, "novo-mes-seguinte.png") });
-        await p.locator(`${pane} .kn-cal-newform button.kn-cal-btn[type="button"]`).click();
-        await p.waitForSelector(`${pane} .kn-cal-newform`, { state: "detached" });
-        await p.locator(`${pane} .kn-cal-tool > .kn-cal-btn:not(.kn-cal-new)`).click();
-        await view(p, before);
-        checks.push(`${lang}: no Mês seguinte, o + Novo sugere ${first}, o dia 1 do mês à vista (#491)`);
+          // 4b'. No Mês seguinte, o + Novo sugere o dia 1 dele, não a segunda da grade, que cai no mês de hoje (#491).
+          const before = (await p.locator(`${pane} .kn-cal`).getAttribute("data-view")) as (typeof VIEWS)[number];
+          await view(p, "month");
+          await p.locator(`${pane} .kn-cal-tool > .kn-cal-ic`, { hasText: "›" }).click();
+          const n = new Date();
+          const first = `${new Date(n.getFullYear(), n.getMonth() + 1, 1).getFullYear()}-${String(((n.getMonth() + 1) % 12) + 1).padStart(2, "0")}-01`;
+          await p.locator(`${pane} .kn-cal-new`).click();
+          assert.equal(await p.inputValue(`${pane} .kn-cal-newform input[name="day"]`), first, `${lang}: o + Novo no Mês seguinte sugere o dia 1 (#491)`);
+          await p.screenshot({ path: join(shots, "novo-mes-seguinte.png") });
+          await p.locator(`${pane} .kn-cal-newform button.kn-cal-btn[type="button"]`).click();
+          await p.waitForSelector(`${pane} .kn-cal-newform`, { state: "detached" });
+          await p.locator(`${pane} .kn-cal-tool > .kn-cal-btn:not(.kn-cal-new)`).click();
+          await view(p, before);
+          checks.push(`${lang}: no Mês seguinte, o + Novo sugere ${first}, o dia 1 do mês à vista (#491)`);
+        }
 
-        // 4c. O link da nota abre as Notas naquela nota, na linha do item.
-        await hoverCard(p, "Revisar o orçamento");
-        await p.locator(`${pane} .kn-cal-card [data-note-link]`).first().click();
-        await p.waitForSelector('.kn-hub-pane[data-section="notes"]:not([hidden])');
-        // A pendência é a 3ª linha da nota; a marca some depois da piscada, então espera logo depois do clique.
-        const flashed = await p.waitForSelector('.kn-hub-pane[data-section="notes"] [data-flash-line="3"]');
-        assert.match(await flashed.innerText(), /Revisar o orçamento/, "a linha marcada é a da pendência");
-        checks.push(`${lang}: o link do cartão abre "Projeto X/Pendências" nas Notas, com a linha 3 marcada`);
+        // 4g. O link da nota abre as Notas naquela nota, na linha do item.
+        if (steps.run("4g", lang)) {
+          await hoverCard(p, "Revisar o orçamento");
+          await p.locator(`${pane} .kn-cal-card [data-note-link]`).first().click();
+          await p.waitForSelector('.kn-hub-pane[data-section="notes"]:not([hidden])');
+          // A pendência é a 3ª linha da nota; a marca some depois da piscada, então espera logo depois do clique.
+          const flashed = await p.waitForSelector('.kn-hub-pane[data-section="notes"] [data-flash-line="3"]');
+          assert.match(await flashed.innerText(), /Revisar o orçamento/, "a linha marcada é a da pendência");
+          checks.push(`${lang}: o link do cartão abre "Projeto X/Pendências" nas Notas, com a linha 3 marcada`);
+        }
 
-        // 5. A Semana da Início tem o "Abrir o calendário".
-        await tab(p, "home").click();
-        await p.locator(".kn-home-v-chevron").click();
-        await p.locator('.kn-home-v-menu [data-view="semana"]').click();
-        await p.locator(".kn-home-week-open").click();
-        await p.waitForSelector(`${pane}:not([hidden]) .kn-cal`);
-        checks.push(`${lang}: a Semana da Início abre o calendário`);
+        // 4h. A Semana da Início tem o "Abrir o calendário".
+        if (steps.run("4h", lang)) {
+          await tab(p, "home").click();
+          await p.locator(".kn-home-v-chevron").click();
+          await p.locator('.kn-home-v-menu [data-view="semana"]').click();
+          await p.locator(".kn-home-week-open").click();
+          await p.waitForSelector(`${pane}:not([hidden]) .kn-cal`);
+          checks.push(`${lang}: a Semana da Início abre o calendário`);
+        }
       }
+      steps.end();
       assert.deepEqual(w.report.problems, [], "problemas na página");
     } finally {
       await w.close();
@@ -968,143 +1025,150 @@ try {
 
   // 7. A barra "Peça ao Kiwi" (ponto 7 do spec #34706, T34755), com o agente falso ligado: ela é um campo, o ⌘K põe o foco,
   // o Enter manda, e a resposta aparece debaixo dela, passando por ouvindo, pensando e respondendo.
-  await invoke("agent.enable", { consent: true });
-  await invoke("agent.configure", { onboarding: { state: "done" } });
-  await invoke("agent.download");
-  for (let n = 0; (await invoke("agent.status")).adapter.phase !== "ready"; n++) { assert.ok(n < 300, "o adaptador falso não ficou pronto"); await Bun.sleep(100); }
-  const ASK = `${pane} .kn-cal-ask`;
-  const phase = (p: Page, ph: string, timeout = 8000) => p.waitForSelector(`${ASK}[data-phase="${ph}"]`, { timeout });
-  const answer = `${ASK} .kn-cal-ask-text`;
-  for (const lang of ["pt", "en"] as const) {
-    await invoke("settings.set", { language: lang });
-    const shots = join(out, lang);
-    const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme: "light", width: 1300, height: 800, motion: false, browser: "webkit", query: { section: "calendar" } });
-    const p = w.page;
-    try {
-      await p.waitForSelector(`${pane}:not([hidden]) .kn-cal[data-view="week"]`);
-      const input = p.locator(`${ASK} .kn-cal-ask-input`);
-      await input.waitFor();
-      assert.match((await input.getAttribute("placeholder")) ?? "", lang === "pt" ? /^Peça ao Kiwi/ : /^Ask Kiwi/);
-      await phase(p, "idle");
-      // O ⌘K põe o foco na barra (não abre o campo do gato do canto): ouvindo.
-      await p.keyboard.press("Meta+k");
-      await phase(p, "listening");
-      assert.equal(await input.evaluate((el) => el === document.activeElement), true, "o ⌘K põe o foco na barra");
-      // Um texto que o agente falso só repete ("Você disse: …"), nas duas línguas: um "me lembra …" vai pelo caminho de
-      // marcar do T34753 (cria um item e responde "Marquei …"), e uma pergunta com "?" vai pela busca nas notas.
-      const pedido = lang === "pt" ? "boa tarde, Kiwi" : "good afternoon, Kiwi";
-      await input.type(pedido);
-      await p.screenshot({ path: join(shots, "barra-ouvindo.png") });
-      // O Enter manda: pensando, com os pontos e o "Pensando…" debaixo.
-      await input.press("Enter");
-      await phase(p, "thinking");
-      await p.waitForSelector(`${ASK} .kn-cal-ask-dots`);
-      assert.equal(await p.locator(answer).innerText(), lang === "pt" ? "Pensando…" : "Thinking…");
-      assert.equal(await input.inputValue(), "", "o campo esvazia ao mandar");
-      await p.screenshot({ path: join(shots, "barra-pensando.png") });
-      // A resposta do agente falso, ali na barra.
-      await phase(p, "done");
-      const said = await p.locator(answer).innerText();
-      assert.ok(said.includes(`Você disse: "${pedido}"`), `${lang}: a resposta da barra: ${said}`);
-      assert.equal(await p.locator(`${ASK} .kn-cal-ask-asked`).innerText(), pedido);
-      await p.screenshot({ path: join(shots, "barra-resposta.png") });
-      checks.push(`${lang}: a barra do Kiwi: o ⌘K foca (ouvindo), o Enter manda (pensando) e a resposta "Você disse: …" fica debaixo dela`);
-      // Respondendo: o /lento escreve em 20 pedaços; a barra mostra o texto chegando, com o Parar.
-      await input.fill("/lento");
-      await input.press("Enter");
-      await phase(p, "answering");
-      await p.waitForFunction((sel) => /pedaço [3-9]/.test(document.querySelector(sel)?.textContent ?? ""), answer);
-      assert.equal(await p.locator(`${ASK} .kn-cal-ask-act`).innerText(), lang === "pt" ? "Parar" : "Stop");
-      await p.screenshot({ path: join(shots, "barra-respondendo.png") });
-      await phase(p, "done");
-      assert.match(await p.locator(answer).innerText(), /pedaço 20/);
-      checks.push(`${lang}: a barra mostra o texto chegando (respondendo, com o Parar) e a resposta inteira no fim`);
-      // O Esc com o pedido andando cancela, como o Parar: a barra fica com o que já chegou, e o pedido seguinte anda
-      // (sem E_AGENT_BUSY). Revisão do T34755.
-      await input.fill("/lento");
-      await input.press("Enter");
-      await phase(p, "answering");
-      await input.press("Escape");
-      await phase(p, "done");
-      const cut = await p.locator(answer).innerText();
-      assert.ok(!/pedaço 20/.test(cut), `${lang}: o Esc não cancelou o pedido: ${cut}`);
-      const depois = lang === "pt" ? "boa noite, Kiwi" : "good night, Kiwi";
-      await input.fill(depois);
-      await input.press("Enter");
-      await phase(p, "done");
-      const said2 = await p.locator(answer).innerText();
-      assert.ok(said2.includes(`Você disse: "${depois}"`), `${lang}: o pedido depois do Esc: ${said2}`);
-      checks.push(`${lang}: o Esc com o pedido andando cancela, como o Parar, e o pedido seguinte responde`);
-      // O × fecha a resposta, e a barra volta ao convite.
-      await p.locator(`${ASK} .kn-cal-ask-act`).click();
-      await p.waitForSelector(`${ASK} .kn-cal-ask-answer`, { state: "detached" });
-      await phase(p, "idle");
-      checks.push(`${lang}: o × fecha a resposta e a barra volta ao convite`);
-      assert.deepEqual(w.report.problems, [], "problemas na página");
-    } finally {
-      await w.close();
+  if (steps.wants("7")) {
+    await invoke("agent.enable", { consent: true });
+    await invoke("agent.configure", { onboarding: { state: "done" } });
+    await invoke("agent.download");
+    for (let n = 0; (await invoke("agent.status")).adapter.phase !== "ready"; n++) { assert.ok(n < 300, "o adaptador falso não ficou pronto"); await Bun.sleep(100); }
+    const ASK = `${pane} .kn-cal-ask`;
+    const phase = (p: Page, ph: string, timeout = 8000) => p.waitForSelector(`${ASK}[data-phase="${ph}"]`, { timeout });
+    const answer = `${ASK} .kn-cal-ask-text`;
+    for (const lang of steps.langs as ("pt" | "en")[]) {
+      steps.run("7", lang);
+      await invoke("settings.set", { language: lang });
+      const shots = join(out, lang);
+      const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme: "light", width: 1300, height: 800, motion: false, browser: "webkit", query: { section: "calendar" } });
+      const p = w.page;
+      try {
+        await p.waitForSelector(`${pane}:not([hidden]) .kn-cal[data-view="week"]`);
+        const input = p.locator(`${ASK} .kn-cal-ask-input`);
+        await input.waitFor();
+        assert.match((await input.getAttribute("placeholder")) ?? "", lang === "pt" ? /^Peça ao Kiwi/ : /^Ask Kiwi/);
+        await phase(p, "idle");
+        // O ⌘K põe o foco na barra (não abre o campo do gato do canto): ouvindo.
+        await p.keyboard.press("Meta+k");
+        await phase(p, "listening");
+        assert.equal(await input.evaluate((el) => el === document.activeElement), true, "o ⌘K põe o foco na barra");
+        // Um texto que o agente falso só repete ("Você disse: …"), nas duas línguas: um "me lembra …" vai pelo caminho de
+        // marcar do T34753 (cria um item e responde "Marquei …"), e uma pergunta com "?" vai pela busca nas notas.
+        const pedido = lang === "pt" ? "boa tarde, Kiwi" : "good afternoon, Kiwi";
+        await input.type(pedido);
+        await p.screenshot({ path: join(shots, "barra-ouvindo.png") });
+        // O Enter manda: pensando, com os pontos e o "Pensando…" debaixo.
+        await input.press("Enter");
+        await phase(p, "thinking");
+        await p.waitForSelector(`${ASK} .kn-cal-ask-dots`);
+        assert.equal(await p.locator(answer).innerText(), lang === "pt" ? "Pensando…" : "Thinking…");
+        assert.equal(await input.inputValue(), "", "o campo esvazia ao mandar");
+        await p.screenshot({ path: join(shots, "barra-pensando.png") });
+        // A resposta do agente falso, ali na barra.
+        await phase(p, "done");
+        const said = await p.locator(answer).innerText();
+        assert.ok(said.includes(`Você disse: "${pedido}"`), `${lang}: a resposta da barra: ${said}`);
+        assert.equal(await p.locator(`${ASK} .kn-cal-ask-asked`).innerText(), pedido);
+        await p.screenshot({ path: join(shots, "barra-resposta.png") });
+        checks.push(`${lang}: a barra do Kiwi: o ⌘K foca (ouvindo), o Enter manda (pensando) e a resposta "Você disse: …" fica debaixo dela`);
+        // Respondendo: o /lento escreve em 20 pedaços; a barra mostra o texto chegando, com o Parar.
+        await input.fill("/lento");
+        await input.press("Enter");
+        await phase(p, "answering");
+        await p.waitForFunction((sel) => /pedaço [3-9]/.test(document.querySelector(sel)?.textContent ?? ""), answer);
+        assert.equal(await p.locator(`${ASK} .kn-cal-ask-act`).innerText(), lang === "pt" ? "Parar" : "Stop");
+        await p.screenshot({ path: join(shots, "barra-respondendo.png") });
+        await phase(p, "done");
+        assert.match(await p.locator(answer).innerText(), /pedaço 20/);
+        checks.push(`${lang}: a barra mostra o texto chegando (respondendo, com o Parar) e a resposta inteira no fim`);
+        // O Esc com o pedido andando cancela, como o Parar: a barra fica com o que já chegou, e o pedido seguinte anda
+        // (sem E_AGENT_BUSY). Revisão do T34755.
+        await input.fill("/lento");
+        await input.press("Enter");
+        await phase(p, "answering");
+        await input.press("Escape");
+        await phase(p, "done");
+        const cut = await p.locator(answer).innerText();
+        assert.ok(!/pedaço 20/.test(cut), `${lang}: o Esc não cancelou o pedido: ${cut}`);
+        const depois = lang === "pt" ? "boa noite, Kiwi" : "good night, Kiwi";
+        await input.fill(depois);
+        await input.press("Enter");
+        await phase(p, "done");
+        const said2 = await p.locator(answer).innerText();
+        assert.ok(said2.includes(`Você disse: "${depois}"`), `${lang}: o pedido depois do Esc: ${said2}`);
+        checks.push(`${lang}: o Esc com o pedido andando cancela, como o Parar, e o pedido seguinte responde`);
+        // O × fecha a resposta, e a barra volta ao convite.
+        await p.locator(`${ASK} .kn-cal-ask-act`).click();
+        await p.waitForSelector(`${ASK} .kn-cal-ask-answer`, { state: "detached" });
+        await phase(p, "idle");
+        checks.push(`${lang}: o × fecha a resposta e a barra volta ao convite`);
+        assert.deepEqual(w.report.problems, [], "problemas na página");
+      } finally {
+        await w.close();
+      }
+    }
+    await invoke("settings.set", { language: "pt" });
+    steps.run("7", "vídeo");
+    {
+      const video = join(out, "video-barra");
+      const w = await openWindow(browser, ctx, { window: "hub", scale: 1, theme: "light", width: 1300, height: 800, motion: true, browser: "webkit", query: { section: "calendar" }, video });
+      try {
+        const p = w.page;
+        const input = p.locator(`${ASK} .kn-cal-ask-input`);
+        await input.waitFor();
+        await p.waitForTimeout(600);
+        // Com movimento, o Kiwi da barra tem a animação de cada fase: ouvindo e respondendo.
+        const face = p.locator(`${ASK} .kn-cal-ask-face`);
+        const moving = () => face.evaluate((el) => getComputedStyle(el).animationName);
+        await p.keyboard.press("Meta+k");
+        await phase(p, "listening");
+        assert.equal(await moving(), "kn-ask-listen", "ouvindo: o Kiwi da barra sem a animação");
+        await input.type("o que tenho amanhã", { delay: 60 });
+        await p.waitForTimeout(500);
+        await input.press("Enter");
+        await phase(p, "done");
+        await p.waitForTimeout(1000);
+        await input.type("/lento", { delay: 60 });
+        await input.press("Enter");
+        await phase(p, "answering");
+        assert.equal(await moving(), "kn-ask-talk", "respondendo: o Kiwi da barra sem a animação");
+        await phase(p, "done");
+        assert.equal(await moving(), "none", "no fim, o Kiwi da barra para");
+        await p.waitForTimeout(1200);
+      } finally {
+        await w.close();
+      }
+      const [webm] = readdirSync(video).filter((f) => f.endsWith(".webm"));
+      assert.ok(webm, "sem o vídeo da barra");
+      renameSync(join(video, webm), join(out, "barra.webm"));
+      checks.push("o vídeo da barra: ouvindo, pensando, respondendo e a resposta, com a animação do Kiwi em cada fase (kn-ask-listen, kn-ask-talk) e parada no fim");
     }
   }
-  await invoke("settings.set", { language: "pt" });
-  {
-    const video = join(out, "video-barra");
+
+  // 6. O vídeo da animação: com movimento, a ida e a volta do painel largo.
+  if (steps.run("6", "vídeo")) {
+    const video = join(out, "video");
     const w = await openWindow(browser, ctx, { window: "hub", scale: 1, theme: "light", width: 1300, height: 800, motion: true, browser: "webkit", query: { section: "calendar" }, video });
     try {
       const p = w.page;
-      const input = p.locator(`${ASK} .kn-cal-ask-input`);
-      await input.waitFor();
+      await p.waitForSelector(`${pane}:not([hidden]) .kn-cal[data-view="week"]`);
       await p.waitForTimeout(600);
-      // Com movimento, o Kiwi da barra tem a animação de cada fase: ouvindo e respondendo.
-      const face = p.locator(`${ASK} .kn-cal-ask-face`);
-      const moving = () => face.evaluate((el) => getComputedStyle(el).animationName);
-      await p.keyboard.press("Meta+k");
-      await phase(p, "listening");
-      assert.equal(await moving(), "kn-ask-listen", "ouvindo: o Kiwi da barra sem a animação");
-      await input.type("o que tenho amanhã", { delay: 60 });
-      await p.waitForTimeout(500);
-      await input.press("Enter");
-      await phase(p, "done");
-      await p.waitForTimeout(1000);
-      await input.type("/lento", { delay: 60 });
-      await input.press("Enter");
-      await phase(p, "answering");
-      assert.equal(await moving(), "kn-ask-talk", "respondendo: o Kiwi da barra sem a animação");
-      await phase(p, "done");
-      assert.equal(await moving(), "none", "no fim, o Kiwi da barra para");
+      await hoverCard(p, "Revisão do Projeto X");
+      await p.waitForTimeout(600);
+      await p.locator(`${pane} .kn-cal-card .kn-cal-expand`).click();
+      await wide(p, "open");
+      await p.waitForTimeout(1200);
+      await p.locator(`${pane} .kn-cal-collapse`).click();
+      await wide(p, "gone");
       await p.waitForTimeout(1200);
     } finally {
       await w.close();
     }
     const [webm] = readdirSync(video).filter((f) => f.endsWith(".webm"));
-    assert.ok(webm, "sem o vídeo da barra");
-    renameSync(join(video, webm), join(out, "barra.webm"));
-    checks.push("o vídeo da barra: ouvindo, pensando, respondendo e a resposta, com a animação do Kiwi em cada fase (kn-ask-listen, kn-ask-talk) e parada no fim");
+    assert.ok(webm, "sem o vídeo");
+    renameSync(join(video, webm), join(out, "animacao.webm"));
+    checks.push("o vídeo da ida e da volta do painel largo");
   }
-
-  // 6. O vídeo da animação: com movimento, a ida e a volta do painel largo.
-  const video = join(out, "video");
-  const w = await openWindow(browser, ctx, { window: "hub", scale: 1, theme: "light", width: 1300, height: 800, motion: true, browser: "webkit", query: { section: "calendar" }, video });
-  try {
-    const p = w.page;
-    await p.waitForSelector(`${pane}:not([hidden]) .kn-cal[data-view="week"]`);
-    await p.waitForTimeout(600);
-    await hoverCard(p, "Revisão do Projeto X");
-    await p.waitForTimeout(600);
-    await p.locator(`${pane} .kn-cal-card .kn-cal-expand`).click();
-    await wide(p, "open");
-    await p.waitForTimeout(1200);
-    await p.locator(`${pane} .kn-cal-collapse`).click();
-    await wide(p, "gone");
-    await p.waitForTimeout(1200);
-  } finally {
-    await w.close();
-  }
-  const [webm] = readdirSync(video).filter((f) => f.endsWith(".webm"));
-  assert.ok(webm, "sem o vídeo");
-  renameSync(join(video, webm), join(out, "animacao.webm"));
-  checks.push("o vídeo da ida e da volta do painel largo");
 
   for (const c of checks) console.log(`ok  ${c}`);
+  for (const l of steps.report()) console.log(l);
   console.log(`prints em ${out}`);
 } finally {
   await browser.close();
