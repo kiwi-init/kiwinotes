@@ -707,3 +707,5 @@ try {
   await browser.close();
   await cli(["stop"]).catch(() => {});
 }
+// O headless já parou, mas o agente falso do passo 7 deixa uma conexão aberta que prende o processo (T34755).
+process.exit(0);
