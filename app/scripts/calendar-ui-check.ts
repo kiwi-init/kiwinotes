@@ -345,7 +345,7 @@ try {
       // rascunho das 9:30 às 10:00 com o formulário ao lado, e o Enter cria; arrastar das 7:05 às 8:20 marca 7:00–8:30, e o
       // Esc desiste sem gravar; o vazio de um dia do Mês abre o + Novo nele; a borda de cima puxa o começo 1 h para cima.
       {
-        const title = lang === "pt" ? "Café com a Ana" : "Coffee with Ana";
+        const title = lang === "pt" ? "Almoço com o Rui" : "Lunch with Rui";
         const cal = async () => ((await invoke("notes.get", { path: "Calendário.md" }).catch(() => ({ content: "" }))).content as string);
         const calHas = async (re: RegExp, what: string) => {
           for (let n = 0; !re.test(await cal()); n++) { assert.ok(n < 50, `${lang}: ${what}: ${await cal()}`); await Bun.sleep(100); }
