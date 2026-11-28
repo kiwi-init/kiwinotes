@@ -710,10 +710,9 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
     const fit = () => {
       const kids = [...el.children].filter((c) => !c.matches(".kn-cal-sp, .kn-cal-ask-slot, .kn-cal-tool-break"));
       const gap = parseFloat(getComputedStyle(el).columnGap) || 0;
-      const used = kids.reduce((sum, c) => {
-        const cs = getComputedStyle(c);
-        return sum + c.getBoundingClientRect().width + (parseFloat(cs.marginLeft) || 0) + (parseFloat(cs.marginRight) || 0);
-      }, 0) + gap * kids.length;
+      // Só a margem da direita (a do título). A da esquerda das vistas é `auto` na barra quebrada, e o WebKit devolve o
+      // valor usado dela (o vazio da 2ª linha): somada, a barra nunca mais voltava a uma linha (revisão do T35144).
+      const used = kids.reduce((sum, c) => sum + c.getBoundingClientRect().width + (parseFloat(getComputedStyle(c).marginRight) || 0), 0) + gap * kids.length;
       setToolWrap(!toolFits(el.clientWidth, used));
     };
     fit();

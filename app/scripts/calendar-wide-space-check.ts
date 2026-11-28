@@ -302,9 +302,20 @@ async function windowStep(p: Page, lang: string, width: number, theme: string): 
   }, pane);
   if (card && (card.left < 0 || card.right > card.w || card.top < 0 || card.bottom > card.h)) bad.push(`o cartão do hover fica fora da janela de ${narrower} px: ${JSON.stringify(card)}`);
   await p.setViewportSize({ width, height: 800 });
+  // A janela volta a crescer (revisão do T35144): a barra que quebrou volta a uma linha, com as vistas ao lado da caixa.
+  let back = "";
+  if (t.wrap) {
+    await p.setViewportSize({ width: 1300, height: 800 });
+    await p.waitForTimeout(300);
+    const again = await toolBoxes(p);
+    const ask = again.parts.find((x) => x.name === "kn-cal-ask"), views = again.parts.find((x) => x.name.endsWith(":week"));
+    if (again.wrap || !ask || !views || Math.abs(ask.top - views.top) > 6) bad.push(`de volta a 1300 px, a barra segue em duas linhas: ${JSON.stringify({ wrap: again.wrap, ask, views })}`);
+    else back = ", e volta a uma linha a 1300 px";
+    await p.setViewportSize({ width, height: 800 });
+  }
   report.push({ estreita: where, tool: t, grade: g, card });
   assert.deepEqual(bad, [], `${where}: ${bad.join("; ")}`);
-  return `a barra de cima ${t.wrap ? "em duas linhas" : "numa linha"}, com ${t.input} px para escrever, a grade com ${covers ? `o painel largo por cima (${g.main} px)` : `${g.main} px ao lado do painel largo`}, e o cartão do hover ${card ? "dentro" : "fechado"} na janela de ${narrower} px`;
+  return `a barra de cima ${t.wrap ? "em duas linhas" : "numa linha"}${back}, com ${t.input} px para escrever, a grade com ${covers ? `o painel largo por cima (${g.main} px)` : `${g.main} px ao lado do painel largo`}, e o cartão do hover ${card ? "dentro" : "fechado"} na janela de ${narrower} px`;
 }
 
 const browser = await webkit.launch({ headless: true });
