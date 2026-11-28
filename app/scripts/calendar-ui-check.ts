@@ -400,7 +400,7 @@ try {
         await wide(p, "open");
         const wed = `${pane} .kn-cal-wide .kn-cal-editor`;
         await p.locator(`${wed} input[name="allDay"]`).check();
-        await until(async () => (await lineOf(D)).includes(`@ ${day(0)} `) && !/\d\d:\d\d/.test(await lineOf(D)), "o dia todo");
+        await until(async () => new RegExp(`@ ${day(0)}(?!\\S)`).test(await lineOf(D)) && !/\d\d:\d\d/.test(await lineOf(D)), "o dia todo");
         await p.locator(`${wed} input[name="allDay"]`).uncheck();
         await until(async () => (await lineOf(D)).includes(`@ ${day(0)} 09:00`), "sem o dia todo, 09:00");
         await p.screenshot({ path: join(shots, "editar-painel.png") });
