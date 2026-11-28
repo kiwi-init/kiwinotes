@@ -128,8 +128,8 @@ try {
   await invoke("notes.create", { folder: "Reuniões", title: "Revisão do Projeto X", content: `---\ntype: meeting\ndate: "${day(0)}"\nstart: "${at(0, 14)}"\nduration: 1800\nparticipants: [Ana, Bruno]\n---\n\nPauta: o orçamento e a data da entrega.\n` });
   // Para editar e apagar à mão (T34745): dois itens por língua, numa nota só deles.
   // A data de uma vez da repetição pergunta "só esta vez" ou "a série" (T34745, lead #35115): uma série por língua, de
-  // amanhã em diante, para nenhuma virar "atrasada".
-  await invoke("notes.create", { folder: "Oficina", title: "Rotina", content: `# Rotina\n\n- [ ] Molhar a horta @ ${day(1)} 07:00 🔁 dia\n- [ ] Alimentar o peixe @ ${day(1)} 06:00 🔁 dia\n` });
+  // depois de amanhã em diante, para nenhuma virar "atrasada" nem mexer no amanhã do lado a lado (3a).
+  await invoke("notes.create", { folder: "Oficina", title: "Rotina", content: `# Rotina\n\n- [ ] Molhar a horta @ ${day(2)} 07:00 🔁 dia\n- [ ] Alimentar o peixe @ ${day(2)} 06:00 🔁 dia\n` });
   await invoke("notes.create", { folder: "Oficina", title: "Edição", content: `# Edição\n\n- [ ] Pintar a cerca @ ${day(0)} 08:00\n- [ ] Trocar a lâmpada @ ${day(0)} 12:00\n- [ ] Lavar o carro @ ${day(0)} 18:00\n- [ ] Podar a roseira @ ${day(0)} 20:00\n` });
   await invoke("settings.set", { kiwicat: { overlay: false, show: true } });
 
@@ -491,7 +491,7 @@ try {
         await p.waitForSelector(`${pane} .kn-cal-notice`, { state: "detached" });
         checks.push(`${lang}: no painel largo, o dia todo liga e desliga; a tecla Delete (no painel e no item) e o Apagar do cartão apagam, e o Desfazer (Enter no foco) e o ⌘Z põem de volta`);
 
-        // A data ou a hora de uma vez da repetição perguntam: só esta vez ou a série (lead #35115). No Dia da 3ª vez.
+        // A data ou a hora de uma vez da repetição perguntam: só esta vez ou a série (lead #35115). No Dia da 3ª vez (depois de amanhã é a 1ª).
         {
           const R = lang === "pt" ? "Molhar a horta" : "Alimentar o peixe";
           const rot = "Oficina/Rotina.md";
@@ -511,10 +511,10 @@ try {
             await p.waitForSelector(`${pane} .kn-cal-card[data-editing]`);
           };
           const ask = `${ed} .kn-cal-ed-ask`;
-          await editOn(3);
+          await editOn(4);
           // O Esc na pergunta volta a hora, e a nota não muda.
           const before = await series();
-          assert.ok(before.includes(`@ ${day(1)} ${h0}`), `${lang}: a série de amanhã: ${before}`);
+          assert.ok(before.includes(`@ ${day(2)} ${h0}`), `${lang}: a série de depois de amanhã: ${before}`);
           await p.fill(`${ed} input[name="from"]`, h1);
           await p.locator(`${ed} input[name="from"]`).press("Enter");
           await p.waitForSelector(ask);
@@ -528,15 +528,15 @@ try {
           await p.fill(`${ed} input[name="from"]`, h1);
           await p.locator(`${ed} input[name="from"]`).press("Enter");
           await p.locator(`${ask} [data-scope="once"]`).click();
-          await until((t) => t.includes(`${R} @ ${day(3)} ${h1}`) && t.includes(`⏭ ${day(3)}`), "só esta vez", rot);
-          assert.ok((await series()).includes(`@ ${day(1)} ${h0}`), `${lang}: a série fica na hora de antes: ${await series()}`);
+          await until((t) => t.includes(`${R} @ ${day(4)} ${h1}`) && t.includes(`⏭ ${day(4)}`), "só esta vez", rot);
+          assert.ok((await series()).includes(`@ ${day(2)} ${h0}`), `${lang}: a série fica na hora de antes: ${await series()}`);
           await p.screenshot({ path: join(shots, "repeticao-so-esta-vez.png") });
           // A série: na 4ª vez, todas andam para a hora nova, e o ⏭ da 3ª fica.
-          await editOn(4);
+          await editOn(5);
           await p.fill(`${ed} input[name="from"]`, h2);
           await p.locator(`${ed} input[name="from"]`).press("Enter");
           await p.locator(`${ask} [data-scope="series"]`).click();
-          await until(async () => (await series()).includes(`@ ${day(1)} ${h2}`) && (await series()).includes(`⏭ ${day(3)}`), "a série", rot);
+          await until(async () => (await series()).includes(`@ ${day(2)} ${h2}`) && (await series()).includes(`⏭ ${day(4)}`), "a série", rot);
           checks.push(`${lang}: a hora de uma vez da repetição pergunta; o Esc volta, "só esta vez" muda a 3ª (⏭ e uma linha só dela) e "a série" leva todas: ${(await series()).trim()}`);
           // O foco sai do cartão (o botão da pergunta sumiu) e o mouse sai: o cartão some sozinho.
           await p.mouse.move(2, 2);
