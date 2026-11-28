@@ -124,6 +124,8 @@ async function cartao(p: Page, lang: "pt" | "en", shots: string, title: string, 
   await lineUntil(title, /🔁 (mês|monthly)(\s|$)/, `${lang}: o todo mês na linha`);
   // A regra montada no cartão: a cada 3 dias, 5 vezes.
   await p.selectOption(`${ed} select[name="repeat"]`, "custom");
+  // O Personalizar… parte do todo mês de agora: a cada 1 mês, sem fim, e não a regra antiga com as 10 vezes.
+  assert.deepEqual([await p.inputValue(`${ed} input[name="every"]`), await p.inputValue(`${ed} select[name="unit"]`), await p.isChecked(`${ed} input[name="ends"][value="never"]`)], ["1", "m", true], `${lang}: o Personalizar… parte do todo mês`);
   await p.fill(`${ed} input[name="every"]`, "3");
   await p.selectOption(`${ed} select[name="unit"]`, "d");
   await lineUntil(title, /🔁 3d(\s|$)/, `${lang}: a cada 3 dias na linha`);

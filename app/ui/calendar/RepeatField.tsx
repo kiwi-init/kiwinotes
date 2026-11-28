@@ -54,8 +54,12 @@ export function RepeatField({ value, onChange, day }: { value: CalendarRepeat | 
           onChange={(e) => {
             const m = e.target.value as Mode;
             setMode(m);
-            if (m === "custom") push(rule, ends, until, count);
-            else onChange(m || null);
+            if (m !== "custom") return onChange(m || null);
+            // O "Personalizar…" parte da repetição de agora (a pronta vira a regra dela), não da regra montada antes: no
+            // cartão, depois de um "todo mês", ele abre em "a cada 1 mês", sem o fim da regra antiga.
+            if (mode === "custom") return push(rule, ends, until, count);
+            const r = ruleFor(value);
+            push(r, r.until ? "until" : r.count !== null ? "count" : "never", r.until ?? until, r.count ?? count);
           }}
         >
           <option value="">{t("calendar.repeat.none")}</option>
