@@ -2,6 +2,7 @@
 // sem ⌘ (o ⌘ é das abas e da busca do hub) e só fora de campo de texto (lead #34756). As mesmas em pt e en: a letra é
 // a do Google, não a da palavra. A tela (Calendar.tsx) só faz o que sai daqui; os testes ficam em keys.test.ts.
 
+import type { TextKey } from "../../src/shared/i18n/index.ts";
 import { type CalendarView, isCalendarView } from "./model.ts";
 
 export type CalendarKeyAction =
@@ -18,20 +19,37 @@ const VIEW_KEYS: Record<string, string> = { d: "day", w: "week", m: "month", a: 
 /** A tecla de cada vista, para o `aria-keyshortcuts` do botão dela. */
 export const VIEW_KEY: Record<string, string> = Object.fromEntries(Object.entries(VIEW_KEYS).map(([k, v]) => [v, k.toUpperCase()]));
 
-/** A lista da folha do `?`, na ordem em que aparece. `keys` são as teclas como se mostram; `label`, a chave do texto. */
-export const SHORTCUTS: readonly { keys: readonly string[]; label: string; view?: string }[] = [
-  { keys: ["T"], label: "calendar.keys.today" },
-  { keys: ["J", "→"], label: "calendar.keys.next" },
-  { keys: ["K", "←"], label: "calendar.keys.prev" },
-  { keys: ["D"], label: "calendar.keys.day", view: "day" },
-  { keys: ["W"], label: "calendar.keys.week", view: "week" },
-  { keys: ["M"], label: "calendar.keys.month", view: "month" },
-  { keys: ["A"], label: "calendar.keys.agenda", view: "agenda" },
-  { keys: ["Y"], label: "calendar.keys.year", view: "year" },
-  { keys: ["C"], label: "calendar.keys.new" },
-  { keys: ["G"], label: "calendar.keys.goto" },
-  { keys: ["?"], label: "calendar.keys.help" },
-  { keys: ["Esc"], label: "calendar.keys.close" },
+/**
+ * A lista da folha do `?`, na ordem em que aparece. `keys` são as teclas como se mostram; `label`, a chave do texto.
+ * `group`: "calendar" são as teclas simples daqui; "item", as do item com o foco, que outras tasks trouxeram (as setas e o
+ * ⌥ + seta do T34765, o Delete do T34745, o ⌘Z, o ⇧⌘Z e o ⌘D do T34767; lead #35488). A folha só as mostra.
+ */
+export interface Shortcut {
+  keys: readonly string[];
+  label: TextKey;
+  group: "calendar" | "item";
+  view?: string;
+}
+export const SHORTCUTS: readonly Shortcut[] = [
+  { keys: ["T"], group: "calendar", label: "calendar.keys.today" },
+  { keys: ["J", "→"], group: "calendar", label: "calendar.keys.next" },
+  { keys: ["K", "←"], group: "calendar", label: "calendar.keys.prev" },
+  { keys: ["D"], group: "calendar", label: "calendar.keys.day", view: "day" },
+  { keys: ["W"], group: "calendar", label: "calendar.keys.week", view: "week" },
+  { keys: ["M"], group: "calendar", label: "calendar.keys.month", view: "month" },
+  { keys: ["A"], group: "calendar", label: "calendar.keys.agenda", view: "agenda" },
+  { keys: ["Y"], group: "calendar", label: "calendar.keys.year", view: "year" },
+  { keys: ["C"], group: "calendar", label: "calendar.keys.new" },
+  { keys: ["G"], group: "calendar", label: "calendar.keys.goto" },
+  { keys: ["?"], group: "calendar", label: "calendar.keys.help" },
+  { keys: ["Esc"], group: "calendar", label: "calendar.keys.close" },
+  { keys: ["↑", "↓", "←", "→"], group: "item", label: "calendar.keys.walk" },
+  { keys: ["Enter"], group: "item", label: "calendar.keys.open" },
+  { keys: ["⌥ + ↑↓←→"], group: "item", label: "calendar.keys.move" },
+  { keys: ["Delete", "⌫"], group: "item", label: "calendar.keys.delete" },
+  { keys: ["⌘D"], group: "item", label: "calendar.keys.duplicate" },
+  { keys: ["⌘Z"], group: "item", label: "calendar.keys.undo" },
+  { keys: ["⇧⌘Z"], group: "item", label: "calendar.keys.redo" },
 ];
 
 /** As linhas da folha que valem hoje: a do Ano só aparece com a vista. */

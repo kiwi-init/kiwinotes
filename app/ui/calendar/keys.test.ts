@@ -104,6 +104,20 @@ describe("a folha do ?", () => {
     expect(html.match(/data-shortcut=/g)?.length).toBe(shownShortcuts().length);
   });
 
+  test("duas partes: as teclas do calendário e as do item com o foco (as setas, o Delete, o ⌘D, o ⌘Z e o ⇧⌘Z; lead #35488)", () => {
+    const html = renderToStaticMarkup(createElement(KeysHelp, { onClose() {} }));
+    const [cal, item] = html.split('data-group="item"');
+    expect(cal).toContain("No calendário");
+    expect(cal).toContain("<kbd>T</kbd>");
+    expect(cal).not.toContain("⌘");
+    expect(item).toContain("No item com o foco");
+    for (const k of ["↑", "Enter", "⌥ + ↑↓←→", "Delete", "⌫", "⌘D", "⌘Z", "⇧⌘Z"]) expect(item).toContain(`<kbd>${k}</kbd>`);
+    for (const s of ["Andar entre os itens", "Abrir o item no painel", "Mover o item", "Apagar o item", "Duplicar o item", "Desfazer", "Refazer"]) expect(item).toContain(s);
+    setAppLocale({ setting: "en", locale: "en", system: "en" });
+    const en = renderToStaticMarkup(createElement(KeysHelp, { onClose() {} }));
+    for (const s of ["In the calendar", "On the focused item", "Duplicate the item", "Redo"]) expect(en).toContain(s);
+  });
+
   test("em inglês, sem sobra de português", () => {
     setAppLocale({ setting: "en", locale: "en", system: "en" });
     const html = renderToStaticMarkup(createElement(KeysHelp, { onClose() {} }));

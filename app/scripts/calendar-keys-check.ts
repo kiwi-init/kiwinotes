@@ -153,6 +153,12 @@ try {
         await help.waitFor();
         assert.ok(await help.evaluate((el) => el === document.activeElement), `${tag}: o foco na lista`);
         assert.ok((await help.locator("kbd").count()) >= 12, `${tag}: as teclas na lista`);
+        // As duas partes (lead #35488): as teclas do calendário, e as do item com o foco, com o ⌘D, o ⌘Z e o ⇧⌘Z.
+        assert.deepEqual(await help.locator("section").evaluateAll((els) => els.map((e) => e.getAttribute("data-group"))), ["calendar", "item"]);
+        for (const k of ["⌘D", "⌘Z", "⇧⌘Z", "Delete"]) assert.equal(await help.locator(`[data-group="item"] kbd`, { hasText: k }).count() >= 1, true, `${tag}: o ${k} na parte do item`);
+        // A lista cabe na janela de 800 px, sem cortar a última linha.
+        const hb = await help.boundingBox();
+        assert.ok(hb && hb.y + hb.height <= 800, `${tag}: a lista cabe na janela: ${JSON.stringify(hb)}`);
         const head = await help.locator("h3").innerText();
         assert.equal(head, lang === "pt" ? "Atalhos do teclado" : "Keyboard shortcuts");
         // Com a lista aberta, as teclas não mexem na vista.
@@ -168,12 +174,17 @@ try {
         await help.waitFor();
         await p.locator(`${pane} .kn-cal-title`).click();
         await help.waitFor({ state: "detached" });
-        checks.push(`${tag}: ? abre a lista dos atalhos com o foco nela; o Esc e o clique fora fecham, e o foco volta`);
+        checks.push(`${tag}: ? abre a lista dos atalhos com o foco nela, nas duas partes (o calendário e o item com o foco, com o ⌘D, o ⌘Z e o ⇧⌘Z); o Esc e o clique fora fecham, e o foco volta`);
 
         // 6. As setas na escolha da vista ficam com ela; com outra aba à vista, nada muda no Calendário.
         await p.locator(`${pane} .kn-cal-views [data-view="week"]`).focus();
         await p.keyboard.press("ArrowRight");
         assert.equal(await title(p), start, `${tag}: a seta nas vistas andou o período`);
+        // Num item com o foco, ← é do T34765 (anda entre os itens), não troca o período.
+        await p.locator(`${pane} .kn-cal-col .kn-cal-item:has-text("Revisar o orçamento")`).first().focus();
+        await p.keyboard.press("ArrowLeft");
+        await Bun.sleep(150);
+        assert.equal(await title(p), start, `${tag}: o ← no item andou o período`);
         await tab(p, "notes").click();
         await p.waitForSelector(`${pane}[hidden]`, { state: "attached" });
         await blur(p);
@@ -183,7 +194,7 @@ try {
         assert.equal(await calView(p), "week", `${tag}: o M nas Notas trocou a vista`);
         assert.equal(await title(p), start, `${tag}: o J nas Notas andou o período`);
         assert.equal(await p.locator(`${pane} .kn-cal-newform, ${pane} .kn-cal-keys`).count(), 0, `${tag}: o C ou o ? nas Notas abriu uma folha`);
-        checks.push(`${tag}: as setas na escolha da vista ficam com ela, e nas Notas as teclas não mexem no Calendário`);
+        checks.push(`${tag}: as setas na escolha da vista e no item com o foco ficam com eles, e nas Notas as teclas não mexem no Calendário`);
 
         assert.deepEqual(w.report.problems, [], "problemas na página");
       } finally {

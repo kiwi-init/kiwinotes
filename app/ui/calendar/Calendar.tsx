@@ -734,7 +734,7 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
   // As teclas simples do keys.ts, só com a aba à vista e nada por cima: o "+ Novo", as folhas, o painel largo, o
   // arrastar e as janelas do hub (a busca, o onboarding) têm as teclas deles.
   const keyState = useRef({ active, busy: false, view });
-  keyState.current = { active, busy: creating || !!sheet || !!open || !!dragView, view };
+  keyState.current = { active, busy: !!creating || !!sheet || !!open || !!dragView, view };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = keyState.current;

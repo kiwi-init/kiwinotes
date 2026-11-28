@@ -37,21 +37,28 @@ export function KeysHelp({ onClose }: { onClose(): void }) {
   return (
     <div ref={box} className="kn-cal-sheet kn-cal-keys" role="dialog" aria-modal="true" aria-labelledby="kn-cal-keys-title" tabIndex={-1} onKeyDown={escToClose(onClose)}>
       <h3 id="kn-cal-keys-title">{t("calendar.keys.title")}</h3>
-      <dl>
-        {shownShortcuts().map((s) => (
-          <div key={s.label} data-shortcut={s.keys[0]}>
-            <dt>
-              {s.keys.map((k, i) => (
-                <span key={k}>
-                  {i ? <span className="kn-cal-muted"> {t("calendar.keys.or")} </span> : null}
-                  <kbd>{k}</kbd>
-                </span>
+      {(["calendar", "item"] as const).map((g) => (
+        <section key={g} data-group={g}>
+          <h4>{t(g === "calendar" ? "calendar.keys.groupCalendar" : "calendar.keys.groupItem")}</h4>
+          <dl>
+            {shownShortcuts()
+              .filter((s) => s.group === g)
+              .map((s) => (
+                <div key={s.label} data-shortcut={s.keys[0]}>
+                  <dt>
+                    {s.keys.map((k, i) => (
+                      <span key={k}>
+                        {i ? <span className="kn-cal-muted"> {s.keys.length > 2 ? " " : t("calendar.keys.or")} </span> : null}
+                        <kbd>{k}</kbd>
+                      </span>
+                    ))}
+                  </dt>
+                  <dd>{t(s.label)}</dd>
+                </div>
               ))}
-            </dt>
-            <dd>{t(s.label)}</dd>
-          </div>
-        ))}
-      </dl>
+          </dl>
+        </section>
+      ))}
       <p className="kn-cal-muted">{t("calendar.keys.where")}</p>
     </div>
   );
