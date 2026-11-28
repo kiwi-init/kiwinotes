@@ -28,7 +28,7 @@ Fontes das referências:
 | 1.3 | Trocar a vista pela tecla | Google `d` `w` `m` `a` (ou 1 a 5), Mac ⌘1 a ⌘4, Teams ⌃⌘1 a ⌃⌘5 | só os botões das vistas. O lead decidiu (#34756): teclas simples, como no Google Agenda (D, W, M, A e Y), sem ⌘ e só fora de campo de texto | falta: T34762 |
 | 1.4 | Novo item pela tecla | Google `c`, Mac ⌘N, Teams ⌘N | só o botão "+ Novo" | falta: T34762 |
 | 1.5 | Ir para uma data | Google `g`, Mac ⇧⌘T | não há | falta: T34762 |
-| 1.6 | Apagar o item escolhido com Delete, com Desfazer | Google Delete e `z`, Mac Delete e ⌘Z | não dá para apagar | falta B (T34745) |
+| 1.6 | Apagar o item escolhido com Delete, com Desfazer | Google Delete e `z`, Mac Delete e ⌘Z | Delete ou ⌫ apaga o item com o foco, o do painel largo ou o do cartão (numa repetição, só aquela vez), e nunca dentro de um campo. O Desfazer recebe o foco (Enter desfaz), e o ⌘Z também desfaz | cumpre (T34745): `calendar-ui-check` 3c, em pt e en; `calendar.delete e calendar.restore` em `src/bun/calendar.test.ts`; `quem edita e a tecla Delete` em `ui/calendar/edit.test.tsx` |
 | 1.7 | Andar entre os itens pelo teclado | Mac: Tab e as setas | Tab anda entre os itens, e Enter ou espaço abre o painel largo. As setas não andam, nem entre os itens nem entre os dias (confirmado pela snug-puma, #34801) | falta: T34765 (as setas) |
 | 1.8 | Mover o item pelo teclado | Mac: ⌃⌥↑ e ⌃⌥↓ andam 15 min, e ⌃⌥← e ⌃⌥→ andam um dia | não há | falta: T34765 |
 | 1.9 | Esc fecha e Enter confirma | nas três | Esc fecha o painel largo, o "+ Novo" e o seletor de projetos. Enter cria no "+ Novo" | cumpre |
@@ -128,9 +128,9 @@ Fontes das referências:
 
 | # | Comportamento | Nas referências | No Kiwi hoje | Estado |
 |---|---|---|---|---|
-| 11.1 | Mudar a data, o início, o fim e o "dia todo" por campos, no cartão (ponto 3) | nas três | só arrastando | falta B (T34745) |
-| 11.2 | Mudar o título, o tipo, o projeto, o aviso, a repetição e o texto, no cartão (ponto 4) | nas três | só o aviso, o Feito e o "adiar 1 dia" | falta B (T34745) |
-| 11.3 | Apagar pelo cartão, com Desfazer | nas três | não há | falta B (T34745) |
+| 11.1 | Mudar a data, o início, o fim e o "dia todo" por campos, no cartão (ponto 3) | nas três | o "Editar" do cartão e a aba Item do painel largo têm o dia, o início, o fim e o "dia todo". Tab passa pelos campos, as setas mudam a hora, Enter grava e Esc volta o valor. O fim antes do início cai no dia seguinte | cumpre (T34745): `calendar-ui-check` 3c, em pt e en; `os campos de data e hora (whenPatch)` em `ui/calendar/edit.test.tsx` |
+| 11.2 | Mudar o título, o tipo, o projeto, o aviso, a repetição e o texto, no cartão (ponto 4) | nas três | tudo isso no cartão e no painel largo. O título troca só o começo da linha, e os `[[links]]` e as outras tags ficam (#527). O tipo põe ou tira a caixa (#529). O projeto leva a linha e o texto para a nota do projeto. O texto é o das linhas recuadas embaixo do item. O aviso livre ("outro…") vem com o modelo do T34753 (11.4) | cumpre (T34745): `calendar-ui-check` 3c, em pt e en; em `src/bun/calendar.test.ts`, `calendar.update: o projeto`, `o texto do item` e `o título e o tipo não estragam a linha (#527, #529)`; `o editor no cartão e no painel largo` em `ui/calendar/edit.test.tsx` |
+| 11.3 | Apagar pelo cartão, com Desfazer | nas três | o Apagar do cartão e do painel largo; numa repetição, "só esta vez" (um `⏭`) ou "a série"; na nota com `agenda:`, só a tira do calendário. O Desfazer põe o trecho de volta no mesmo lugar | cumpre (T34745): `calendar-ui-check` 3c, em pt e en; `calendar.delete e calendar.restore` em `src/bun/calendar.test.ts`; `a fonte na memória: apagar e desfazer` em `ui/calendar/edit.test.tsx` |
 | 11.4 | Aviso com qualquer antecedência | nas três | o `🔔` aceita minutos, horas e dias até 30 dias (`🔔 50m`, `🔔 2h`, `🔔 3d`), na nota, nos avisos, no cartão e na ferramenta do Kiwi (`bun/calendar.test.ts`, "a linha lê e escreve 🔔 50m…" e "criar e mudar com o aviso livre"; `calendar-ui-check`, o passo do aviso livre no cartão, pt e en) | cumpre |
 | 11.5 | A repetição mensal, anual, nos dias úteis ou a que a pessoa montar | nas três | só a diária e a semanal | falta: T34775 |
 | 11.6 | Duplicar um item | Google (Duplicar) e Mac (copiar e colar) | não há | falta: T34767 |

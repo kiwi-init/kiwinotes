@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { Vault } from "../notes/vault.ts";
-import { addDays, type CalendarItem, dayOf, isCalendarNotify, normalNotify, notifyAt, notifyMinutes, notifyText, parseWhen, rewriteWhen, titleProblem, toMs } from "../shared/calendar.ts";
+import { addDays, type CalendarItem, dayOf, isCalendarNotify, itemTextOf, normalNotify, notifyAt, notifyMinutes, notifyText, parseWhen, rewriteWhen, titleProblem, toMs } from "../shared/calendar.ts";
 import { translate } from "../shared/i18n/index.ts";
 import { tempDir } from "../../test/tmp.ts";
 import { whereOf } from "../../ui/calendar/NewItem.tsx";
@@ -850,7 +850,7 @@ describe("calendar.delete (T34753)", () => {
     const { cal, read } = await open({ "Projeto X/Plano.md": "# Plano\n\n- [ ] Revisar @ 2026-11-27 10:00\n- [ ] Ligar para a Ana @ 2026-11-27 14:00 #lembrete\n- [ ] Café @ 2026-11-27 08:00 🔁 dia\n\nTexto do fim.\n" });
     const r = await cal.items({ from: "2026-11-27", to: "2026-11-29" });
     const ana = r.items.find((i) => i.title === "Ligar para a Ana")!;
-    expect(await cal.delete({ id: ana.id })).toEqual({ id: ana.id, path: "Projeto X/Plano.md" });
+    expect(await cal.delete({ id: ana.id })).toMatchObject({ id: ana.id, path: "Projeto X/Plano.md" });
     expect(read("Projeto X/Plano.md")).toBe("# Plano\n\n- [ ] Revisar @ 2026-11-27 10:00\n- [ ] Café @ 2026-11-27 08:00 🔁 dia\n\nTexto do fim.\n");
     const cafe = (await cal.items({ from: "2026-11-28", to: "2026-11-29" })).items.find((i) => i.title === "Café")!;
     expect(cafe.id).toContain("~2026-11-28");
@@ -902,5 +902,180 @@ describe("o dia todo que ganha uma hora (#528)", () => {
     expect(await code(cal.update({ id: "f:Pauta.md", allDay: false }))).toBe("E_BAD_ARGS");
     expect(await cal.update({ id: "f:Pauta.md", start: "2026-11-27T09:00" })).toMatchObject({ start: "2026-11-27T09:00", allDay: false });
     expect(read("Pauta.md")).toContain('agenda: "2026-11-27 09:00"');
+  });
+});
+
+// ---------------------------------------------------------------- editar o projeto, apagar e desfazer (T34745)
+
+describe("calendar.update: o projeto (T34745)", () => {
+  test("a linha e o texto embaixo dela vão para a nota do outro projeto; a de onde saiu perde só elas", async () => {
+    const nota = "# Projeto X\n\n- [ ] Revisar o orçamento @ 2026-11-27 10:00\n  - ver a planilha da Ana\n- Café com a equipe @ 2026-11-28 09:00 #reuniao\n";
+    const { cal, read } = await open({ "Projeto X/Planejamento.md": nota, "Projeto Y/Ideias.md": "# Y\n" });
+    const it = (await cal.items({ from: "2026-11-27", to: "2026-11-28" })).items.find((i) => i.title === "Revisar o orçamento")!;
+    const moved = await cal.update({ id: it.id, project: "Projeto Y" });
+    expect(moved).toMatchObject({ title: "Revisar o orçamento", project: "Projeto Y", start: "2026-11-27T10:00" });
+    expect(moved.source?.path).toBe("Projeto Y/Pendências.md");
+    expect(read("Projeto Y/Pendências.md")).toBe("# Pendências\n\n- [ ] Revisar o orçamento @ 2026-11-27 10:00\n  - ver a planilha da Ana\n");
+    expect(read("Projeto X/Planejamento.md")).toBe("# Projeto X\n\n- Café com a equipe @ 2026-11-28 09:00 #reuniao\n");
+    // Sem projeto: vai para o Calendário.md da raiz, no fim, sem o recuo.
+    const back = await cal.update({ id: moved.id, project: null });
+    expect(back.source?.path).toBe("Calendário.md");
+    expect(read("Calendário.md")).toContain("- [ ] Revisar o orçamento @ 2026-11-27 10:00\n  - ver a planilha da Ana\n");
+    expect(read("Projeto Y/Pendências.md")).toBe("# Pendências\n\n");
+  });
+
+  test("projeto que não existe, junto de outro campo ou numa nota com agenda: é recusado, e nada muda", async () => {
+    const { cal, read } = await open({ "Projeto X/Planejamento.md": PROJETO, "Projeto X/Pauta.md": '---\nagenda: "2026-11-27 09:00"\n---\n\n# Pauta\n' });
+    const items = (await cal.items({ from: "2026-11-27", to: "2026-11-28" })).items;
+    const it = items.find((i) => i.title === "Revisar o orçamento")!;
+    expect(await code(cal.update({ id: it.id, project: "Projeto Z" }))).toBe("E_NOT_FOUND");
+    expect(await code(cal.update({ id: it.id, project: "Projeto X/sub" }))).toBe("E_BAD_ARGS");
+    expect(await code(cal.update({ id: it.id, project: null, title: "Outro" }))).toBe("E_BAD_ARGS");
+    const pauta = items.find((i) => i.id.startsWith("f:"))!;
+    expect(await code(cal.update({ id: pauta.id, project: null }))).toBe("E_BAD_ARGS");
+    expect(read("Projeto X/Planejamento.md")).toBe(PROJETO);
+  });
+});
+
+describe("calendar.delete e calendar.restore (T34745)", () => {
+  test("apaga a linha e o texto embaixo; o Desfazer põe tudo de volta, igual", async () => {
+    const nota = "# Projeto X\n\n- [ ] Revisar o orçamento @ 2026-11-27 10:00\n  - ver a planilha da Ana\n\n- Café com a equipe @ 2026-11-28 09:00 #reuniao\n";
+    const { cal, read } = await open({ "Projeto X/Planejamento.md": nota });
+    const it = (await cal.items({ from: "2026-11-27", to: "2026-11-28" })).items.find((i) => i.title === "Revisar o orçamento")!;
+    const undo = await cal.delete({ id: it.id });
+    expect(read("Projeto X/Planejamento.md")).toBe("# Projeto X\n\n\n- Café com a equipe @ 2026-11-28 09:00 #reuniao\n");
+    expect((await cal.items({ from: "2026-11-27", to: "2026-11-28" })).items.some((i) => i.title === "Revisar o orçamento")).toBe(false);
+    expect(await cal.restore(undo)).toBe(true);
+    expect(read("Projeto X/Planejamento.md")).toBe(nota);
+  });
+
+  test("o Desfazer acha o lugar quando a nota ganhou linhas em cima, e recusa quando o trecho mudou", async () => {
+    const { cal, read, write } = await open({ "Projeto X/Planejamento.md": PROJETO });
+    const it = (await cal.items({ from: "2026-11-28", to: "2026-11-29" })).items.find((i) => i.title === "Café com a equipe")!;
+    const undo = await cal.delete({ id: it.id });
+    const after = read("Projeto X/Planejamento.md");
+    await write("Projeto X/Planejamento.md", after.replace("# Projeto X\n", "# Projeto X\n\nUma linha nova.\nOutra.\n"));
+    await cal.restore(undo);
+    expect(read("Projeto X/Planejamento.md")).toBe(PROJETO.replace("# Projeto X\n", "# Projeto X\n\nUma linha nova.\nOutra.\n"));
+    // De novo, e agora a linha de cima do lugar mudou: E_CONFLICT, e a nota fica.
+    const it2 = (await cal.items({ from: "2026-11-28", to: "2026-11-29" })).items.find((i) => i.title === "Café com a equipe")!;
+    const undo2 = await cal.delete({ id: it2.id });
+    const mid = read("Projeto X/Planejamento.md").replace("- [x] Mandar o convite @ 2026-11-26", "- [x] Mandar o convite para a Ana @ 2026-11-26");
+    await write("Projeto X/Planejamento.md", mid);
+    expect(await code(cal.restore(undo2))).toBe("E_CONFLICT");
+    expect(read("Projeto X/Planejamento.md")).toBe(mid);
+  });
+
+  test("uma vez da repetição: só ela ganha o ⏭; sem only, sai a série; Desfazer volta cada um", async () => {
+    const { cal, read } = await open({ "Projeto X/Planejamento.md": PROJETO });
+    const rep = (await cal.items({ from: "2026-12-01", to: "2026-12-02" })).items.find((i) => i.title === "Bloco de escrita")!;
+    expect(rep.id).toMatch(/~2026-12-01$/);
+    const undo = await cal.delete({ id: rep.id, only: true });
+    expect(read("Projeto X/Planejamento.md")).toContain("- [ ] Bloco de escrita @ 2026-11-24 08:00-09:00 #foco 🔁 semana ⏭ 2026-12-01\n");
+    expect((await cal.items({ from: "2026-12-01", to: "2026-12-02" })).items.some((i) => i.title === "Bloco de escrita")).toBe(false);
+    expect((await cal.items({ from: "2026-12-08", to: "2026-12-09" })).items.some((i) => i.title === "Bloco de escrita")).toBe(true);
+    await cal.restore(undo);
+    expect(read("Projeto X/Planejamento.md")).toBe(PROJETO);
+    const all = await cal.delete({ id: rep.id });
+    expect(read("Projeto X/Planejamento.md")).not.toContain("Bloco de escrita");
+    await cal.restore(all);
+    expect(read("Projeto X/Planejamento.md")).toBe(PROJETO);
+  });
+
+  test("a nota com agenda: perde só o agenda: e o aviso:, e o corpo fica; reunião gravada e only fora de repetição são recusados", async () => {
+    const pauta = '---\ntitulo: Pauta\nagenda: "2026-11-27 09:00-09:30"\naviso: "10m"\n---\n\n# Pauta do lançamento\n\nTrazer os números do mês.\n';
+    const { cal, read } = await open(
+      { "Projeto X/Pauta.md": pauta, "Projeto X/Planejamento.md": PROJETO },
+      { meetings: { "Reuniões/2026-11-27 Conversa.md": `---\ntype: meeting\nstart: ${new Date(2026, 10, 27, 15, 0).toISOString()}\nend: ${new Date(2026, 10, 27, 15, 30).toISOString()}\n---\n\n# Conversa\n` } },
+    );
+    const items = (await cal.items({ from: "2026-11-27", to: "2026-11-28" })).items;
+    const f = items.find((i) => i.id.startsWith("f:"))!;
+    const undo = await cal.delete({ id: f.id });
+    expect(read("Projeto X/Pauta.md")).toBe("---\ntitulo: Pauta\n---\n\n# Pauta do lançamento\n\nTrazer os números do mês.\n");
+    await cal.restore(undo);
+    expect(read("Projeto X/Pauta.md")).toBe(pauta);
+    const m = items.find((i) => i.id.startsWith("m:"))!;
+    expect(m).toBeDefined();
+    expect(await code(cal.delete({ id: m.id }))).toBe("E_READONLY");
+    const one = items.find((i) => i.title === "Revisar o orçamento")!;
+    expect(await code(cal.delete({ id: one.id, only: true }))).toBe("E_BAD_ARGS");
+    expect(await code(cal.delete({ id: "" }))).toBe("E_BAD_ARGS");
+    expect(await code(cal.restore({ id: "x", path: "Projeto X/Planejamento.md", at: -1, removed: [], added: [], prev: null }))).toBe("E_BAD_ARGS");
+    expect(read("Projeto X/Planejamento.md")).toBe(PROJETO);
+  });
+});
+
+describe("calendar.update: o texto do item (T34745)", () => {
+  test("numa linha, o texto vira as linhas embaixo dela, com recuo; as em branco saem; o resto da nota fica", async () => {
+    const nota = "# Projeto X\n\n- [ ] Revisar o orçamento @ 2026-11-27 10:00\n  - ver a planilha\n- Café com a equipe @ 2026-11-28 09:00 #reuniao\n";
+    const { cal, read } = await open({ "Projeto X/Planejamento.md": nota });
+    const it = (await cal.items({ from: "2026-11-27", to: "2026-11-28" })).items.find((i) => i.title === "Revisar o orçamento")!;
+    const src = (await cal.source(it.id))!;
+    expect(itemTextOf(src.text, src.line)).toBe("- ver a planilha");
+    const got = await cal.update({ id: it.id, text: "Levar os números do mês.\n\n- [ ] perguntar à Ana\n" });
+    expect(got).toMatchObject({ title: "Revisar o orçamento", start: "2026-11-27T10:00" });
+    expect(read("Projeto X/Planejamento.md")).toBe(
+      "# Projeto X\n\n- [ ] Revisar o orçamento @ 2026-11-27 10:00\n  Levar os números do mês.\n  - [ ] perguntar à Ana\n- Café com a equipe @ 2026-11-28 09:00 #reuniao\n",
+    );
+    const again = (await cal.source(got.id))!;
+    expect(itemTextOf(again.text, again.line)).toBe("Levar os números do mês.\n- [ ] perguntar à Ana");
+    // Texto vazio tira as linhas de baixo.
+    await cal.update({ id: got.id, text: "" });
+    expect(read("Projeto X/Planejamento.md")).toBe("# Projeto X\n\n- [ ] Revisar o orçamento @ 2026-11-27 10:00\n- Café com a equipe @ 2026-11-28 09:00 #reuniao\n");
+  });
+
+  test("numa nota com agenda:, troca o corpo e deixa o frontmatter; junto de outro campo é recusado", async () => {
+    const pauta = '---\nagenda: "2026-11-27 09:00-09:30"\n---\n\n# Pauta\n\nTrazer os números.\n';
+    const { cal, read } = await open({ "Projeto X/Pauta.md": pauta });
+    const f = (await cal.items({ from: "2026-11-27", to: "2026-11-28" })).items.find((i) => i.id.startsWith("f:"))!;
+    const src = (await cal.source(f.id))!;
+    expect(itemTextOf(src.text, src.line)).toBe("# Pauta\n\nTrazer os números.");
+    await cal.update({ id: f.id, text: "# Pauta\n\nTrazer os números e a lista da Ana." });
+    expect(read("Projeto X/Pauta.md")).toBe('---\nagenda: "2026-11-27 09:00-09:30"\n---\n\n# Pauta\n\nTrazer os números e a lista da Ana.\n');
+    expect(await code(cal.update({ id: f.id, text: "x", title: "y" }))).toBe("E_BAD_ARGS");
+    expect(await code(cal.update({ id: f.id, text: "x".repeat(20_001) }))).toBe("E_BAD_ARGS");
+  });
+});
+
+describe("calendar.update: o título e o tipo não estragam a linha (#527, #529)", () => {
+  test("o título novo troca só o começo; [[links]], outras tags e o texto depois da data ficam (#527)", () => {
+    const rest = "Regar @ 2026-11-02 #lembrete 🔁 dia ⏭ 2026-11-04 [[Plantas]] #casa";
+    expect(rewriteWhen(rest, { title: "Regar as plantas" }, "pt")).toBe("Regar as plantas @ 2026-11-02 #lembrete 🔁 dia ⏭ 2026-11-04 [[Plantas]] #casa");
+    // O cartão mostra o título inteiro (com o resto) e devolve o resto junto: não duplica.
+    expect(rewriteWhen(rest, { title: "Regar as plantas [[Plantas]] #casa" }, "pt")).toBe("Regar as plantas @ 2026-11-02 #lembrete 🔁 dia ⏭ 2026-11-04 [[Plantas]] #casa");
+    // O título com o link no meio fica onde está; sem data, o mesmo.
+    expect(rewriteWhen("Ler o [[Guia]] @ 2026-11-02 10:00 #foco", { title: "Reler o [[Guia]]" }, "en")).toBe("Reler o [[Guia]] @ 2026-11-02 10:00 #foco");
+    expect(rewriteWhen("Escolher o fornecedor #casa", { title: "Escolher a loja" }, "pt")).toBe("Escolher a loja #casa");
+    // O título com outra troca junto: as duas entram.
+    expect(rewriteWhen(rest, { title: "Regar", kind: "task" }, "pt")).toBe("Regar @ 2026-11-02 🔁 dia ⏭ 2026-11-04 [[Plantas]] #casa");
+    expect(rewriteWhen("Sem data [[Plantas]]", { title: "Ainda sem data", start: "2026-11-30" }, "pt")).toBe("Ainda sem data [[Plantas]] @ 2026-11-30");
+  });
+
+  test("pelo calendar.update, a nota guarda o resto da linha (#527)", async () => {
+    const { cal, read } = await open({ "Casa/Rotina.md": "# Rotina\n\n- [ ] Regar @ 2026-11-02 #lembrete 🔁 dia ⏭ 2026-11-04 [[Plantas]] #casa\n" });
+    const it = (await cal.items({ from: "2026-11-02", to: "2026-11-03" })).items[0]!;
+    await cal.update({ id: it.id.replace(/~.*$/, ""), title: "Regar as plantas" });
+    expect(read("Casa/Rotina.md")).toBe("# Rotina\n\n- [ ] Regar as plantas @ 2026-11-02 #lembrete 🔁 dia ⏭ 2026-11-04 [[Plantas]] #casa\n");
+  });
+
+  test("o tipo pendência ou lembrete põe a caixa; reunião e foco tiram (#529)", async () => {
+    const { cal, read } = await open({});
+    const made = await cal.create({ kind: "meeting", title: "Café com a Ana", start: "2026-11-27T10:00", end: "2026-11-27T11:00" });
+    const path = made.source!.path;
+    const line = () => read(path).split("\n").find((l) => l.includes("Café com a Ana"));
+    expect(line()).toBe("- Café com a Ana @ 2026-11-27 10:00-11:00 #reuniao");
+    const task = await cal.update({ id: made.id, kind: "task" });
+    expect(task).toMatchObject({ kind: "task", done: false });
+    expect(line()).toBe("- [ ] Café com a Ana @ 2026-11-27 10:00-11:00");
+    const focus = await cal.update({ id: task.id, kind: "focus" });
+    expect(focus.kind).toBe("focus");
+    expect(focus.done).toBeUndefined();
+    expect(line()).toBe("- Café com a Ana @ 2026-11-27 10:00-11:00 #foco");
+    const rem = await cal.update({ id: focus.id, kind: "reminder" });
+    expect(line()).toBe("- [ ] Café com a Ana @ 2026-11-27 10:00-11:00 #lembrete");
+    // O lembrete feito vira pendência feita: a caixa marcada fica.
+    const done = await cal.update({ id: rem.id, done: true });
+    await cal.update({ id: done.id, kind: "task" });
+    expect(line()).toBe("- [x] Café com a Ana @ 2026-11-27 10:00-11:00");
   });
 });

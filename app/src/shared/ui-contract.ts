@@ -24,7 +24,7 @@ import type { OpenTarget } from "./file-view.ts";
 import type { AliasWarning } from "../store/aliasCheck.ts";
 import type { DictionaryTerm } from "../store/dictionary.ts";
 import type { HistoryEntry, HistoryPage } from "../store/history.ts";
-import type { CalendarCreate, CalendarDeleted, CalendarItem, CalendarItems, CalendarSource, CalendarUpdate } from "./calendar.ts";
+import type { CalendarCreate, CalendarDelete, CalendarItem, CalendarItems, CalendarSource, CalendarUndo, CalendarUpdate } from "./calendar.ts";
 import type { HomePending, HomeToday, HomeWeek } from "./home.ts";
 import type { AgentMeetingSettings, AppSettings } from "../store/settings.ts";
 import type { Snippet } from "../store/snippets.ts";
@@ -350,7 +350,12 @@ export type { NoteModel };
 //   de antes: `50m`, `2h`, `3d` (até 30 dias), e o item volta com a forma curta (`60m` vira `1h`, `24h` vira
 //   `dayBefore`). O `calendar.delete` apaga a linha do item na nota (a série inteira, numa repetição), ou tira o
 //   `agenda:` de uma nota com data, sem apagar a nota. E_READONLY numa reunião gravada.
-export const UI_CONTRACT_VERSION = "1.110.0";
+// 1.111.0 (T34745, spec #34706): editar e apagar à mão. O `calendar.update` ganha o `project` (sozinho, leva a linha e
+//   o texto para a nota de outro projeto) e o `text` (as linhas recuadas embaixo do item, ou o corpo da nota com
+//   `agenda:`). O `calendar.delete` leva também o texto recuado, ganha o `only` (numa vez de uma repetição, só ela sai,
+//   com um `⏭`) e devolve o Desfazer: o `id` e o `path` de antes, mais o trecho que mudou, que o `calendar.restore`
+//   novo põe de volta. Só acréscimo para quem lia o `id` e o `path`.
+export const UI_CONTRACT_VERSION = "1.111.0";
 
 /** A voz do Kiwi pelo ElevenLabs nos Ajustes (T31628): só se há chave, nunca ela. */
 export interface ElevenLabsStatus {
@@ -783,13 +788,16 @@ export interface UiCapabilities {
    * mudou dá E_CONFLICT (leia de novo). E_READONLY numa reunião gravada.
    */
   "calendar.update": { args: CalendarUpdate; result: CalendarItem };
-  /**
-   * Apaga um item (1.110.0, T34753): a linha sai da nota pela versão (a série inteira numa repetição); numa nota com
-   * `agenda:`, saem o `agenda:` e o `aviso:` e a nota fica. E_CONFLICT como no update, E_READONLY numa reunião gravada.
-   */
-  "calendar.delete": { args: { id: string }; result: CalendarDeleted };
   /** O texto da nota de onde o item veio e a linha dele (0-based), também da pasta interna das reuniões. */
   "calendar.source": { args: { id: string }; result: CalendarSource };
+  /**
+   * Apaga um item (1.110.0, T34753; 1.111.0, T34745): a linha e o texto recuado embaixo dela, pela versão (a série
+   * inteira numa repetição; com `only`, só aquela vez, um `⏭`); numa nota com `agenda:`, saem o `agenda:` e o `aviso:` e
+   * a nota fica. Devolve o Desfazer, com o `id` e o `path`. E_CONFLICT como no update, E_READONLY numa reunião gravada.
+   */
+  "calendar.delete": { args: CalendarDelete; result: CalendarUndo };
+  /** O Desfazer de um `calendar.delete`: o trecho volta. E_CONFLICT se a nota mudou ali. */
+  "calendar.restore": { args: CalendarUndo; result: true };
   // ---------------------------------------------------------------- reuniões (1.21.0, T4947)
   /**
    * As notas de reunião (`type: meeting` no frontmatter, do R4), em qualquer pasta, a mais nova primeiro. Uma nota sem
@@ -1469,6 +1477,7 @@ export const UI_CAPABILITIES = [
   "calendar.update",
   "calendar.delete",
   "calendar.source",
+  "calendar.restore",
   "meetings.list",
   "meetings.live",
   "meetings.stop",
