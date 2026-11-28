@@ -400,20 +400,6 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
             </button>
           ))}
         </div>
-        {compact ? (
-          <button
-            type="button"
-            ref={kiwiToggle}
-            className="kn-cal-ic kn-cal-kiwi-toggle"
-            aria-label={t("calendar.kiwiPanel")}
-            title={t("calendar.kiwiPanel")}
-            aria-expanded={kiwiOpen}
-            aria-controls="kn-cal-side"
-            onClick={() => setKiwiOpen((o) => !o)}
-          >
-            {face ? <img src={face} alt="" /> : "✦"}
-          </button>
-        ) : null}
         <button type="button" className="kn-cal-btn kn-cal-primary kn-cal-new" onClick={() => setCreating(true)}>
           {t("calendar.new")}
         </button>
@@ -438,6 +424,19 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
           {face ? <img src={face} alt="" /> : null}
           {t("calendar.legend.kiwi")}
         </span>
+        {compact ? (
+          <button
+            type="button"
+            ref={kiwiToggle}
+            className="kn-cal-kiwi-toggle"
+            aria-expanded={kiwiOpen}
+            aria-controls="kn-cal-side"
+            onClick={() => setKiwiOpen((o) => !o)}
+          >
+            {face ? <img src={face} alt="" /> : null}
+            {t("calendar.kiwiPanel")}
+          </button>
+        ) : null}
       </div>
       {notice ? (
         <div className="kn-cal-notice" role="status">

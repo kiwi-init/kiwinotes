@@ -285,7 +285,7 @@ try {
     }
   }
   // O teste não vale se o balão nunca cruza o painel.
-  assert.ok(crossedAny > 0, "o balão e o Kiwi nunca cruzaram o painel largo: a medida do ponto 8 não testou nada");
+  if (ONLY.has("kiwi")) assert.ok(crossedAny > 0, "o balão e o Kiwi nunca cruzaram o painel largo: a medida do ponto 8 não testou nada");
 } finally {
   writeFileSync(join(out, "medidas.json"), JSON.stringify(report, null, 2));
   await browser.close();

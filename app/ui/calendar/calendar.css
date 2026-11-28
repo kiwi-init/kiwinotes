@@ -226,9 +226,15 @@
  * todo, como no Google Agenda e no Teams. O botão do Kiwi, na barra, o abre por cima da grade, à direita, abaixo do
  * painel largo e dos cartões. Arrastando uma pendência dele, ele some do caminho para a grade receber o item.
  */
-.kn-cal-kiwi-toggle { display: inline-flex; align-items: center; justify-content: center; padding: 3px 6px; }
-.kn-cal-kiwi-toggle img { width: 20px; height: 20px; }
-.kn-cal-kiwi-toggle[aria-expanded="true"] {
+.kn-cal-legend > .kn-cal-kiwi-toggle {
+  margin-left: auto;
+  padding: 3px 10px 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+}
+.kn-cal-legend > .kn-cal-kiwi-toggle[aria-expanded="true"] {
   border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
   background: color-mix(in srgb, var(--accent) 12%, var(--surface));
 }
