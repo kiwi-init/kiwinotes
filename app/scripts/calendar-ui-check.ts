@@ -331,8 +331,12 @@ try {
         checks.push(`${lang}: o + Novo diz "${note}" com o tipo Nota, e Calendário.md na pendência (#492)`);
       }
 
-      // 3c. Editar à mão no cartão e no painel largo, e apagar com o Desfazer (T34745).
+      // 3c. Editar à mão no cartão e no painel largo, e apagar com o Desfazer (T34745). No Dia de hoje, onde nada vai
+      // para o "+N": no en, o item de 24 h que o pt esticou (4c) divide a tarde com os dois daqui, e a Semana esconderia um.
       {
+        await view(p, "day");
+        await p.locator(`${pane} .kn-cal-tool > .kn-cal-btn`).first().click();
+        await p.waitForSelector(`${pane} .kn-cal-col[data-day="${day(0)}"]`);
         const [E, D] = lang === "pt" ? ["Pintar a cerca", "Trocar a lâmpada"] : ["Lavar o carro", "Podar a roseira"];
         const ed = `${pane} .kn-cal-card .kn-cal-editor`;
         const note = async (path = "Oficina/Edição.md") => ((await invoke("notes.get", { path }).catch(() => ({ content: "" }))).content as string);
@@ -447,6 +451,7 @@ try {
         await p.locator(`${pane} .kn-cal-notice .kn-cal-ic`).click();
         await p.waitForSelector(`${pane} .kn-cal-notice`, { state: "detached" });
         checks.push(`${lang}: no painel largo, o dia todo liga e desliga; a tecla Delete (no painel e no item) e o Apagar do cartão apagam, e o Desfazer (Enter no foco) e o ⌘Z põem de volta`);
+        await view(p, "week");
       }
 
       if (lang === "en") {
