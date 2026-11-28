@@ -128,7 +128,9 @@ async function cartao(p: Page, lang: "pt" | "en", shots: string, title: string, 
   assert.deepEqual([await p.inputValue(`${ed} input[name="every"]`), await p.inputValue(`${ed} select[name="unit"]`), await p.isChecked(`${ed} input[name="ends"][value="never"]`)], ["1", "m", true], `${lang}: o Personalizar… parte do todo mês`);
   await p.fill(`${ed} input[name="every"]`, "3");
   await p.selectOption(`${ed} select[name="unit"]`, "d");
+  // O "3" e o "dias" saem um logo atrás do outro, sem esperar a linha: o 2º save vai com o item que o 1º devolveu.
   await lineUntil(title, /🔁 3d(\s|$)/, `${lang}: a cada 3 dias na linha`);
+  assert.equal(await p.locator(`${pane} .kn-cal-notice`).count(), 0, `${lang}: sem aviso de conflito: ${await p.locator(`${pane} .kn-cal-notice`).allTextContents()}`);
   await p.locator(`${ed} input[name="ends"][value="count"]`).check();
   await p.fill(`${ed} input[name="count"]`, "5");
   const line = await lineUntil(title, /🔁 3d\/5x(\s|$)/, `${lang}: 5 vezes na linha`);
