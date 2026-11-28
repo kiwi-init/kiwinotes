@@ -144,6 +144,15 @@ async function cartao(p: Page, lang: "pt" | "en", shots: string, title: string, 
   assert.deepEqual(await times(title), [0, 3, 6, 9, 12].map((n) => day(mon + n)), `${lang}: as vezes de 3d/5x`);
   const says = (await p.locator(`${ed} .kn-cal-repeat-says`).textContent())?.trim() ?? "";
   assert.ok(says.includes("3") && says.includes("5"), `${lang}: o que a regra diz no cartão: ${says}`);
+  // O "Termina" no cartão: o texto de cada opção depois da bolinha, com folga, como no "+ Novo".
+  const gaps = await p.locator(`${ed} .kn-cal-repeat-ends label`).evaluateAll((ls) => ls.map((l) => {
+    const dot = l.querySelector('input[type="radio"]')!.getBoundingClientRect();
+    const text = [...l.childNodes].find((n) => n.nodeType === 3 && n.textContent!.trim())!;
+    const r = document.createRange();
+    r.selectNodeContents(text);
+    return Math.round(r.getBoundingClientRect().left - dot.right);
+  }));
+  assert.ok(gaps.length === 3 && gaps.every((g) => g >= 4), `${lang}: a folga entre a bolinha e o texto do "Termina": ${gaps}`);
   await p.locator(`${pane} .kn-cal-card`).screenshot({ path: join(shots, "repeticao-cartao.png") });
   checks.push(`${lang}: o Editar do cartão abre "2w:mo,we/10x" no Personalizar… (seg e qua marcadas); o todo mês e depois "${says}" reescrevem a linha (${line.trim()}), e as vezes caem a cada 3 dias, 5 vezes`);
 }

@@ -765,7 +765,7 @@
 .kn-cal-repeat-days button:hover { background: var(--surface-hover); }
 .kn-cal-repeat-days button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 25%, var(--surface)); border-color: var(--accent); }
 .kn-cal-repeat-ends { display: flex; flex-direction: column; gap: 6px; }
-:is(.kn-cal-newform, .kn-cal-editor) .kn-cal-repeat-ends label { flex-direction: row; align-items: center; gap: 6px; min-height: 28px; color: var(--text); }
+:is(.kn-cal-newform, .kn-cal-editor) .kn-cal-repeat-ends label { display: flex; flex-direction: row; align-items: center; gap: 6px; min-height: 28px; color: var(--text); }
 :is(.kn-cal-newform, .kn-cal-editor) .kn-cal-repeat-ends input[type="radio"] { margin: 0; padding: 0; }
 :is(.kn-cal-newform, .kn-cal-editor) .kn-cal-repeat-ends input[type="number"] { width: 4.5em; }
 :is(.kn-cal-newform, .kn-cal-editor) .kn-cal-repeat-ends input:disabled { opacity: 0.5; }
