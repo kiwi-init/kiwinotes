@@ -60,6 +60,8 @@ export interface CalendarVault extends HomeNotes {
   list(opts: { lazy: true }): { notes: NoteMeta[]; folders?: string[] };
   save(path: string, content: string, baseVersion: string): Promise<SaveResult>;
   create(folder: string, title: string, content: string): Promise<Note>;
+  /** Só o Desfazer de uma nota que a ação criou (T34767): ela vai para a lixeira das Notas. */
+  delete(path: string, baseVersion?: string): Promise<true>;
 }
 
 export interface CalendarSources {
@@ -151,7 +153,14 @@ export function calendarService(openSources: () => Promise<CalendarSources>, tod
     const edits: Edit[] = [];
     const value = await journal.run(edits, run);
     if (edits.some((e) => e.before === undefined)) return { value, undo: null };
-    return { value, undo: edits.map((e) => undoOf(id, e.path, e.before ? e.before.split("\n") : [], e.after.split("\n"))) };
+    return {
+      value,
+      undo: edits.map((e) => {
+        const u = undoOf(id, e.path, e.before ? e.before.split("\n") : [], e.after.split("\n"));
+        // A nota que a ação criou: o Desfazer a apaga, em vez de deixá-la vazia nas Notas.
+        return e.before === null ? { ...u, at: 0, removed: [], added: e.after.split("\n"), prev: null, gone: "removed" as const } : u;
+      }),
+    };
   }
 
   /** As pastas onde ler: as Notas, e a das reuniões se for outra. */
@@ -671,7 +680,27 @@ export function calendarService(openSources: () => Promise<CalendarSources>, tod
     const strs = (v: unknown) => Array.isArray(v) && v.length <= 500 && v.every((s) => typeof s === "string" && !s.includes("\n"));
     if (!u || typeof u !== "object" || typeof u.path !== "string" || !u.path || !Number.isInteger(u.at) || u.at < 0 || !strs(u.removed) || !strs(u.added) || (u.prev !== null && typeof u.prev !== "string"))
       throw new CalendarError("E_BAD_ARGS", "calendar.restore: give an undo from calendar.delete, calendar.update or calendar.duplicate");
+    if (u.gone !== undefined && u.gone !== "removed" && u.gone !== "added") throw new CalendarError("E_BAD_ARGS", "calendar.restore: gone is removed or added");
     const src = await sources();
+    if (u.gone === "removed") {
+      // A nota nasceu na ação: o Desfazer a apaga (para a lixeira), se ela ainda está como a ação a deixou.
+      const note = await src.notes.get(u.path).catch(() => null);
+      if (!note) return true;
+      if (note.content !== u.added.join("\n")) throw new CalendarError("E_CONFLICT", "the note changed there; can't undo");
+      await src.notes.delete(u.path, note.version);
+      return true;
+    }
+    if (u.gone === "added") {
+      // O Refazer dela: a nota volta, com o mesmo nome; se outra já tem o nome, não mexe.
+      if (await src.notes.get(u.path).catch(() => null)) throw new CalendarError("E_CONFLICT", "a note has that name now; can't redo");
+      const slash = u.path.lastIndexOf("/");
+      const made = await src.notes.create(slash < 0 ? "" : u.path.slice(0, slash), u.path.slice(slash + 1).replace(/\.md$/i, ""), u.removed.join("\n"));
+      if (made.path !== u.path) {
+        await src.notes.delete(made.path, made.version);
+        throw new CalendarError("E_CONFLICT", "the note couldn't come back with its name");
+      }
+      return true;
+    }
     for (let attempt = 0; attempt < 2; attempt++) {
       const note = await src.notes.get(u.path).catch(() => null);
       if (!note) throw new CalendarError("E_NOT_FOUND", `no note ${u.path}`);

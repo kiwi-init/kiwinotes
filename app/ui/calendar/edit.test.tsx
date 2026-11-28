@@ -197,6 +197,8 @@ describe("o editor e as repetições novas (T34775)", () => {
     expect(regra).toContain("a cada 2 semanas, seg e qua, 10 vezes");
     english();
     expect(editor(item({ repeat: "weekdays" }))).toContain('<option value="weekdays" selected="">on weekdays</option>');
+  });
+});
 
 describe("desfazer, refazer e duplicar na tela (T34767)", () => {
   test("o nome da mudança no aviso: mover pelo começo, esticar pelo fim, editar no resto", () => {

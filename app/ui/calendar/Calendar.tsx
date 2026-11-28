@@ -128,7 +128,13 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
   const [anchor, setAnchor] = useState(today);
   const [now, setNow] = useState(() => Date.now());
   const [load, setLoad] = useState<Load>({ state: "loading" });
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNoticeText] = useState<string | null>(null);
+  // O aviso que não é erro (o "Desfeito", o "Refeito", o "Duplicado", T34767) sai no tom neutro, não no vermelho.
+  const [noticeInfo, setNoticeInfo] = useState(false);
+  const setNotice = (text: string | null, info = false) => {
+    setNoticeText(text);
+    setNoticeInfo(info);
+  };
   // O item recém-criado que o filtro esconde (régua 10.9): o aviso diz, e o "Mostrar" tira o filtro do tipo e do projeto dele.
   const [hiddenNew, setHiddenNew] = useState<{ title: string; kind: CalendarKind; project: string | null } | null>(null);
   const [face, setFace] = useState<string | null>(null);
@@ -314,6 +320,9 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
   const record = (undo: CalendarUndo[] | undefined, what: string) => {
     if (!undo?.length) return;
     ({ past: past.current, future: future.current } = pushStep(past.current, { undo, what }));
+    // A barra "Apagado: … [Desfazer]" é do apagar que acabou de entrar: outra mudança na pilha a tira, senão o
+    // Desfazer dela voltaria essa outra mudança (revisão do T34767).
+    setUndo(null);
   };
   /** Desfaz (`back`) ou refaz a última da pilha, e diz no aviso. Na fila: uma de cada vez, na ordem das teclas. */
   const step = (back: boolean) => {
@@ -330,7 +339,7 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
       if (back) for (const u of [...s.undo].reverse()) await source.restore(u);
       else for (const u of s.undo) await source.restore(redoOf(u));
       (back ? future : past).current.push(s);
-      setNotice(t(back ? "calendar.history.undone" : "calendar.history.redone", { what: s.what }));
+      setNotice(t(back ? "calendar.history.undone" : "calendar.history.redone", { what: s.what }), true);
     } catch {
       // A nota mudou naquele trecho: a mudança sai da pilha, e as de antes ficam.
       setNotice(t(back ? "calendar.undoFailed" : "calendar.redoFailed"));
@@ -379,8 +388,8 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
       // O painel fecha sem a volta: o item para onde ela iria não existe mais.
       setOpen((o) => (o && o.item.id === item.id ? null : o));
       setNotice(null);
-      setUndo({ token, title: item.title, once: !!only });
       record([token], t("calendar.act.delete", { title: item.title }));
+      setUndo({ token, title: item.title, once: !!only });
       reload();
     } catch (e) {
       setNotice(t(errCode(e) === "E_CONFLICT" ? "calendar.conflict" : "calendar.saveFailed"));
@@ -398,7 +407,7 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
       const { undo: steps, ...copy } = await source.duplicate({ id: item.id, undo: true });
       record(steps, t("calendar.act.duplicate", { title: item.title }));
       setHover(null);
-      setNotice(t("calendar.duplicated", { title: item.title }));
+      setNotice(t("calendar.duplicated", { title: item.title }), true);
       // O foco vai à cópia: o ⌥ + seta já a leva para outro horário.
       focusAfter(copy, copy.start, false);
       reload();
@@ -903,7 +912,7 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
         </div>
       ) : null}
       {undo ? (
-        <div className="kn-cal-notice" role="status" data-undo="">
+        <div className="kn-cal-notice" role="status" data-undo="" data-tone="info">
           {t(undo.once ? "calendar.deletedOnce" : "calendar.deleted", { title: undo.title })}
           <button type="button" className="kn-cal-btn kn-cal-undo" ref={undoBtn} onClick={() => void doUndo()}>
             {t("calendar.undoDelete")}
@@ -932,7 +941,7 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
         </div>
       ) : null}
       {notice ? (
-        <div className="kn-cal-notice" role="status">
+        <div className="kn-cal-notice" role="status" data-tone={noticeInfo ? "info" : undefined}>
           {notice}
           <button type="button" className="kn-cal-ic" aria-label={t("calendar.close")} onClick={() => setNotice(null)}>
             ✕

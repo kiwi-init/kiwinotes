@@ -1261,6 +1261,8 @@ describe("as repetições novas: o começo e o 🔁 da pessoa (revisão #35473, 
     expect(rewriteWhen("Ver o filme 🔁 talvez @ 2026-12-02", { repeat: "weekly" }, "pt")).toBe("Ver o filme 🔁 talvez @ 2026-12-02 🔁 semana");
     expect(rewriteWhen("Ver o filme 🔁 talvez @ 2026-12-02 🔁 semana", { repeat: "monthly" }, "pt")).toBe("Ver o filme 🔁 talvez @ 2026-12-02 🔁 mês");
     expect(rewriteWhen("Ver o filme 🔁 talvez @ 2026-12-02 🔁 semana", { repeat: null }, "pt")).toBe("Ver o filme 🔁 talvez @ 2026-12-02");
+  });
+});
 
 describe("desfazer, refazer e duplicar (T34767, régua 1.12 e 11.6)", () => {
   const undoAll = async (cal: Awaited<ReturnType<typeof open>>["cal"], undo: CalendarUndo[]) => {
@@ -1320,6 +1322,32 @@ describe("desfazer, refazer e duplicar (T34767, régua 1.12 e 11.6)", () => {
     await redoAll(cal, moved.undo!);
     expect(read("Projeto X/Planejamento.md")).toBe(x);
     expect(read("Projeto Y/Pendências.md")).toBe(y);
+  });
+
+  test("o projeto sem Pendências.md: o Desfazer apaga a nota que a mudança criou, e o Refazer a cria de novo", async () => {
+    const { cal, read, vault } = await open({ "Projeto X/Planejamento.md": PROJETO, "Projeto Y/Ideias.md": "# Ideias\n" });
+    const it = await find(cal, "2026-11-27", "Revisar o orçamento");
+    const moved = await cal.update({ id: it.id, project: "Projeto Y", undo: true });
+    const made = read("Projeto Y/Pendências.md");
+    expect(made).toContain("Revisar o orçamento");
+    expect(moved.undo!.find((u) => u.path === "Projeto Y/Pendências.md" && u.gone === "removed")).toBeDefined();
+    await undoAll(cal, moved.undo!);
+    expect(read("Projeto X/Planejamento.md")).toBe(PROJETO);
+    expect(vault.list({ lazy: true }).notes.map((n) => n.path)).not.toContain("Projeto Y/Pendências.md");
+    expect(await vault.get("Projeto Y/Pendências.md").catch(() => null)).toBeNull();
+    await redoAll(cal, moved.undo!);
+    expect(read("Projeto Y/Pendências.md")).toBe(made);
+    expect(read("Projeto X/Planejamento.md")).not.toContain("Revisar o orçamento");
+    // Se a nota criada mudou depois, o Desfazer não a apaga.
+    const again = await cal.update({ id: (await find(cal, "2026-11-27", "Revisar o orçamento")).id, project: "Projeto X", undo: true });
+    await undoAll(cal, again.undo!);
+    const ped = await vault.get("Projeto Y/Pendências.md");
+    await vault.save("Projeto Y/Pendências.md", `${ped.content}\nUma linha da pessoa.\n`, ped.version);
+    const back = moved.undo!.filter((u) => u.path === "Projeto Y/Pendências.md").reverse();
+    let failed = "";
+    for (const u of back) failed = (await code(cal.restore(u))) === "ok" ? failed : "E_CONFLICT";
+    expect(failed).toBe("E_CONFLICT");
+    expect(read("Projeto Y/Pendências.md")).toContain("Uma linha da pessoa.");
   });
 
   test("só esta vez de uma repetição: o Desfazer tira a vez avulsa e o ⏭ juntos", async () => {

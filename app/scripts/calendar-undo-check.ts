@@ -110,6 +110,8 @@ try {
       await p.keyboard.press("Meta+z");
       await until(async () => (await lineOf(t.saw)).includes(`@ ${D} 09:00-10:00`), `${lang}: ⌘Z do mover`);
       await says(new RegExp(`${w8.undone}: ${w8.move} “${esc(t.saw)}”`), `${lang}: o aviso do Desfazer do mover`);
+      // O aviso de sucesso tem o tom neutro, não o vermelho do erro (revisão do T34767).
+      assert.equal(await p.locator(`${pane} .kn-cal-notice`).first().getAttribute("data-tone"), "info", `${lang}: o Desfeito no tom neutro`);
       await p.screenshot({ path: join(shots, "desfeito-mover.png") });
       await p.keyboard.press("Meta+Shift+z");
       await until(async () => (await lineOf(t.saw)).includes(`@ ${D} 09:15-10:15`), `${lang}: ⇧⌘Z do mover`);
@@ -161,6 +163,26 @@ try {
       await p.keyboard.press("Meta+z");
       await until(async () => (await note()) === start, `${lang}: ⌘Z depois do Refazer do apagar`);
       checks.push(`${lang}: apagar com Delete, ⌘Z volta a linha e o texto, ⇧⌘Z apaga de novo, ⌘Z volta`);
+
+      // A barra "Apagado: … [Desfazer]" sai quando outra mudança entra na pilha: apagar a serra, mover a porta, e a barra
+      // sumiu; o ⌘Z volta a porta, e o seguinte, a serra (revisão do T34767).
+      await p.locator(item(t.saw)).first().focus();
+      await p.keyboard.press("Delete");
+      await until(async () => !(await note()).includes(t.saw), `${lang}: Delete da serra`);
+      await p.waitForSelector(`${pane} .kn-cal-notice[data-undo]`);
+      assert.equal(await p.locator(`${pane} .kn-cal-notice[data-undo]`).getAttribute("data-tone"), "info", `${lang}: o Apagado no tom neutro`);
+      await p.locator(item(t.door)).first().focus();
+      await p.keyboard.press("Alt+ArrowDown");
+      await until(async () => (await lineOf(t.door)).includes(`@ ${D} 13:15-14:15`), `${lang}: ⌥↓ da porta`);
+      await p.waitForSelector(`${pane} .kn-cal-notice[data-undo]`, { state: "detached", timeout: 5_000 }).catch(async () =>
+        assert.fail(`${lang}: a barra do apagar ainda está na tela depois de mover outro item: ${JSON.stringify(await notices())}`),
+      );
+      await clear(p);
+      await p.keyboard.press("Meta+z");
+      await until(async () => (await lineOf(t.door)).includes(`@ ${D} 13:00-14:00`) && !(await note()).includes(t.saw), `${lang}: o ⌘Z volta a porta, e a serra segue apagada`);
+      await p.keyboard.press("Meta+z");
+      await until(async () => (await note()) === start, `${lang}: o ⌘Z seguinte volta a serra`);
+      checks.push(`${lang}: apagar e depois mover outro item tira a barra do apagar; o ⌘Z volta o mover, e o seguinte, o apagado`);
 
       // 11.6. O ⌘D no item duplica logo abaixo, com o texto, e o foco vai à cópia; o ⌘Z tira a cópia.
       await p.waitForSelector(item(t.saw));

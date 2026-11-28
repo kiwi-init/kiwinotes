@@ -343,7 +343,9 @@ export interface CalendarDuplicate {
 
 /** O Refazer de um Desfazer (T34767): o mesmo trecho, com o que saiu e o que entrou trocados. */
 export function redoOf(u: CalendarUndo): CalendarUndo {
-  return { ...u, removed: u.added, added: u.removed };
+  const out: CalendarUndo = { ...u, removed: u.added, added: u.removed };
+  if (u.gone) out.gone = u.gone === "removed" ? "added" : "removed";
+  return out;
 }
 
 /**
@@ -368,6 +370,11 @@ export interface CalendarUndo {
   removed: string[];
   added: string[];
   prev: string | null;
+  /**
+   * O lado em que a nota não existe (T34767): `"removed"`, a mudança criou a nota (a `Pendências.md` do projeto novo), e
+   * o Desfazer a apaga; `"added"`, o Refazer dela, que a cria de novo. Sem ele, a nota existe dos dois lados.
+   */
+  gone?: "removed" | "added";
 }
 
 /** O recuo de uma linha, com o tab valendo 4. */

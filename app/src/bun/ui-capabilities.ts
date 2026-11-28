@@ -1762,7 +1762,7 @@ export function uiCapabilities(deps: CapabilityDeps,
       return cal(() => calendar.delete(a as unknown as CalendarDelete));
     },
     "calendar.restore": async (args) => {
-      const a = fields(args, "calendar.restore", ["id", "path", "at", "removed", "added", "prev"]);
+      const a = fields(args, "calendar.restore", ["id", "path", "at", "removed", "added", "prev", "gone"]);
       return cal(() => calendar.restore(a as unknown as CalendarUndo));
     },
     "meetings.list": async (args) => {
