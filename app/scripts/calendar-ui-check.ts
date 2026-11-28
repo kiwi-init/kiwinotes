@@ -271,15 +271,22 @@ try {
         }
         await p.keyboard.press("Escape");
         // O Dia estreito: o +N fica na coluna da direita da grade, e a lista abre para dentro dela, à vista (revisão do T34737).
-        // A 480 px: desde o 9.4 (T34741), o painel do Kiwi recolhe na janela estreita, e a 600 px o Dia já cabe os 5 itens.
+        // Desde o 9.4 (T34741), o painel do Kiwi recolhe na janela estreita, e o Dia a 480 px cabe 8 lado a lado (o corpo
+        // tem 440 px): o passo usa um dia só dele, depois de amanhã, com nove no mesmo horário, e apaga a nota no fim.
+        const CHEIO = ["Ligar para o Bruno", "Pagar a luz", "Buscar a encomenda", "Lavar o carro", "Responder a Ana", "Separar as notas", "Regar a horta", "Trocar a lâmpada", "Arrumar a estante"];
+        await invoke("notes.create", { folder: "Casa", title: "Dia cheio", content: `# Dia cheio\n\n${CHEIO.map((t) => `- [ ] ${t} @ ${day(2)} 18:00-19:00`).join("\n")}\n` });
+        const colCheio = `${pane} .kn-cal-col[data-day="${day(2)}"]`;
         await view(p, "day");
+        await p.locator(`${pane} .kn-cal-tool > .kn-cal-ic`, { hasText: "›" }).click();
+        await p.waitForSelector(colCheio);
         await p.setViewportSize({ width: 480, height: 800 });
-        const dayMore = p.locator(`${col} .kn-cal-more-btn`);
+        await p.waitForSelector(`${pane} .kn-cal[data-compact]`);
+        const dayMore = p.locator(`${colCheio} .kn-cal-more-btn`);
         await dayMore.waitFor();
         const dayN = (await dayMore.textContent())?.trim();
         await dayMore.evaluate((el) => el.scrollIntoView({ block: "start" }));
         await dayMore.click();
-        const list = p.locator(`${col} .kn-cal-more-list`);
+        const list = p.locator(`${colCheio} .kn-cal-more-list`);
         await list.waitFor();
         const lb = (await list.boundingBox())!;
         const gb = (await p.locator(`${pane} .kn-cal-scroll`).boundingBox())!;
@@ -289,9 +296,11 @@ try {
         await p.screenshot({ path: join(shots, "lado-a-lado-dia-estreito.png") });
         await p.keyboard.press("Escape");
         await p.setViewportSize({ width: 1300, height: 800 });
+        await invoke("notes.delete", { path: "Casa/Dia cheio.md" });
+        await p.waitForSelector(`${colCheio} .kn-cal-more-btn`, { state: "detached" });
         await p.locator(`${pane} .kn-cal-tool > .kn-cal-btn`).first().click();
         await p.waitForSelector(item("Revisar o orçamento"));
-        checks.push(`${lang}: o Dia estreito (480 px) tem o ${dayN}, e a lista dele abre dentro da grade, à vista`);
+        checks.push(`${lang}: o Dia estreito (480 px, o painel do Kiwi recolhido) com nove no mesmo horário tem o ${dayN}, e a lista dele abre dentro da grade, à vista`);
         checks.push(`${lang}: lado a lado: as cinco das 18h com um quinto do Dia cada; na Semana, ${shown} à vista e o +${5 - shown} com o resto e o cartão; o par das 20h com metade da coluna`);
       }
 
