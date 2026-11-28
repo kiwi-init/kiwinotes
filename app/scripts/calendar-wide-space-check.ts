@@ -239,7 +239,7 @@ const toolBoxes = (p: Page) => p.evaluate((sel) => {
       return { name: (e.className.split(" ").pop() ?? "") + (e.dataset.view ? `:${e.dataset.view}` : ""), left: Math.round(b.left), right: Math.round(b.right), top: Math.round(b.top), bottom: Math.round(b.bottom), cut: e.scrollWidth > e.clientWidth + 1 && !e.classList.contains("kn-cal-ask") };
     });
   const input = document.querySelector<HTMLElement>(`${sel} .kn-cal-ask-input`);
-  return { tool: { left: Math.round(tool.left), right: Math.round(tool.right), height: Math.round(tool.height) }, paneRight: Math.round(pane.right), parts, input: input ? Math.round(input.getBoundingClientRect().width) : null, icon: !!document.querySelector(`${sel} .kn-cal-ask[data-icon]`) };
+  return { tool: { left: Math.round(tool.left), right: Math.round(tool.right), height: Math.round(tool.height) }, paneRight: Math.round(pane.right), parts, input: input ? Math.round(input.getBoundingClientRect().width) : null, wrap: !!document.querySelector(`${sel} .kn-cal[data-tool-wrap]`) };
 }, pane);
 
 /** A janela estreita (T35144): as larguras, do largo ao mais estreito. */
@@ -257,7 +257,7 @@ async function windowStep(p: Page, lang: string, width: number, theme: string): 
   await p.locator(`${pane} .kn-cal-views [data-view="week"]`).click();
   await p.waitForSelector(item("Revisão do Projeto X"));
   // A barra de cima: nada sai dela, nenhum texto cortado, nada por cima de nada, e a caixa do Kiwi com lugar para
-  // escrever (ou em ícone).
+  // escrever (sem ele, a barra quebra em duas linhas).
   const t = await toolBoxes(p);
   for (const a of t.parts) {
     if (a.left < t.tool.left - 1 || a.right > Math.min(t.tool.right, t.paneRight) + 1) bad.push(`${a.name} sai da barra (${a.left}–${a.right}, a barra ${t.tool.left}–${Math.min(t.tool.right, t.paneRight)})`);
@@ -267,7 +267,7 @@ async function windowStep(p: Page, lang: string, width: number, theme: string): 
     const over = Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
     if (over) bad.push(`${a.name} e ${b.name} se sobrepõem`);
   }
-  if (!t.icon && (t.input ?? 0) < 120) bad.push(`a caixa do Kiwi com ${t.input} px para escrever, sem virar ícone`);
+  if ((t.input ?? 0) < 120) bad.push(`a caixa do Kiwi com ${t.input} px para escrever (a barra ${t.wrap ? "em duas linhas" : "numa linha só"})`);
   // O painel largo: a grade fica com o mínimo ao lado dele, ou ele vai por cima e ela não encolhe.
   await openWide(p);
   const g = await p.evaluate((sel) => {
@@ -304,7 +304,7 @@ async function windowStep(p: Page, lang: string, width: number, theme: string): 
   await p.setViewportSize({ width, height: 800 });
   report.push({ estreita: where, tool: t, grade: g, card });
   assert.deepEqual(bad, [], `${where}: ${bad.join("; ")}`);
-  return `a barra de cima ${t.icon ? "com a caixa do Kiwi em ícone" : `com ${t.input} px para escrever`}, a grade com ${covers ? `o painel largo por cima (${g.main} px)` : `${g.main} px ao lado do painel largo`}, e o cartão do hover ${card ? "dentro" : "fechado"} na janela de ${narrower} px`;
+  return `a barra de cima ${t.wrap ? "em duas linhas" : "numa linha"}, com ${t.input} px para escrever, a grade com ${covers ? `o painel largo por cima (${g.main} px)` : `${g.main} px ao lado do painel largo`}, e o cartão do hover ${card ? "dentro" : "fechado"} na janela de ${narrower} px`;
 }
 
 const browser = await webkit.launch({ headless: true });
