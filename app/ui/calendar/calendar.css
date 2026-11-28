@@ -716,3 +716,8 @@
 }
 .kn-cal-ed-ask > span { flex-basis: 100%; }
 .kn-cal-notice[data-undo] .kn-cal-undo { margin-left: 8px; }
+/* A pergunta do arrastar e do ⌥ + seta numa vez da repetição (T34765): neutra, como a do editor, não é um erro. */
+.kn-cal-notice.kn-cal-move-ask {
+  background: var(--surface-hover);
+  border: 1px solid var(--border);
+}

@@ -4,7 +4,7 @@
 
 import "./calendar.css";
 
-import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { addDays, type CalendarItem, type CalendarItems, type CalendarKind, type CalendarNotify, type CalendarUndo, type CalendarUpdate } from "../../src/shared/calendar.ts";
 import { kiwiFace } from "../notes/editor/kiwi-face.ts";
@@ -13,7 +13,29 @@ import { type DetailActions, HIDE_MS, HoverCard, PULSE_MS, type Rect, rectIn, WI
 import { cardHeld, editable, isOccurrence, typing } from "./edit.ts";
 import { type CalendarFilter, filterStorage, passes, readFilter, reveal, shownProjects, toggleAllProjects, toggleKind, toggleProject, writeFilter } from "./filter.ts";
 import { periodTitle } from "./format.ts";
-import { CALENDAR_VIEWS, type CalendarView, clockOf, isCalendarView, kiwiSideFits, moveItem, newItemDay, noteLine, onDay, resizeItem, resizeTop, slotSpan, snoozePatch, stepAnchor, viewRange } from "./model.ts";
+import {
+  ARROW_DIRS,
+  type ArrowDir,
+  CALENDAR_VIEWS,
+  type CalendarView,
+  clockOf,
+  isCalendarView,
+  kiwiSideFits,
+  type MoveTo,
+  moveItem,
+  movePatch,
+  nearestBox,
+  newItemDay,
+  noteLine,
+  nudgeOf,
+  onDay,
+  resizeItem,
+  resizeTop,
+  slotSpan,
+  snoozePatch,
+  stepAnchor,
+  viewRange,
+} from "./model.ts";
 import { KiwiAskBox } from "./KiwiAsk.tsx";
 import { KiwiPanel } from "./KiwiPanel.tsx";
 import { trySave } from "./kiwi-panel.ts";
@@ -33,11 +55,24 @@ interface Drag {
   /** A prévia, em minutos e dias desde o começo do arrastar. */
   dm: number;
   dd: number;
+  /** O item passou para a outra faixa da grade: do dia todo para as horas, ou das horas para o dia todo (2.7, T34765). */
+  cross: MoveTo | null;
 }
 
-/** O que o arrastar muda no item: mover, esticar o fim ou esticar o começo. */
-const dragPatch = (item: CalendarItem, d: Pick<Drag, "mode" | "dm" | "dd">) =>
-  d.mode === "move" ? moveItem(item, d.dm, d.dd) : d.mode === "resize-top" ? resizeTop(item, d.dm) : resizeItem(item, d.dm);
+/** O que o arrastar faz com o item: a outra faixa, se ele passou para ela, ou o mesmo tanto em minutos e dias. */
+const dragTo = (d: Drag): MoveTo => d.cross ?? { kind: "shift", dm: d.dm, dd: d.dd };
+/** O que o arrastar muda no item: mover (também para a outra faixa), esticar o fim ou esticar o começo. */
+const dragPatch = (item: CalendarItem, d: Drag) =>
+  d.mode === "move" ? movePatch(item, dragTo(d)) : d.mode === "resize-top" ? resizeTop(item, d.dm) : resizeItem(item, d.dm);
+
+/** O arrastar ou o ⌥ + seta numa vez de uma repetição, esperando o "só esta vez" ou "a série" (lead #35123). */
+interface MoveAsk {
+  item: CalendarItem;
+  patch: { start: string; end?: string | null; allDay?: boolean };
+  /** Do teclado: o ⌥ + seta soma aqui enquanto a pergunta está aberta, e o foco volta ao item no fim. */
+  nudge?: { dm: number; dd: number };
+}
+
 
 /** O "+ Novo" aberto: pelo botão (sem nada), pelo vazio da grade (o dia, a hora e o rascunho) ou pelo vazio do Mês. */
 interface Creating {
@@ -253,7 +288,7 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
 
   // ---------------------------------------------------------------- escrever
 
-  const save = (u: CalendarUpdate): Promise<boolean> =>
+  const save = (u: CalendarUpdate, after?: (fresh: CalendarItem) => void): Promise<boolean> =>
     trySave(
       async () => {
       const fresh = await source.update(u);
@@ -267,6 +302,11 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
       );
       setOpen((o) => (o && o.item.id === u.id ? { ...o, item: fresh } : o));
       setHover((h) => (h && h.item.id === u.id ? { ...h, item: fresh } : h));
+      after?.(fresh);
+      // Uma vez da repetição muda a linha da série (o `⏭`, ou a série inteira) e o "só esta vez" põe uma linha nova: os
+      // ids das outras vezes e das linhas de baixo mudam. Sem ler de novo já, a próxima ação ia com um id velho e dava
+      // "a nota mudou" (o `calendar.changed` só chega depois da rajada).
+      if (u.only || isOccurrence(u.id)) reload();
       },
       (e) => {
         setNotice(t(errCode(e) === "E_CONFLICT" ? "calendar.conflict" : "calendar.saveFailed"));
@@ -361,10 +401,23 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
 
   // ---------------------------------------------------------------- arrastar e esticar
 
+  // Numa vez de uma repetição, o arrastar e o ⌥ + seta perguntam antes de gravar (lead #35123): o item fica na prévia.
+  const [ask, setAsk] = useState<MoveAsk | null>(null);
+  const askBox = useRef<HTMLDivElement>(null);
+  /**
+   * O item que ganha o foco quando aparecer na grade: o que o teclado moveu (o id muda com a linha). Um id só: a série
+   * volta do main com o id dela, mas a grade mostra as vezes (`~dia`), e o item da série some no `reload` logo depois.
+   * Vale por 3 s, para não roubar o foco mais tarde.
+   */
+  const focusWant = useRef<{ id: string; until: number } | null>(null);
+  const focusAfter = (fresh: CalendarItem, start: string, series: boolean) => {
+    focusWant.current = { id: series ? `${fresh.id}~${start.slice(0, 10)}` : fresh.id, until: Date.now() + 3_000 };
+  };
+
   const startDrag = (e: ReactPointerEvent<HTMLElement>, item: CalendarItem, mode: DragMode) => {
-    if (e.button !== 0 || item.readOnly || open) return;
+    if (e.button !== 0 || item.readOnly || open || ask) return;
     const day = dayAt(e.clientX, e.clientY) ?? item.start.slice(0, 10);
-    drag.current = { id: item.id, mode, x: e.clientX, y: e.clientY, day, moved: false, dm: 0, dd: 0 };
+    drag.current = { id: item.id, mode, x: e.clientX, y: e.clientY, day, moved: false, dm: 0, dd: 0, cross: null };
   };
 
   useEffect(() => {
@@ -380,7 +433,18 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
       const minutes = view === "month" || view === "agenda" ? 0 : ((e.clientY - d.y) / HOUR_PX) * 60;
       const over = d.mode === "move" ? dayAt(e.clientX, e.clientY) : null;
       const dd = over ? Math.round((Date.parse(`${over}T12:00`) - Date.parse(`${d.day}T12:00`)) / 86_400_000) : d.dd;
-      const next = { ...d, dm: minutes, dd: d.mode === "move" ? dd : 0 };
+      // Entre a faixa do dia todo e as horas (2.7): o item com hora vira de dia todo, e o de dia todo ganha a hora sob o
+      // ponteiro (e uma hora de duração).
+      let cross: MoveTo | null = null;
+      if (d.mode === "move" && (view === "day" || view === "week")) {
+        const item = items.find((i) => i.id === d.id);
+        const el = document.elementFromPoint(e.clientX, e.clientY);
+        const cell = el?.closest<HTMLElement>(".kn-cal-allday-cell");
+        const col = el?.closest<HTMLElement>(".kn-cal-col");
+        if (item && !item.allDay && cell?.dataset.day) cross = { kind: "allDay", day: cell.dataset.day };
+        else if (item?.allDay && col?.dataset.day) cross = { kind: "timed", day: col.dataset.day, minute: ((e.clientY - col.getBoundingClientRect().top) / HOUR_PX) * 60 };
+      }
+      const next = { ...d, dm: minutes, dd: d.mode === "move" ? dd : 0, cross };
       drag.current = next;
       setDragView(next);
     };
@@ -392,15 +456,29 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
       const item = items.find((i) => i.id === d.id);
       if (!item) return;
       const patch = dragPatch(item, d);
-      if (patch) void save({ id: item.id, ...patch });
+      if (!patch) return;
+      // O `only` pede o `start`: no esticar, é o começo desta vez.
+      if (isOccurrence(item.id)) return setAsk({ item, patch: { start: item.start, ...patch } });
+      void save({ id: item.id, ...patch });
+    };
+    // O Esc no meio do arrastar desiste (2.8): o item volta, e soltar depois não grava. Na captura, para o Esc não fechar
+    // também o painel ou o cartão.
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || !drag.current) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      drag.current = null;
+      setDragView(null);
     };
     addEventListener("pointermove", move);
     addEventListener("pointerup", up);
     addEventListener("pointercancel", up);
+    addEventListener("keydown", esc, true);
     return () => {
       removeEventListener("pointermove", move);
       removeEventListener("pointerup", up);
       removeEventListener("pointercancel", up);
+      removeEventListener("keydown", esc, true);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, view]);
@@ -411,7 +489,8 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
   const slot = useRef<Slot | null>(null);
   const [liveDraft, setLiveDraft] = useState<Draft | null>(null);
   const slotDown = (e: ReactPointerEvent<HTMLElement>, day: string, minute: number) => {
-    if (e.button !== 0 || open) return;
+    // Com a pergunta da repetição aberta, o item ainda está na prévia: nada de rascunho novo por cima (T34765).
+    if (e.button !== 0 || open || ask) return;
     e.preventDefault();
     clearTimeout(hideTimer.current);
     setHover(null);
@@ -453,13 +532,90 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
   /** Os itens com a prévia do arrastar aplicada (o item vai junto com o ponteiro, em passos de 15 min). */
   const visible = useMemo(() => items.filter((i) => passes(filter, i)), [items, filter]);
   const shown = useMemo(() => {
-    if (!dragView?.moved) return visible;
+    const live = dragView?.moved ? dragView : null;
+    if (!live && !ask) return visible;
     return visible.map((i) => {
-      if (i.id !== dragView.id) return i;
-      const p = dragPatch(i, dragView);
+      const p = live && i.id === live.id ? dragPatch(i, live) : ask && i.id === ask.item.id ? ask.patch : null;
       return p ? { ...i, ...p } : i;
     });
-  }, [visible, dragView]);
+  }, [visible, dragView, ask]);
+
+  // O foco vai ao item que o teclado moveu, quando ele aparece na grade (o id muda com a linha).
+  useLayoutEffect(() => {
+    const want = focusWant.current;
+    if (!want || !root.current) return;
+    if (Date.now() > want.until) return void (focusWant.current = null);
+    const el = [...root.current.querySelectorAll<HTMLElement>(".kn-cal-main .kn-cal-item[data-id]")].find((x) => x.dataset.id === want.id);
+    if (!el) return;
+    focusWant.current = null;
+    el.focus();
+  }, [shown]);
+
+  // ---------------------------------------------------------------- andar e mover pelo teclado (1.7, 1.8, T34765)
+
+  // O ⌥ + seta grava a cada tecla. Com uma gravação no caminho, as teclas seguintes somam e vão juntas no item novo.
+  const nudgeBusy = useRef(false);
+  const nudgeQueue = useRef<{ dm: number; dd: number } | null>(null);
+  const runNudge = async (item: CalendarItem, dm: number, dd: number) => {
+    if (nudgeBusy.current) {
+      const q = nudgeQueue.current ?? { dm: 0, dd: 0 };
+      nudgeQueue.current = { dm: q.dm + dm, dd: q.dd + dd };
+      return;
+    }
+    const patch = moveItem(item, dm, dd);
+    if (!patch) return;
+    nudgeBusy.current = true;
+    let fresh: CalendarItem | null = null;
+    await save({ id: item.id, ...patch }, (f) => {
+      fresh = f;
+      focusAfter(f, patch.start, false);
+    });
+    nudgeBusy.current = false;
+    const q = nudgeQueue.current;
+    nudgeQueue.current = null;
+    if (q && fresh) void runNudge(fresh, q.dm, q.dd);
+  };
+  const nudge = (item: CalendarItem, dir: ArrowDir) => {
+    if (!editable(item).any) return;
+    const n = nudgeOf(item, dir, view);
+    if (!n) return;
+    if (!isOccurrence(item.id)) return void runNudge(item, n.dm, n.dd);
+    setAsk((a) => {
+      const was = a && a.item.id === item.id && a.nudge ? a.nudge : { dm: 0, dd: 0 };
+      const sum = { dm: was.dm + n.dm, dd: was.dd + n.dd };
+      const patch = moveItem(item, sum.dm, sum.dd);
+      return patch ? { item, patch, nudge: sum } : null;
+    });
+  };
+  // As setas andam entre os itens à vista, pelo mais perto naquela direção; o ⌥ + seta move o item (⌃⌥, como no Mac).
+  const onArrow = (e: ReactKeyboardEvent<HTMLElement>, item: CalendarItem) => {
+    const dir = ARROW_DIRS[e.key];
+    if (!dir || e.metaKey || e.shiftKey || (e.ctrlKey && !e.altKey)) return;
+    e.preventDefault();
+    if (e.altKey) return nudge(item, dir);
+    const from = e.currentTarget;
+    const others = [...(root.current?.querySelectorAll<HTMLElement>(".kn-cal-main .kn-cal-item") ?? [])].filter((x) => x !== from);
+    const i = nearestBox(from.getBoundingClientRect(), others.map((x) => x.getBoundingClientRect()), dir);
+    others[i]?.focus();
+  };
+
+  const chooseMove = (only: boolean) => {
+    const a = ask;
+    setAsk(null);
+    if (!a) return;
+    // "Só esta vez" volta com a linha nova dela; "a série", com a série, e o foco vai à vez do dia novo.
+    void save({ id: a.item.id, ...a.patch, ...(only ? { only: true } : {}) }, a.nudge ? (f) => focusAfter(f, a.patch.start, !only) : undefined);
+  };
+  const cancelMove = () => {
+    const a = ask;
+    setAsk(null);
+    if (a?.nudge) focusWant.current = { id: a.item.id, until: Date.now() + 3_000 };
+  };
+  // A pergunta recebe o foco: Enter escolhe "só esta vez", Tab passa para "a série".
+  const asking = !!ask;
+  useEffect(() => {
+    if (asking) askBox.current?.querySelector<HTMLButtonElement>("button")?.focus();
+  }, [asking]);
 
   const handlers: ItemHandlers = {
     onEnter: showCard,
@@ -471,6 +627,7 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
       if (open || !root.current) return;
       create({ day, near: rectIn(el, root.current), monthDay: day });
     },
+    onArrow,
   };
   const st: ItemState = { openId: open?.item.id ?? null, dragId: dragView?.moved ? dragView.id : null, pulseId: pulse, kiwiFace: face };
 
@@ -608,6 +765,38 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
           </button>
         ) : null}
       </div>
+      {ask ? (
+        <div
+          ref={askBox}
+          className="kn-cal-notice kn-cal-move-ask"
+          role="dialog"
+          aria-label={t("calendar.edit.scopeAsk")}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.stopPropagation();
+              e.nativeEvent.stopImmediatePropagation();
+              return cancelMove();
+            }
+            // O ⌥ + seta continua somando enquanto a pergunta está aberta.
+            const dir = ARROW_DIRS[e.key];
+            if (dir && e.altKey && ask.nudge) {
+              e.preventDefault();
+              nudge(ask.item, dir);
+            }
+          }}
+        >
+          <span>{t("calendar.edit.scopeAsk")}</span>
+          <button type="button" className="kn-cal-btn" data-scope="once" onClick={() => chooseMove(true)}>
+            {t("calendar.edit.scopeOnce")}
+          </button>
+          <button type="button" className="kn-cal-btn" data-scope="series" onClick={() => chooseMove(false)}>
+            {t("calendar.edit.scopeSeries")}
+          </button>
+          <button type="button" className="kn-cal-btn" data-scope="cancel" onClick={cancelMove}>
+            {t("calendar.edit.scopeCancel")}
+          </button>
+        </div>
+      ) : null}
       {undo ? (
         <div className="kn-cal-notice" role="status" data-undo="">
           {t(undo.once ? "calendar.deletedOnce" : "calendar.deleted", { title: undo.title })}

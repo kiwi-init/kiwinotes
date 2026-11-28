@@ -1104,3 +1104,39 @@ describe("a data e a hora de uma vez da repetição: só esta vez ou a série (T
     expect(await starts(cal)).toEqual(["2026-12-07T09:30", "2026-12-08T09:30", "2026-12-09T09:30", "2026-12-10T09:30"]);
   });
 });
+
+describe("arrastar uma vez da repetição entre o dia todo e as horas (T34765, lead #35123)", () => {
+  // O que a tela manda ao soltar na outra faixa: o `movePatch` (start, end e allDay), com ou sem o `only`.
+  const NOTA = "# Horta\n\n- [ ] Molhar a horta @ 2026-12-07 07:00 🔁 dia\n";
+  const DIA_TODO = "# Horta\n\n- [ ] Regar o canteiro @ 2026-12-07 🔁 dia\n";
+  const vezes = async (cal: Awaited<ReturnType<typeof open>>["cal"]) =>
+    (await cal.items({ from: "2026-12-07", to: "2026-12-10" })).items.map((i) => `${i.start}${i.allDay ? " (dia todo)" : ""}`);
+  const terceira = async (cal: Awaited<ReturnType<typeof open>>["cal"]) => (await cal.items({ from: "2026-12-09", to: "2026-12-10" })).items[0]!;
+
+  test("só esta vez para o dia todo: a 3ª vira de dia todo, e as outras ficam com a hora", async () => {
+    const { cal, read } = await open({ "Horta.md": NOTA });
+    await cal.update({ id: (await terceira(cal)).id, start: "2026-12-09", end: null, allDay: true, only: true });
+    expect(read("Horta.md")).toBe("# Horta\n\n- [ ] Molhar a horta @ 2026-12-07 07:00 🔁 dia ⏭ 2026-12-09\n- [ ] Molhar a horta @ 2026-12-09\n");
+    expect(await vezes(cal)).toEqual(["2026-12-07T07:00", "2026-12-08T07:00", "2026-12-09 (dia todo)"]);
+  });
+
+  test("a série para o dia todo: todas viram de dia todo", async () => {
+    const { cal, read } = await open({ "Horta.md": NOTA });
+    await cal.update({ id: (await terceira(cal)).id, start: "2026-12-09", end: null, allDay: true });
+    expect(read("Horta.md")).toBe("# Horta\n\n- [ ] Molhar a horta @ 2026-12-07 🔁 dia\n");
+    expect(await vezes(cal)).toEqual(["2026-12-07 (dia todo)", "2026-12-08 (dia todo)", "2026-12-09 (dia todo)"]);
+  });
+
+  test("do dia todo para as horas: só esta vez ganha a hora; a série, todas", async () => {
+    const um = await open({ "Horta.md": DIA_TODO });
+    await um.cal.update({ id: (await terceira(um.cal)).id, start: "2026-12-09T14:30", end: "2026-12-09T15:30", allDay: false, only: true });
+    expect(um.read("Horta.md")).toBe("# Horta\n\n- [ ] Regar o canteiro @ 2026-12-07 🔁 dia ⏭ 2026-12-09\n- [ ] Regar o canteiro @ 2026-12-09 14:30-15:30\n");
+    const todas = await open({ "Horta.md": DIA_TODO });
+    await todas.cal.update({ id: (await terceira(todas.cal)).id, start: "2026-12-09T14:30", end: "2026-12-09T15:30", allDay: false });
+    expect(todas.read("Horta.md")).toBe("# Horta\n\n- [ ] Regar o canteiro @ 2026-12-07 14:30-15:30 🔁 dia\n");
+    expect(await vezes(todas.cal)).toEqual(["2026-12-07T14:30", "2026-12-08T14:30", "2026-12-09T14:30"]);
+    // O fim antes do começo não passa, nem na série que ganha hora.
+    const errado = await open({ "Horta.md": DIA_TODO });
+    await expect(errado.cal.update({ id: (await terceira(errado.cal)).id, start: "2026-12-09T14:30", end: "2026-12-09T13:00", allDay: false })).rejects.toMatchObject({ code: "E_BAD_ARGS" });
+  });
+});

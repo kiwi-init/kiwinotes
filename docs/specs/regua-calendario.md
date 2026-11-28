@@ -29,8 +29,8 @@ Fontes das referências:
 | 1.4 | Novo item pela tecla | Google `c`, Mac ⌘N, Teams ⌘N | só o botão "+ Novo" | falta: T34762 |
 | 1.5 | Ir para uma data | Google `g`, Mac ⇧⌘T | não há | falta: T34762 |
 | 1.6 | Apagar o item escolhido com Delete, com Desfazer | Google Delete e `z`, Mac Delete e ⌘Z | Delete ou ⌫ apaga o item com o foco, o do painel largo ou o do cartão (numa repetição, só aquela vez), e nunca dentro de um campo. O Desfazer recebe o foco (Enter desfaz), e o ⌘Z também desfaz | cumpre (T34745): `calendar-ui-check` 3c, em pt e en; `calendar.delete e calendar.restore` em `src/bun/calendar.test.ts`; `quem edita e a tecla Delete` em `ui/calendar/edit.test.tsx` |
-| 1.7 | Andar entre os itens pelo teclado | Mac: Tab e as setas | Tab anda entre os itens, e Enter ou espaço abre o painel largo. As setas não andam, nem entre os itens nem entre os dias (confirmado pela snug-puma, #34801) | falta: T34765 (as setas) |
-| 1.8 | Mover o item pelo teclado | Mac: ⌃⌥↑ e ⌃⌥↓ andam 15 min, e ⌃⌥← e ⌃⌥→ andam um dia | não há | falta: T34765 |
+| 1.7 | Andar entre os itens pelo teclado | Mac: Tab e as setas | Tab anda entre os itens, e Enter ou espaço abre o painel largo. As setas andam do item com o foco ao mais perto daquele lado: ↑ e ↓ na coluna do dia, ← e → ao dia do lado | cumpre (T34765): `calendar-move-check`, em pt e en; `as setas vão ao item mais perto daquele lado` em `ui/calendar/model.test.ts` |
+| 1.8 | Mover o item pelo teclado | Mac: ⌃⌥↑ e ⌃⌥↓ andam 15 min, e ⌃⌥← e ⌃⌥→ andam um dia | ⌥ + seta (ou ⌃⌥ + seta) move o item com o foco: 15 min na vertical, um dia na horizontal, uma semana na vertical do Mês. O foco fica no item. Numa vez da repetição, pergunta "só esta vez" ou "a série" | cumpre (T34765): `calendar-move-check`, em pt e en; `o ⌥ + seta` em `ui/calendar/model.test.ts` |
 | 1.9 | Esc fecha e Enter confirma | nas três | Esc fecha o painel largo, o "+ Novo" e o seletor de projetos. Enter cria no "+ Novo" | cumpre |
 | 1.10 | A lista dos atalhos | Google e Teams: `?` | não há | falta: T34762 |
 | 1.11 | Buscar itens | Google `/`, Mac ⌘F | o ⌘K da aba é o pedido ao Kiwi, e não há busca de itens no Calendário | falta: T34778 |
@@ -46,8 +46,8 @@ Fontes das referências:
 | 2.4 | Clicar num horário vazio cria ali | nas três (Google: o rascunho rápido) | o clique abre o rascunho de meia hora a partir do quarto de hora, com o formulário ao lado; Enter cria, Esc desiste; no Mês, o vazio do dia abre o + Novo nele (`model.test.ts`, "o clique no vazio"; `calendar-ui.test.tsx`; `calendar-ui-check` 5a e 5d, pt e en) | cumpre |
 | 2.5 | Arrastar no vazio marca o início e o fim | Google e Mac | o arrastar marca o começo e o fim de 15 em 15 min, para baixo ou para cima, com o rascunho junto (`model.test.ts`, "o arrastar no vazio"; `calendar-ui-check` 5b, pt e en) | cumpre |
 | 2.6 | Arrastar no Mês troca o dia | nas três | o arrastar no Mês troca o dia | cumpre |
-| 2.7 | Arrastar entre a faixa do dia todo e as horas | Google e Mac | o item fica como estava, dia todo ou com hora | falta: T34765 |
-| 2.8 | Esc no meio do arrastar desiste | Google | soltar sempre grava | falta: T34765 |
+| 2.7 | Arrastar entre a faixa do dia todo e as horas | Google e Mac | o item com hora que vai à faixa fica de dia todo; o de dia todo que vai às horas começa no quarto de hora sob o ponteiro e dura uma hora. Numa vez da repetição, pergunta "só esta vez" ou "a série" | cumpre (T34765): `calendar-move-check`, em pt e en; `entre o dia todo e as horas` em `ui/calendar/model.test.ts`; `arrastar uma vez da repetição entre o dia todo e as horas` em `src/bun/calendar.test.ts` |
+| 2.8 | Esc no meio do arrastar desiste | Google | o Esc no meio do arrastar volta o item, e soltar depois não grava | cumpre (T34765): `calendar-move-check`, em pt e en |
 
 ## 3. A linha do agora e a rolagem
 

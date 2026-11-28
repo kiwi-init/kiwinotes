@@ -2,7 +2,7 @@
 // arredondada só com o fundo na cor do tipo, sem barra de cor do lado (harry #32145). O hover, o arrastar e o painel
 // largo são da tela (Calendar.tsx); aqui só se desenha.
 
-import { type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { CalendarItem } from "../../src/shared/calendar.ts";
 import { useT } from "../src/i18n.ts";
@@ -48,6 +48,8 @@ export interface ItemHandlers {
   onSlotDown?(e: ReactPointerEvent<HTMLElement>, day: string, minute: number): void;
   /** O clique no vazio de um dia do Mês. */
   onEmptyDay?(day: string, el: HTMLElement): void;
+  /** As setas no item com o foco: andar entre os itens, e com o ⌥, mover o item (1.7, 1.8). */
+  onArrow?(e: ReactKeyboardEvent<HTMLElement>, item: CalendarItem): void;
 }
 
 export interface ItemState {
@@ -85,7 +87,7 @@ function ItemBox({ item, h, s, style, children, className = "" }: { item: Calend
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           h.onOpen(item, e.currentTarget);
-        }
+        } else h.onArrow?.(e, item);
       }}
     >
       {children}
