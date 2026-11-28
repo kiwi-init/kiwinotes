@@ -303,6 +303,10 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
       setOpen((o) => (o && o.item.id === u.id ? { ...o, item: fresh } : o));
       setHover((h) => (h && h.item.id === u.id ? { ...h, item: fresh } : h));
       after?.(fresh);
+      // Uma vez da repetição muda a linha da série (o `⏭`, ou a série inteira) e o "só esta vez" põe uma linha nova: os
+      // ids das outras vezes e das linhas de baixo mudam. Sem ler de novo já, a próxima ação ia com um id velho e dava
+      // "a nota mudou" (o `calendar.changed` só chega depois da rajada).
+      if (u.only || isOccurrence(u.id)) reload();
       },
       (e) => {
         setNotice(t(errCode(e) === "E_CONFLICT" ? "calendar.conflict" : "calendar.saveFailed"));
@@ -400,11 +404,14 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
   // Numa vez de uma repetição, o arrastar e o ⌥ + seta perguntam antes de gravar (lead #35123): o item fica na prévia.
   const [ask, setAsk] = useState<MoveAsk | null>(null);
   const askBox = useRef<HTMLDivElement>(null);
-  /** O item que ganha o foco quando aparecer na grade: o que o teclado moveu (o id muda com a linha). */
-  const focusWant = useRef<string[] | null>(null);
-  const focusAfter = (fresh: CalendarItem, start: string | undefined) => {
-    // A vez da série no dia novo primeiro: a série inteira volta com o id dela, e a grade mostra as vezes.
-    focusWant.current = [...(start ? [`${fresh.id}~${start.slice(0, 10)}`] : []), fresh.id];
+  /**
+   * O item que ganha o foco quando aparecer na grade: o que o teclado moveu (o id muda com a linha). Um id só: a série
+   * volta do main com o id dela, mas a grade mostra as vezes (`~dia`), e o item da série some no `reload` logo depois.
+   * Vale por 3 s, para não roubar o foco mais tarde.
+   */
+  const focusWant = useRef<{ id: string; until: number } | null>(null);
+  const focusAfter = (fresh: CalendarItem, start: string, series: boolean) => {
+    focusWant.current = { id: series ? `${fresh.id}~${start.slice(0, 10)}` : fresh.id, until: Date.now() + 3_000 };
   };
 
   const startDrag = (e: ReactPointerEvent<HTMLElement>, item: CalendarItem, mode: DragMode) => {
@@ -537,14 +544,11 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
   useLayoutEffect(() => {
     const want = focusWant.current;
     if (!want || !root.current) return;
-    const els = [...root.current.querySelectorAll<HTMLElement>(".kn-cal-main .kn-cal-item[data-id]")];
-    for (const id of want) {
-      const el = els.find((x) => x.dataset.id === id);
-      if (!el) continue;
-      focusWant.current = null;
-      el.focus();
-      return;
-    }
+    if (Date.now() > want.until) return void (focusWant.current = null);
+    const el = [...root.current.querySelectorAll<HTMLElement>(".kn-cal-main .kn-cal-item[data-id]")].find((x) => x.dataset.id === want.id);
+    if (!el) return;
+    focusWant.current = null;
+    el.focus();
   }, [shown]);
 
   // ---------------------------------------------------------------- andar e mover pelo teclado (1.7, 1.8, T34765)
@@ -564,7 +568,7 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
     let fresh: CalendarItem | null = null;
     await save({ id: item.id, ...patch }, (f) => {
       fresh = f;
-      focusAfter(f, patch.start);
+      focusAfter(f, patch.start, false);
     });
     nudgeBusy.current = false;
     const q = nudgeQueue.current;
@@ -599,12 +603,13 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
     const a = ask;
     setAsk(null);
     if (!a) return;
-    void save({ id: a.item.id, ...a.patch, ...(only ? { only: true } : {}) }, a.nudge ? (f) => focusAfter(f, a.patch.start) : undefined);
+    // "Só esta vez" volta com a linha nova dela; "a série", com a série, e o foco vai à vez do dia novo.
+    void save({ id: a.item.id, ...a.patch, ...(only ? { only: true } : {}) }, a.nudge ? (f) => focusAfter(f, a.patch.start, !only) : undefined);
   };
   const cancelMove = () => {
     const a = ask;
     setAsk(null);
-    if (a?.nudge) focusWant.current = [a.item.id];
+    if (a?.nudge) focusWant.current = { id: a.item.id, until: Date.now() + 3_000 };
   };
   // A pergunta recebe o foco: Enter escolhe "só esta vez", Tab passa para "a série".
   const asking = !!ask;

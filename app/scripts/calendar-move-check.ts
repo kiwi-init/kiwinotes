@@ -51,9 +51,14 @@ const pane = '.kn-hub-pane[data-section="calendar"]';
 const item = (title: string) => `${pane} .kn-cal-main .kn-cal-item:has-text("${title}")`;
 const note = async () => (await invoke<{ content: string }>("notes.get", { path: PATH })).content;
 const lineOf = async (title: string, series = false) => (await note()).split("\n").find((l) => l.includes(title) && l.includes("🔁") === series) ?? "";
+/** A página da língua da vez: a falha de um `until` diz também o aviso da tela e a pergunta aberta. */
+let page: Page | null = null;
 async function until(ok: () => Promise<boolean>, what: string) {
   for (let n = 0; !(await ok()); n++) {
-    assert.ok(n < 60, `${what}: ${await note()}`);
+    if (n >= 60) {
+      const screen = page ? await page.locator(`${pane} .kn-cal-notice`).allTextContents() : [];
+      assert.fail(`${what}: ${await note()}\nna tela: ${JSON.stringify(screen)} · foco: ${page ? await focused(page) : ""}`);
+    }
     await Bun.sleep(100);
   }
 }
@@ -82,6 +87,12 @@ async function dragTo(p: Page, sel: string, to: { x: number; y: number }, releas
 }
 const focused = (p: Page) => p.evaluate(() => (document.activeElement as HTMLElement | null)?.getAttribute("aria-label") ?? "");
 const focusedId = (p: Page) => p.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.id ?? "");
+/** Espera o foco chegar onde `ok` diz; a falha diz o passo, o foco e a nota. */
+async function focusOn(p: Page, ok: string, arg: unknown, what: string) {
+  await p.waitForFunction(new Function("a", `return (${ok})(a)`) as (a: unknown) => unknown, arg, { timeout: 5_000 }).catch(async () =>
+    assert.fail(`${what}: o foco está em "${await focused(p)}" (${await focusedId(p)})\n${await note()}`),
+  );
+}
 
 const browser = await webkit.launch({ headless: true });
 const checks: string[] = [];
@@ -100,6 +111,7 @@ try {
     mkdirSync(shots, { recursive: true });
     const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme, width: 1300, height: 860, motion: false, browser: "webkit", query: { day: D } });
     const p = w.page;
+    page = p;
     try {
       await p.locator('.kn-tab[data-section="calendar"]').click();
       await p.locator(`${pane} .kn-cal-views [data-view="week"]`).click();
@@ -158,11 +170,11 @@ try {
       await p.locator(item(t.door)).focus();
       await p.keyboard.press("Alt+ArrowDown");
       await until(async () => (await lineOf(t.door)).includes(`@ ${D} 13:15-14:15`), `${lang}: ⌥↓`);
-      await p.waitForFunction((s) => document.activeElement?.getAttribute("aria-label")?.includes(s), t.door);
+      await focusOn(p, "(s) => document.activeElement?.getAttribute('aria-label')?.includes(s)", t.door, `${lang}: o foco fica no item depois do ⌥↓`);
       await p.keyboard.press("Alt+ArrowDown");
       await p.keyboard.press("Alt+ArrowRight");
       await until(async () => (await lineOf(t.door)).includes(`@ ${d(1)} 13:30-14:30`), `${lang}: ⌥↓ e ⌥→`);
-      await p.waitForFunction((s) => document.activeElement?.getAttribute("aria-label")?.includes(s), t.door);
+      await focusOn(p, "(s) => document.activeElement?.getAttribute('aria-label')?.includes(s)", t.door, `${lang}: o foco fica no item depois do ⌥→`);
       await p.screenshot({ path: join(shots, "mover-pelo-teclado.png") });
       checks.push(`${lang}: o ⌥ + seta move e o foco fica no item: ${(await lineOf(t.door)).trim()}`);
 
@@ -176,7 +188,7 @@ try {
       const ask = p.locator(`${pane} .kn-cal-move-ask`);
       await ask.waitFor();
       assert.match((await ask.textContent()) ?? "", lang === "pt" ? /só esta vez ou a série/ : /only this time or the series/);
-      await p.waitForFunction((s) => document.activeElement?.closest(s), `${pane} .kn-cal-move-ask`);
+      await focusOn(p, "(s) => document.activeElement?.closest(s)", `${pane} .kn-cal-move-ask`, `${lang}: a pergunta recebe o foco`);
       await p.screenshot({ path: join(shots, "mover-repeticao.png") });
       await p.keyboard.press("Escape");
       await ask.waitFor({ state: "detached" });
@@ -195,11 +207,11 @@ try {
       await p.locator(occ(4)).focus();
       await p.keyboard.press("Alt+ArrowDown");
       await ask.waitFor();
-      await p.waitForFunction((s) => document.activeElement?.closest(s), `${pane} .kn-cal-move-ask`);
+      await focusOn(p, "(s) => document.activeElement?.closest(s)", `${pane} .kn-cal-move-ask`, `${lang}: a pergunta recebe o foco`);
       await p.keyboard.press("Alt+ArrowDown");
       await ask.locator('[data-scope="series"]').click();
       await until(async () => (await lineOf(t.hens, true)).includes(`@ ${d(1)} 08:30`), `${lang}: a série pelo teclado`);
-      await p.waitForFunction(([s, id]) => (document.activeElement as HTMLElement | null)?.dataset.id?.endsWith(id) && document.activeElement?.textContent?.includes(s), [t.hens, `~${d(4)}`] as const);
+      await focusOn(p, "([s, id]) => document.activeElement?.dataset.id?.endsWith(id) && document.activeElement?.textContent?.includes(s)", [t.hens, `~${d(4)}`], `${lang}: o foco volta à vez de ${d(4)} depois de "a série"`);
       checks.push(`${lang}: o ⌥↓ duas vezes numa vez da repetição pergunta, e "a série" leva todas: ${(await lineOf(t.hens, true)).trim()} (o foco fica em ${await focusedId(p)})`);
 
       assert.deepEqual(w.report.problems, [], "problemas na página");
