@@ -433,6 +433,10 @@ try {
         await p.keyboard.press("Meta+z");
         await until((t) => t.includes(D), "o ⌘Z depois do Delete no item");
         await p.waitForSelector(item(D));
+        // O "Voltou" diz o item, e o ✕ fecha: os passos de depois começam sem aviso na tela.
+        assert.ok((await p.locator(`${pane} .kn-cal-notice`).textContent())?.includes(D), `${lang}: o aviso diz o item que voltou`);
+        await p.locator(`${pane} .kn-cal-notice .kn-cal-ic`).click();
+        await p.waitForSelector(`${pane} .kn-cal-notice`, { state: "detached" });
         checks.push(`${lang}: no painel largo, o dia todo liga e desliga; a tecla Delete (no painel e no item) e o Apagar do cartão apagam, e o Desfazer (Enter no foco) e o ⌘Z põem de volta`);
       }
 
