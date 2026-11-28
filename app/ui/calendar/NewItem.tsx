@@ -171,7 +171,7 @@ export function NewItem({ day, time: startTime = "", end: endTime = "", near, pr
             <input type="time" name="end" step={900} value={end} data-empty={end ? undefined : ""} disabled={!time} onChange={(e) => setEnd(e.target.value)} />
           </label>
         </div>
-        {kind !== "note" ? <RepeatField value={repeat ?? null} day={date} onChange={setRepeat} /> : null}
+        {kind !== "note" ? <RepeatField value={repeat} day={date} onChange={setRepeat} /> : null}
         {(() => {
           const w = whereOf(kind, project, title);
           return <p className="kn-cal-muted kn-cal-where">{t(w.key, w.path ? { path: w.path } : undefined)}</p>;

@@ -6,7 +6,9 @@
 // - cartao: o Editar do cartão mostra a regra do item no "Personalizar…"; trocar por "todo mês" e depois montar "a cada
 //   3 dias, 5 vezes" reescreve a linha, e as vezes seguem a regra nova.
 // Em pt e en. Da raiz do app: `bun scripts/calendar-repeat-check.ts [pasta]`. Pegue `kiwi lock bench`.
-// `ONLY=novo|cartao` (separados por vírgula) roda só essas partes; sem o "novo", o item vem do `calendar.create`.
+// - fora: com o painel largo aberto numa série de seg e qua, o ⌥ + → anda a série; o campo mostra ter e qui, e o próximo
+//   clique grava a partir deles (revisão #35473).
+// `ONLY=novo|cartao|fora` (separados por vírgula) roda só essas partes; sem o "novo", o item vem do `calendar.create`.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,7 +24,7 @@ const out = resolve(process.argv[2] ?? join(tmpdir(), "kiwi-T34775-repeticao"));
 mkdirSync(out, { recursive: true });
 const data = mkdtempSync(join(tmpdir(), "kiwi-cal-repeat-"));
 const env = { ...process.env, KIWI_FAKE_AGENT: "1" };
-const ONLY = new Set((process.env.ONLY ?? "novo,cartao").split(",").map((x) => x.trim()));
+const ONLY = new Set((process.env.ONLY ?? "novo,cartao,fora").split(",").map((x) => x.trim()));
 
 async function cli(args: string[]) {
   const p = Bun.spawn([process.execPath, join(app, "scripts/cli.ts"), ...args, "--data", data], { cwd: app, stdout: "pipe", stderr: "pipe", env });
@@ -77,12 +79,17 @@ async function novo(p: Page, lang: "pt" | "en", shots: string, title: string, ch
   const form = `${pane} .kn-cal-newform`;
   await p.locator(`${pane} .kn-cal-new`).click();
   await p.fill(`${form} input[name="title"]`, title);
+  // O dia primeiro: a próxima segunda, que o Personalizar… já traz marcada (#35473).
+  await p.fill(`${form} input[name="day"]`, day(mon));
   const presets = await p.locator(`${form} select[name="repeat"] option`).allTextContents();
   assert.deepEqual(presets, lang === "pt" ? ["não repete", "todo dia", "toda semana", "todo mês", "todo ano", "nos dias úteis", "Personalizar…"] : ["doesn't repeat", "every day", "every week", "every month", "every year", "on weekdays", "Custom…"]);
   await p.selectOption(`${form} select[name="repeat"]`, "custom");
   await p.fill(`${form} input[name="every"]`, "2");
   await p.selectOption(`${form} select[name="unit"]`, "w");
-  for (const wd of ["1", "3"]) await p.locator(`${form} [data-weekday="${wd}"]`).click();
+  const pressed = () => p.locator(`${form} [data-weekday][aria-pressed="true"]`).evaluateAll((els) => els.map((e) => e.getAttribute("data-weekday")));
+  assert.deepEqual(await pressed(), ["1"], `${lang}: o Personalizar… abre com a segunda do começo marcada`);
+  await p.locator(`${form} [data-weekday="3"]`).click();
+  assert.deepEqual(await pressed(), ["1", "3"]);
   await p.locator(`${form} input[name="ends"][value="count"]`).check();
   await p.fill(`${form} input[name="count"]`, "10");
   const says = lang === "pt" ? "a cada 2 semanas, seg e qua, 10 vezes" : "every 2 weeks, Mon and Wed, 10 times";
@@ -96,21 +103,25 @@ async function novo(p: Page, lang: "pt" | "en", shots: string, title: string, ch
   await p.fill(`${form} input[name="until"]`, "");
   assert.ok(await p.locator(`${form} button[type="submit"]`).isDisabled(), "o 'até' vazio desliga o Criar");
   await p.locator(`${form} input[name="ends"][value="count"]`).check();
-  await p.fill(`${form} input[name="day"]`, day(mon));
   await p.locator(`${form} button[type="submit"]`).click();
   await p.waitForSelector(form, { state: "detached" });
   await lineUntil(title, new RegExp(`- \\[ \\] ${title} @ ${day(mon)} 🔁 2w:mo,we/10x`), "o Criar grava a regra");
   assert.deepEqual(await times(title), [day(mon), day(mon + 2), day(mon + 14), day(mon + 16)], `${lang}: as vezes de "${says}"`);
-  checks.push(`${lang}: o + Novo mostra as repetições prontas e monta "${says}", em claro e escuro; o "até" vazio desliga o Criar; a linha leva 🔁 2w:mo,we/10x, e as vezes caem na seg e na qua, pulando uma semana`);
+  checks.push(`${lang}: o + Novo mostra as repetições prontas e, com a segunda do começo já marcada, monta "${says}", em claro e escuro; o "até" vazio desliga o Criar; a linha leva 🔁 2w:mo,we/10x, e as vezes caem na seg e na qua, pulando uma semana`);
+}
+
+/** A Semana da próxima segunda: criar fora da semana à vista já leva até lá; senão, o › anda uma semana. */
+async function nextWeek(p: Page, lang: "pt" | "en") {
+  await p.locator(`${pane} .kn-cal-views [data-view="week"]`).click();
+  await p.waitForSelector(`${pane} .kn-cal[data-view="week"]`);
+  if (!(await p.locator(`${pane} .kn-cal-col[data-day="${day(mon)}"]`).count())) await p.locator(`${pane} .kn-cal-tool [aria-label="${lang === "pt" ? NEXT.pt : NEXT.en}"]`).click();
+  await p.waitForSelector(`${pane} .kn-cal-col[data-day="${day(mon)}"]`);
 }
 
 /** O Editar do cartão: a regra aparece no Personalizar…, e trocar a repetição reescreve a linha (régua 11.2 e 11.5). */
 async function cartao(p: Page, lang: "pt" | "en", shots: string, title: string, checks: string[]) {
   const ed = `${pane} .kn-cal-card .kn-cal-editor`;
-  // A Semana da 1ª vez: criar fora da semana à vista já leva até lá; sem o "novo", o › anda uma semana.
-  await p.locator(`${pane} .kn-cal-views [data-view="week"]`).click();
-  await p.waitForSelector(`${pane} .kn-cal[data-view="week"]`);
-  if (!(await p.locator(`${pane} .kn-cal-col[data-day="${day(mon)}"]`).count())) await p.locator(`${pane} .kn-cal-tool [aria-label="${lang === "pt" ? NEXT.pt : NEXT.en}"]`).click();
+  await nextWeek(p, lang);
   await p.waitForSelector(item(title));
   await p.locator(item(title)).first().evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
   await p.locator(item(title)).first().hover({ position: { x: 8, y: 8 } });
@@ -157,6 +168,38 @@ async function cartao(p: Page, lang: "pt" | "en", shots: string, title: string, 
   checks.push(`${lang}: o Editar do cartão abre "2w:mo,we/10x" no Personalizar… (seg e qua marcadas); o todo mês e depois "${says}" reescrevem a linha (${line.trim()}), e as vezes caem a cada 3 dias, 5 vezes`);
 }
 
+/**
+ * O valor que muda por fora com o editor aberto (revisão #35473): o painel largo aberto numa série de seg e qua, o
+ * ⌥ + → anda a série um dia, e o main gira os dias para ter e qui. O campo mostra ter e qui, e o próximo clique nele
+ * grava a partir deles, sem desfazer o ⌥ + →.
+ */
+async function fora(p: Page, lang: "pt" | "en", shots: string, checks: string[]) {
+  const title = lang === "pt" ? "Treino de corrida" : "Running practice";
+  await invoke("calendar.create", { kind: "focus", title, project: null, start: `${day(mon)}T07:00`, end: `${day(mon)}T08:00`, allDay: false, notify: "none", repeat: "1w:mo,we" });
+  await nextWeek(p, lang);
+  const tile = p.locator(`${pane} .kn-cal-col[data-day="${day(mon)}"] .kn-cal-item:has-text("${title}")`).first();
+  await tile.waitFor();
+  await tile.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await tile.hover({ position: { x: 8, y: 8 } });
+  await p.locator(`${pane} .kn-cal-card .kn-cal-expand`).click();
+  await p.waitForSelector(`${pane} .kn-cal-wide[data-state="open"]`);
+  const ed = `${pane} .kn-cal-wide .kn-cal-editor`;
+  const pressed = () => p.locator(`${ed} [data-weekday][aria-pressed="true"]`).evaluateAll((els) => els.map((e) => e.getAttribute("data-weekday")));
+  assert.equal(await p.inputValue(`${ed} select[name="repeat"]`), "custom");
+  assert.deepEqual(await pressed(), ["1", "3"], `${lang}: o painel abre com seg e qua`);
+  // O ⌥ + → na vez de segunda, e "a série".
+  await tile.focus();
+  await p.keyboard.press("Alt+ArrowRight");
+  await p.locator(`${pane} .kn-cal-move-ask [data-scope="series"]`).click();
+  await lineUntil(title, new RegExp(`@ ${day(mon + 1)} 07:00-08:00 .*🔁 1w:tu,th(\\s|$)`), `${lang}: o ⌥ + → anda a série e gira os dias`);
+  for (let n = 0; JSON.stringify(await pressed()) !== '["2","4"]'; n++) { assert.ok(n < 50, `${lang}: o painel mostra ter e qui: ${await pressed()}`); await Bun.sleep(100); }
+  // O próximo clique parte de ter e qui: 10 vezes, sem voltar a seg e qua.
+  await p.locator(`${ed} input[name="ends"][value="count"]`).check();
+  const line = await lineUntil(title, /🔁 1w:tu,th\/10x(\s|$)/, `${lang}: o clique depois do ⌥ + → mantém ter e qui`);
+  await p.locator(`${pane} .kn-cal-wide`).screenshot({ path: join(shots, "repeticao-fora.png") });
+  checks.push(`${lang}: com o painel largo aberto em seg e qua, o ⌥ + → anda a série; o campo mostra ter e qui, e o "10 vezes" grava a partir deles (${line.trim()})`);
+}
+
 const browser = await webkit.launch({ headless: true });
 const checks: string[] = [];
 try {
@@ -174,6 +217,7 @@ try {
       if (ONLY.has("novo")) await novo(p, lang, shots, title, checks);
       else await invoke("calendar.create", { kind: "task", title, project: null, start: day(mon), end: null, allDay: true, notify: "none", repeat: "2w:mo,we/10x" });
       if (ONLY.has("cartao")) await cartao(p, lang, shots, title, checks);
+      if (ONLY.has("fora")) await fora(p, lang, shots, checks);
     } finally {
       await w.close();
     }

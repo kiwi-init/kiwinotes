@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { setAppLocale } from "../src/i18n.ts";
 import { createOf, NewItem } from "./NewItem.tsx";
-import { modeOf, RepeatField, repeatOfForm, ruleFor } from "./RepeatField.tsx";
+import { modeOf, RepeatField, repeatOfForm, resync, ruleFor, stateOf } from "./RepeatField.tsx";
 
 afterEach(() => setAppLocale({ setting: "auto", locale: "pt", system: "pt" }));
 
@@ -52,5 +52,37 @@ describe("o campo da repetição", () => {
     expect(createOf(f)).toEqual({ kind: "task", title: "Aula de violão", project: null, start: "2026-12-07T18:00", end: null, allDay: false, notify: "none", repeat: "2w:mo,we/10x" });
     expect(createOf({ ...f, kind: "note" })).not.toHaveProperty("repeat");
     expect(createOf({ ...f, repeat: null })).not.toHaveProperty("repeat");
+  });
+});
+
+describe("o campo da repetição: o dia do começo e o valor que muda por fora (revisão #35473)", () => {
+  // 2026-12-01 é uma terça.
+  test("na semana, o Personalizar… abre com o dia do começo marcado; só ele marcado é a 'toda semana'", () => {
+    expect(stateOf("weekly", "2026-12-01").rule.days).toEqual([2]);
+    expect(stateOf(null, "2026-12-01")).toMatchObject({ mode: "", rule: { unit: "w", days: [2] }, ends: "never" });
+    expect(stateOf("2w:mo,we/10x", "2026-12-01")).toMatchObject({ mode: "custom", rule: { every: 2, days: [1, 3] }, ends: "count", count: 10 });
+    expect(stateOf("monthly", "2026-12-01").rule).toMatchObject({ unit: "m", days: [] });
+    const w = { every: 1, unit: "w" as const, days: [2], until: null, count: null };
+    expect(repeatOfForm(w, "never", "", 10, "2026-12-01")).toBe("weekly");
+    expect(repeatOfForm({ ...w, every: 2 }, "count", "", 5, "2026-12-01")).toBe("2w/5x");
+    expect(repeatOfForm({ ...w, days: [2, 3] }, "never", "", 10, "2026-12-01")).toBe("1w:tu,we");
+    // Outro dia que não o do começo fica escrito.
+    expect(repeatOfForm({ ...w, days: [3] }, "never", "", 10, "2026-12-01")).toBe("1w:we");
+    const html = renderToStaticMarkup(<RepeatField value="2w:mo,we" day="2026-12-07" onChange={() => {}} />);
+    expect(html).toContain('data-weekday="1" aria-pressed="true"');
+  });
+
+  test("o valor que o campo mandou não o refaz; o que veio de fora (a série andou um dia) refaz", () => {
+    const memo = { seen: "1w:mo,we" as const, sent: [] };
+    // De fora: o ⌥ + → andou a série, e o main girou seg/qua para ter/qui.
+    const fora = resync(memo, "1w:tu,th", "2026-12-08");
+    expect(fora.state).toMatchObject({ mode: "custom", rule: { days: [2, 4] } });
+    expect(fora.memo).toEqual({ seen: "1w:tu,th", sent: [] });
+    // O campo mandou "3m" e logo "3d": a volta do "3m" não o refaz, e a do "3d" limpa a fila.
+    const meio = resync({ seen: "monthly", sent: ["3m", "3d"] }, "3m", "2026-12-01");
+    expect(meio).toEqual({ memo: { seen: "3m", sent: ["3d"] }, state: null });
+    expect(resync(meio.memo, "3d", "2026-12-01")).toEqual({ memo: { seen: "3d", sent: [] }, state: null });
+    // O "Personalizar…" com algo faltando (undefined, o + Novo) não refaz nada.
+    expect(resync(memo, undefined, "2026-12-01").state).toBeNull();
   });
 });

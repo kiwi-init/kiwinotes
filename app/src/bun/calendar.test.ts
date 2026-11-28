@@ -1233,3 +1233,33 @@ describe("as repetições novas (spec #34706, T34775)", () => {
     expect(read("Calendário.md")).toBe("- [ ] Escrever @ 2026-12-08 08:00 #foco 🔁 1w:tu,th\n");
   });
 });
+
+describe("as repetições novas: o começo e o 🔁 da pessoa (revisão #35473, T34775)", () => {
+  const days = (v: string, first: string, from: string, to: string) => repeatDays(repeatRule(v)!, first, from, to);
+
+  test("o começo é sempre a 1ª vez, mesmo num dia fora da regra, e conta no número de vezes", () => {
+    // 2026-12-01 é uma terça; 2026-12-05, um sábado.
+    expect(days("1w:mo,we", "2026-12-01", "2026-12-01", "2026-12-10")).toEqual(["2026-12-01", "2026-12-02", "2026-12-07", "2026-12-09"]);
+    expect(days("weekdays", "2026-12-05", "2026-12-01", "2026-12-10")).toEqual(["2026-12-05", "2026-12-07", "2026-12-08", "2026-12-09"]);
+    expect(days("1w:mo,we/3x", "2026-12-01", "2026-12-01", "2027-01-01")).toEqual(["2026-12-01", "2026-12-02", "2026-12-07"]);
+    expect(days("2w:mo,we", "2026-12-01", "2026-12-08", "2026-12-20")).toEqual(["2026-12-14", "2026-12-16"]);
+    // Olhando depois do começo, ele não volta.
+    expect(days("1w:mo,we", "2026-12-01", "2026-12-03", "2026-12-10")).toEqual(["2026-12-07", "2026-12-09"]);
+  });
+
+  test("pelo calendar.items, a terça do item aparece; o Feito nela anda para a quarta", async () => {
+    const { cal, read } = await open({ "Calendário.md": "- [ ] Nadar @ 2026-12-01 08:00 🔁 1w:mo,we/3x\n" });
+    const its = (await cal.items({ from: "2026-12-01", to: "2026-12-15" })).items;
+    expect(its.map((i) => i.start)).toEqual(["2026-12-01T08:00", "2026-12-02T08:00", "2026-12-07T08:00"]);
+    await cal.update({ id: its[0]!.id, done: true });
+    expect(read("Calendário.md")).toBe("- [ ] Nadar @ 2026-12-02 08:00 🔁 1w:mo,we/2x\n");
+  });
+
+  test("um 🔁 que não é repetição, antes ou depois, fica no texto; o da repetição é lido e trocado sozinho", () => {
+    expect(parseWhen("Ver o filme 🔁 talvez @ 2026-12-02 🔁 semana")).toMatchObject({ title: "Ver o filme 🔁 talvez", repeat: "weekly" });
+    expect(parseWhen("Ver o filme @ 2026-12-02 🔁 mês 🔁 talvez")).toMatchObject({ title: "Ver o filme 🔁 talvez", repeat: "monthly" });
+    expect(rewriteWhen("Ver o filme 🔁 talvez @ 2026-12-02", { repeat: "weekly" }, "pt")).toBe("Ver o filme 🔁 talvez @ 2026-12-02 🔁 semana");
+    expect(rewriteWhen("Ver o filme 🔁 talvez @ 2026-12-02 🔁 semana", { repeat: "monthly" }, "pt")).toBe("Ver o filme 🔁 talvez @ 2026-12-02 🔁 mês");
+    expect(rewriteWhen("Ver o filme 🔁 talvez @ 2026-12-02 🔁 semana", { repeat: null }, "pt")).toBe("Ver o filme 🔁 talvez @ 2026-12-02");
+  });
+});

@@ -168,8 +168,8 @@ function addMonths(day: string, n: number): string | null {
 
 /**
  * Os dias de uma repetição que começa em `first`, de `from` até antes de `to`, em ordem, no máximo `max`. O fim da
- * regra (o `until` e o número de vezes) conta da primeira vez, mesmo antes do `from`. O mês sem o dia (31, 29 de
- * fevereiro) fica sem aquela vez, como no Google e no Apple.
+ * regra (o `until` e o número de vezes) conta da primeira vez, mesmo antes do `from`. O `first` é sempre uma vez, mesmo
+ * fora dos dias da semana da regra. O mês sem o dia (31, 29 de fevereiro) fica sem aquela vez, como no Google e no Apple.
  */
 export function repeatDays(rule: RepeatRule, first: string, from: string, to: string, max = 400): string[] {
   const out: string[] = [];
@@ -189,9 +189,13 @@ export function repeatDays(rule: RepeatRule, first: string, from: string, to: st
   if (rule.unit === "w") {
     const monday = addDays(first, -((new Date(toMs(first)).getDay() + 6) % 7));
     const inWeek = (k: number) => rule.days.map((wd) => addDays(monday, k * 7 * rule.every + ((wd + 6) % 7)));
-    const head = inWeek(0).filter((d) => d >= first).length;
+    // O começo é sempre a 1ª vez, mesmo num dia da semana fora da regra (a terça com seg e qua, os dias úteis num
+    // sábado), como no RFC 5545, no Google e no Apple, e conta no número de vezes (#35473).
+    const rest0 = inWeek(0).filter((d) => d >= first);
+    const week0 = rest0[0] === first ? rest0 : [first, ...rest0];
+    const head = week0.length;
     for (let k = Math.max(0, Math.floor(daysBetween(monday, lo) / (7 * rule.every))); ; k++) {
-      const week = inWeek(k).filter((d) => d >= first);
+      const week = k === 0 ? week0 : inWeek(k);
       const base = k === 0 ? 0 : head + (k - 1) * rule.days.length;
       if (!week.length && k === 0) continue;
       if (week.some((d, j) => !keep(d, base + j))) break;
@@ -478,7 +482,17 @@ const WHEN = /(^|\s)@\s?(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}):(\d{2})(?:\s*-\s*(\d{
 const TAG = /(^|\s)#([\p{L}]+)(?=\s|$|[.,;!?])/gu;
 const BELL = /(^|\s)🔔\s?(0|\d{1,6}[mhd])(?=\s|$)/;
 const MUTE = /(^|\s)🔕(?=\s|$)/;
-const REPEAT = /(^|\s)🔁\s?(\S+)(?=\s|$)/u;
+const REPEAT = /(^|\s)🔁\s?(\S+)(?=\s|$)/gu;
+/** O 1º `🔁` da linha que é uma repetição: um `🔁 talvez` do texto da pessoa, antes ou depois, fica onde está (#35473). */
+function repeatAt(s: string): RegExpMatchArray | null {
+  for (const m of s.matchAll(REPEAT)) if (normalRepeat(m[2])) return m;
+  return null;
+}
+/** Tira da linha só o `🔁` que é a repetição. */
+function dropRepeat(s: string): string {
+  const m = repeatAt(s);
+  return m ? s.slice(0, m.index) + m[1] + s.slice(m.index! + m[0].length) : s;
+}
 /** Uma vez feita: `⏭` (com ou sem o seletor de emoji U+FE0F, que o teclado do Mac põe) e o dia. */
 const SKIP = /(^|\s)⏭\uFE0F?\s?(\d{4}-\d{2}-\d{2})(?=\s|$)/g;
 /** O texto sem os `⏭ AAAA-MM-DD`: a Início mostra a pendência sem eles. */
@@ -534,12 +548,12 @@ export function parseWhen(rest: string): LineWhen | null {
   });
   const bell = BELL.exec(title);
   const notify: CalendarNotify | null = MUTE.test(title) ? "none" : bell ? notifyOfToken(bell[2]!) : null;
-  const rep = REPEAT.exec(title);
   // Um `🔁` que não é uma repetição (`🔁 talvez`) fica no título.
+  const rep = repeatAt(title);
   const repeat = rep ? normalRepeat(rep[2]) : null;
   const skip = sortedDays([...title.matchAll(SKIP)].map((m) => m[2]!).filter(isDay));
   title = title.replace(BELL, "$1").replace(MUTE, "$1").replace(SKIP, "$1");
-  if (repeat) title = title.replace(REPEAT, "$1");
+  if (repeat) title = dropRepeat(title);
   title = title.replace(/\s+/g, " ").trim();
   return { title, kind, start, end, allDay, notify, repeat, skip };
 }
@@ -590,7 +604,8 @@ function firstToken(rest: string): number {
   const seen = (m: RegExpExecArray | null) => {
     if (m) at = Math.min(at, m.index + m[1]!.length);
   };
-  for (const re of [WHEN, BELL, MUTE, REPEAT]) seen(re.exec(rest));
+  for (const re of [WHEN, BELL, MUTE]) seen(re.exec(rest));
+  seen(repeatAt(rest) as RegExpExecArray | null);
   for (const m of rest.matchAll(SKIP)) seen(m);
   for (const m of rest.matchAll(TAG)) if (KIND_TAGS[m[2]!.toLowerCase()]) seen(m);
   return at;
@@ -657,7 +672,7 @@ export function rewriteWhen(
     else if (patch.notify) add(`🔔 ${tokenOf(patch.notify)}`);
   }
   if (patch.repeat !== undefined) {
-    out = out.replace(REPEAT, "$1");
+    out = dropRepeat(out);
     if (patch.repeat) add(repeatToken(patch.repeat, locale));
   }
   if (patch.skip !== undefined || patch.repeat !== undefined) {
