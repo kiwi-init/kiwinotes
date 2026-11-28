@@ -284,7 +284,8 @@ try {
         const dayMore = p.locator(`${colCheio} .kn-cal-more-btn`);
         await dayMore.waitFor();
         const dayN = (await dayMore.textContent())?.trim();
-        await dayMore.evaluate((el) => el.scrollIntoView({ block: "start" }));
+        // O "+N" no pé da parte à vista: a lista tem de subir para caber na grade (T34741).
+        await dayMore.evaluate((el) => el.scrollIntoView({ block: "end" }));
         await dayMore.click();
         const list = p.locator(`${colCheio} .kn-cal-more-list`);
         await list.waitFor();
