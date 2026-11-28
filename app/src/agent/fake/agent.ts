@@ -191,7 +191,8 @@ async function useTool(client: AgentContext, sessionId: string, name: string, ar
 /** O item do pedido (T34753): o título depois do "de", o tipo pela palavra, e o começo e o aviso que o Kiwi leu. */
 async function scheduleFake(client: AgentContext, sessionId: string, text: string, hint: string): Promise<string> {
   const start = /inicio ([\dT:-]+)/.exec(hint)?.[1];
-  const notify = /aviso ([A-Za-z0-9]+)/.exec(hint)?.[1];
+  // Só um aviso de verdade: a linha termina com "o aviso não é o começo nem o fim", que não é um aviso (T34755).
+  const notify = /\baviso (\d+[mhd]|atTime|dayBefore|none)\b/.exec(hint)?.[1];
   if (!start) return "Para quando? Não achei a hora no pedido.";
   const what = /\b(?:de|da|do|para|pra)\s+((?:ligar|pagar|revisar|mandar|enviar|buscar|tirar|levar|falar|comprar|ver|reuni)[^,.]*?)(?=\s+e\s+(?:me\s+)?avis|,|\.|$)/i.exec(text)?.[1];
   const title = (what ?? "Lembrete").replace(/^\w/, (c) => c.toUpperCase());

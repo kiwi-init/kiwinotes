@@ -3409,6 +3409,19 @@ describe("o Calendário pelo agente falso (spec #34706, T34753)", () => {
     }
   });
 
+  test("um pedido sem aviso marca o item: o \"o aviso não é o começo\" da linha do Kiwi não vira aviso (T34755)", async () => {
+    const a = agenda();
+    try {
+      await readyNow(a.m);
+      const turn = await askAndWait(a.m, "me lembra amanhã às 9h de comprar pão");
+      expect(turn.at(-1)).toEqual(expect.objectContaining({ type: "done", text: expect.stringContaining(`Marquei "Comprar pão" para ${tomorrow()} às 09:00`) }));
+      expect(a.lines()).toHaveLength(1);
+      expect(a.lines()[0]).toStartWith(`- [ ] Comprar pão @ ${tomorrow()} 09:00 #lembrete`);
+    } finally {
+      a.vault.close();
+    }
+  });
+
   test("o mesmo pedido duas vezes não duplica; apagar tira a linha, e o Desfazer da Atividade a traz de volta", async () => {
     const a = agenda();
     try {
