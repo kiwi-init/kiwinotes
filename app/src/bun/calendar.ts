@@ -9,6 +9,7 @@
 //   que sumiu ou mudou dá `E_CONFLICT`, e quem chamou lê de novo.
 // - **Os projetos são as pastas de primeiro nível das Notas.**
 // - Nada aqui chama o agente nem a rede.
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 
 import {
@@ -18,6 +19,7 @@ import {
   CALENDAR_LIMITS,
   type CalendarCreate,
   type CalendarDelete,
+  type CalendarDuplicate,
   type CalendarItem,
   type CalendarItems,
   type CalendarKind,
@@ -26,6 +28,7 @@ import {
   type CalendarSource,
   type CalendarUndo,
   type CalendarUpdate,
+  type CalendarUpdated,
   DEFAULT_NOTIFY,
   dayOf,
   formatWhen,
@@ -98,7 +101,59 @@ interface Located {
 /** O dia de hoje (AAAA-MM-DD, na hora local); os testes passam um fixo. */
 export type CalendarToday = () => string;
 
-export function calendarService(sources: () => Promise<CalendarSources>, today: CalendarToday = () => dayOf(Date.now())) {
+/** Uma escrita de uma ação, para o Desfazer (T34767): a nota antes e depois. `before` `null`: a nota nasceu na ação. */
+interface Edit {
+  path: string;
+  /** `undefined`: não deu para saber o que havia antes (a nota mudou entre ler e gravar); a ação fica sem Desfazer. */
+  before: string | null | undefined;
+  after: string;
+}
+
+/**
+ * As fontes com as Notas que anotam cada escrita no diário da ação: o `calendar.update` e o `calendar.duplicate` com
+ * `undo` devolvem o Desfazer de tudo o que gravaram (uma nota, ou duas no projeto que muda), sem cada caminho do
+ * `update` montar o seu.
+ */
+function recording(s: CalendarSources, journal: Edit[]): CalendarSources {
+  const notes = new Proxy(s.notes, {
+    get(t, k) {
+      if (k === "save")
+        return async (path: string, content: string, base: string) => {
+          const was = await t.get(path).catch(() => null);
+          const res = await t.save(path, content, base);
+          // A versão confere: o que se leu é o que a gravação trocou. Senão, `undefined`, e a ação fica sem Desfazer.
+          if (res.saved) journal.push({ path, before: was && was.version === base ? was.content : undefined, after: content });
+          return res;
+        };
+      if (k === "create")
+        return async (folder: string, title: string, content: string) => {
+          const made = await t.create(folder, title, content);
+          journal.push({ path: made.path, before: null, after: made.content });
+          return made;
+        };
+      const v = Reflect.get(t, k, t);
+      return typeof v === "function" ? v.bind(t) : v;
+    },
+  });
+  return { ...s, notes, meetings: s.meetings === s.notes ? notes : s.meetings };
+}
+
+export function calendarService(openSources: () => Promise<CalendarSources>, today: CalendarToday = () => dayOf(Date.now())) {
+  // O diário da ação em curso (T34767), por ação: o agente e a tela podem gravar ao mesmo tempo.
+  const journal = new AsyncLocalStorage<Edit[]>();
+  const sources = async () => {
+    const s = await openSources();
+    const j = journal.getStore();
+    return j ? recording(s, j) : s;
+  };
+  /** Roda a ação anotando as escritas, e devolve o Desfazer de cada uma, na ordem em que gravaram; `null` se uma não deu para ler. */
+  async function undoable<T>(id: string, run: () => Promise<T>): Promise<{ value: T; undo: CalendarUndo[] | null }> {
+    const edits: Edit[] = [];
+    const value = await journal.run(edits, run);
+    if (edits.some((e) => e.before === undefined)) return { value, undo: null };
+    return { value, undo: edits.map((e) => undoOf(id, e.path, e.before ? e.before.split("\n") : [], e.after.split("\n"))) };
+  }
+
   /** As pastas onde ler: as Notas, e a das reuniões se for outra. */
   const vaults = (src: CalendarSources): Located[] =>
     src.meetings === src.notes ? [{ vault: src.notes, internal: false }] : [{ vault: src.notes, internal: false }, { vault: src.meetings, internal: true }];
@@ -268,7 +323,21 @@ export function calendarService(sources: () => Promise<CalendarSources>, today: 
     throw new CalendarError("E_NOT_FOUND", `no note ${path}`);
   }
 
-  async function update(u: CalendarUpdate): Promise<CalendarItem> {
+  /** O `calendar.update`; com `undo`, devolve também o Desfazer do que gravou (T34767). */
+  async function update(u: CalendarUpdate): Promise<CalendarUpdated> {
+    if (u && typeof u === "object" && u.undo !== undefined) {
+      if (typeof u.undo !== "boolean") throw new CalendarError("E_BAD_ARGS", "calendar.update: undo must be true or false");
+      const { undo: want, ...rest } = u;
+      if (want) {
+        const r = await undoable(u.id, () => updateNow(rest));
+        return r.undo ? { ...r.value, undo: r.undo } : r.value;
+      }
+      return updateNow(rest);
+    }
+    return updateNow(u);
+  }
+
+  async function updateNow(u: CalendarUpdate): Promise<CalendarItem> {
     checkUpdate(u);
     // O aviso na forma curta (`60m` vira `1h`): a linha e o item dizem o mesmo.
     if (u.notify !== undefined) u = { ...u, notify: normalNotify(u.notify)! };
@@ -601,7 +670,7 @@ export function calendarService(sources: () => Promise<CalendarSources>, today: 
   async function restore(u: CalendarUndo): Promise<true> {
     const strs = (v: unknown) => Array.isArray(v) && v.length <= 500 && v.every((s) => typeof s === "string" && !s.includes("\n"));
     if (!u || typeof u !== "object" || typeof u.path !== "string" || !u.path || !Number.isInteger(u.at) || u.at < 0 || !strs(u.removed) || !strs(u.added) || (u.prev !== null && typeof u.prev !== "string"))
-      throw new CalendarError("E_BAD_ARGS", "calendar.restore: give the undo from calendar.delete");
+      throw new CalendarError("E_BAD_ARGS", "calendar.restore: give an undo from calendar.delete, calendar.update or calendar.duplicate");
     const src = await sources();
     for (let attempt = 0; attempt < 2; attempt++) {
       const note = await src.notes.get(u.path).catch(() => null);
@@ -643,7 +712,52 @@ export function calendarService(sources: () => Promise<CalendarSources>, today: 
     throw new CalendarError("E_NOT_FOUND", `no note ${path}`);
   }
 
-  return { items, create, update, delete: remove, restore, source };
+  /**
+   * Duplicar um item (11.6, T34767): a linha e o texto embaixo dela, logo abaixo, com o mesmo tipo, a hora, o aviso, o
+   * projeto e as tags, e a caixa em aberto. Uma vez de uma repetição vira um item avulso naquela vez, sem repetir. A nota
+   * com `agenda:` e a reunião gravada não se duplicam.
+   */
+  async function duplicate(d: CalendarDuplicate): Promise<CalendarUpdated> {
+    if (!d || typeof d !== "object" || typeof d.id !== "string" || !d.id) throw new CalendarError("E_BAD_ARGS", "calendar.duplicate: id is required");
+    if (d.undo !== undefined && typeof d.undo !== "boolean") throw new CalendarError("E_BAD_ARGS", "calendar.duplicate: undo must be true or false");
+    if (d.id.startsWith("m:")) throw new CalendarError("E_READONLY", "a recorded meeting can't change");
+    if (!d.id.startsWith("n:")) throw new CalendarError("E_BAD_ARGS", "calendar.duplicate: only an item on a line of a note");
+    const run = async (): Promise<CalendarItem> => {
+      const src = await sources();
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const at = await locate(src, d.id);
+        if (!at) throw new CalendarError("E_BAD_ARGS", "unknown id");
+        if (at.where.internal) throw new CalendarError("E_READONLY", "the meetings folder is read-only here");
+        const raw = at.raw[at.line]!;
+        const cr = raw.endsWith("\r") ? "\r" : "";
+        const parts = LIST_LINE.exec(raw.slice(0, raw.length - cr.length));
+        if (!parts) throw new CalendarError("E_CONFLICT", "the item left the calendar");
+        let rest = parts[4]!;
+        const cur = parseWhen(rest);
+        if (at.occurrence && cur?.repeat) {
+          const start = at.occurrence === cur.start.slice(0, 10) ? cur.start : `${at.occurrence}${cur.start.slice(10)}`;
+          const end = cur.end ? occurrenceOf(cur.end, cur.start, at.occurrence) : null;
+          rest = rewriteWhen(rest, { start, end, allDay: isDay(cur.start), repeat: null }, src.locale);
+        }
+        const end = blockEnd(at.raw, at.line);
+        const copy = [`${parts[1]}${parts[2] === undefined ? "" : "[ ] "}${rest}${cr}`, ...at.raw.slice(at.line + 1, end)];
+        const lines = [...at.raw];
+        lines.splice(end, 0, ...copy);
+        const content = lines.join("\n");
+        const fresh = itemsOfNote({ ...at.note, content }, at.where);
+        const item = [...fresh.dated, ...fresh.undated].find((i) => i.source?.line === end);
+        if (!item) throw new CalendarError("E_CONFLICT", "the copy isn't an item");
+        const res = await src.notes.save(at.note.path, content, at.note.version);
+        if (res.saved) return item;
+      }
+      throw new CalendarError("E_CONFLICT", "the note changed while saving; read again");
+    };
+    if (!d.undo) return run();
+    const r = await undoable(d.id, run);
+    return r.undo ? { ...r.value, undo: r.undo } : r.value;
+  }
+
+  return { items, create, update, duplicate, delete: remove, restore, source };
 }
 
 

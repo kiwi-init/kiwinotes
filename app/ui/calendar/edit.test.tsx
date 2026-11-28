@@ -5,10 +5,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import type { CalendarItem } from "../../src/shared/calendar.ts";
+import { type CalendarItem, redoOf } from "../../src/shared/calendar.ts";
 import { setAppLocale } from "../src/i18n.ts";
 import { type DetailActions, WidePanel } from "./Detail.tsx";
-import { cardHeld, editable, fieldsOf, isOccurrence, typing, whenPatch } from "./edit.ts";
+import { actOf, cardHeld, editable, fieldsOf, HISTORY, isOccurrence, pushStep, type Step, typing, whenPatch } from "./edit.ts";
 import { ItemEditor } from "./Editor.tsx";
 import { memorySource } from "./source.ts";
 
@@ -29,7 +29,7 @@ const item = (over: Partial<CalendarItem> = {}): CalendarItem => ({
   ...over,
 });
 
-const a: DetailActions = { openNote() {}, snooze() {}, toggleDone() {}, setNotify() {}, edit: async () => {}, remove() {} };
+const a: DetailActions = { openNote() {}, snooze() {}, toggleDone() {}, setNotify() {}, edit: async () => {}, remove() {}, duplicate() {} };
 const source = memorySource([]);
 const editor = (it: CalendarItem, compact = false) => renderToStaticMarkup(<ItemEditor item={it} projects={["Projeto X", "Projeto Y"]} source={source} a={a} compact={compact} />);
 
@@ -197,5 +197,52 @@ describe("o editor e as repetições novas (T34775)", () => {
     expect(regra).toContain("a cada 2 semanas, seg e qua, 10 vezes");
     english();
     expect(editor(item({ repeat: "weekdays" }))).toContain('<option value="weekdays" selected="">on weekdays</option>');
+
+describe("desfazer, refazer e duplicar na tela (T34767)", () => {
+  test("o nome da mudança no aviso: mover pelo começo, esticar pelo fim, editar no resto", () => {
+    expect(actOf({ start: "2026-11-25T11:00", end: "2026-11-25T12:00" })).toBe("move");
+    expect(actOf({ end: "2026-11-25T12:00" })).toBe("resize");
+    expect(actOf({ end: null })).toBe("resize");
+    expect(actOf({})).toBe("edit");
+  });
+
+  test("a pilha: a mudança nova entra no fim, esvazia o Refazer e guarda só as últimas", () => {
+    const s = (n: number): Step => ({ undo: [{ id: `n:a#${n}:x`, path: "a.md", at: n, removed: [], added: [], prev: null }], what: `m${n}` });
+    let past: Step[] = [];
+    for (let n = 0; n < HISTORY + 5; n++) past = pushStep(past, s(n)).past;
+    expect(past.length).toBe(HISTORY);
+    expect(past[0]!.what).toBe("m5");
+    expect(past.at(-1)!.what).toBe(`m${HISTORY + 4}`);
+    expect(pushStep(past, s(99)).future).toEqual([]);
+  });
+
+  test("o Refazer é o mesmo trecho com o que saiu e o que entrou trocados", () => {
+    const u = { id: "n:a#1:x", path: "a.md", at: 3, removed: ["- antes"], added: ["- depois", "  texto"], prev: "# A" };
+    expect(redoOf(u)).toEqual({ ...u, removed: ["- depois", "  texto"], added: ["- antes"] });
+    expect(redoOf(redoOf(u))).toEqual(u);
+  });
+
+  test("o Duplicar aparece só num item de uma linha, com o atalho no título; em inglês também", () => {
+    expect(editor(item())).toContain('data-duplicate=""');
+    expect(editor(item())).toContain('title="Duplicar (⌘D)"');
+    expect(editor(item({ id: "f:Projeto X/Pauta.md" }))).not.toContain("data-duplicate");
+    english();
+    expect(editor(item())).toContain(">Duplicate<");
+  });
+
+  test("a fonte na memória: mudar, apagar e duplicar com undo; o Desfazer volta e o Refazer refaz", async () => {
+    const m = memorySource([item(), item({ id: "n:b#2:def", title: "Feira", kind: "reminder", repeat: "weekly", project: null })]);
+    const moved = await m.update({ id: "n:Projeto X/Pendências.md#4:abc", start: "2026-11-26T10:00", end: "2026-11-26T11:00", undo: true });
+    expect(moved.undo?.length).toBe(1);
+    await m.restore(moved.undo![0]!);
+    expect(m.list[0]!.start).toBe("2026-11-25T10:00");
+    await m.restore(redoOf(moved.undo![0]!));
+    expect(m.list[0]!.start).toBe("2026-11-26T10:00");
+    const copy = await m.duplicate({ id: "n:b#2:def~2026-12-02", undo: true });
+    expect(m.list.map((i) => i.title)).toEqual(["Plano do jardim", "Feira", "Feira"]);
+    expect(copy.repeat).toBeUndefined();
+    await m.restore(copy.undo![0]!);
+    expect(m.list.map((i) => i.title)).toEqual(["Plano do jardim", "Feira"]);
+    expect(await m.duplicate({ id: "n:nada#1:x" }).catch((e: { code?: string }) => e.code)).toBe("E_CONFLICT");
   });
 });

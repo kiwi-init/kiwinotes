@@ -145,6 +145,11 @@ function CardBody({ item, a, face, onExpand, edit, onEdit }: { item: CalendarIte
             {t("calendar.edit.open")}
           </button>
         ) : null}
+        {onEdit && editable(item).line ? (
+          <button type="button" className="kn-cal-btn" data-duplicate="" title={t("calendar.edit.duplicateKey")} onClick={() => a.duplicate(item)}>
+            {t("calendar.edit.duplicate")}
+          </button>
+        ) : null}
         {item.readOnly ? null : (
           <button type="button" className="kn-cal-btn" onClick={() => a.snooze(item)}>
             {t("calendar.snooze")}

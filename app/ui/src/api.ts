@@ -276,6 +276,7 @@ export const api = {
     items: (from: string, to: string) => invoke("calendar.items", { from, to }),
     create: (args: UiCapabilities["calendar.create"]["args"]) => invoke("calendar.create", args),
     update: (args: UiCapabilities["calendar.update"]["args"]) => invoke("calendar.update", args),
+    duplicate: (args: UiCapabilities["calendar.duplicate"]["args"]) => invoke("calendar.duplicate", args),
     source: (id: string) => invoke("calendar.source", { id }),
     delete: (args: UiCapabilities["calendar.delete"]["args"]) => invoke("calendar.delete", args),
     restore: (undo: UiCapabilities["calendar.restore"]["args"]) => invoke("calendar.restore", undo),

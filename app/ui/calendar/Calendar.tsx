@@ -6,11 +6,11 @@ import "./calendar.css";
 
 import { type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { addDays, type CalendarItem, type CalendarItems, type CalendarKind, type CalendarNotify, type CalendarUndo, type CalendarUpdate } from "../../src/shared/calendar.ts";
+import { addDays, type CalendarItem, type CalendarItems, type CalendarKind, type CalendarNotify, type CalendarUndo, type CalendarUpdate, redoOf } from "../../src/shared/calendar.ts";
 import { kiwiFace } from "../notes/editor/kiwi-face.ts";
 import { useT } from "../src/i18n.ts";
 import { type DetailActions, HIDE_MS, HoverCard, PULSE_MS, type Rect, rectIn, WIDE_PX, WidePanel, type WideState } from "./Detail.tsx";
-import { cardHeld, editable, isOccurrence, typing } from "./edit.ts";
+import { actOf, cardHeld, editable, isOccurrence, pushStep, type Step, typing } from "./edit.ts";
 import { type CalendarFilter, filterStorage, passes, readFilter, reveal, shownProjects, toggleAllProjects, toggleKind, toggleProject, writeFilter } from "./filter.ts";
 import { periodTitle } from "./format.ts";
 import {
@@ -302,10 +302,48 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
 
   // ---------------------------------------------------------------- escrever
 
+  // ---------------------------------------------------------------- desfazer e refazer (T34767, régua 1.12)
+
+  // A pilha: cada mudança que a pessoa faz aqui (mover, esticar, editar, apagar, duplicar) entra com o trecho de cada
+  // nota que ela gravou. O ⌘Z põe os trechos de volta, do último ao primeiro; o ⇧⌘Z os grava de novo. Refs: o teclado
+  // lê a pilha de agora, sem esperar a tela.
+  const past = useRef<Step[]>([]);
+  const future = useRef<Step[]>([]);
+  // As teclas entram numa fila: dois ⌘Z seguidos desfazem as duas últimas, uma depois da outra.
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const record = (undo: CalendarUndo[] | undefined, what: string) => {
+    if (!undo?.length) return;
+    ({ past: past.current, future: future.current } = pushStep(past.current, { undo, what }));
+  };
+  /** Desfaz (`back`) ou refaz a última da pilha, e diz no aviso. Na fila: uma de cada vez, na ordem das teclas. */
+  const step = (back: boolean) => {
+    queue.current = queue.current.then(() => stepNow(back));
+    return queue.current;
+  };
+  const stepNow = async (back: boolean) => {
+    const from = back ? past : future;
+    const s = from.current.at(-1);
+    if (!s) return;
+    from.current = from.current.slice(0, -1);
+    setUndo(null);
+    try {
+      if (back) for (const u of [...s.undo].reverse()) await source.restore(u);
+      else for (const u of s.undo) await source.restore(redoOf(u));
+      (back ? future : past).current.push(s);
+      setNotice(t(back ? "calendar.history.undone" : "calendar.history.redone", { what: s.what }));
+    } catch {
+      // A nota mudou naquele trecho: a mudança sai da pilha, e as de antes ficam.
+      setNotice(t(back ? "calendar.undoFailed" : "calendar.redoFailed"));
+    } finally {
+      reload();
+    }
+  };
+
   const save = (u: CalendarUpdate, after?: (fresh: CalendarItem) => void): Promise<boolean> =>
     trySave(
       async () => {
-      const fresh = await source.update(u);
+      const { undo: steps, ...fresh } = await source.update({ ...u, undo: true });
+      record(steps, t(`calendar.act.${actOf(u)}`, { title: items.find((i) => i.id === u.id)?.title ?? fresh.title }));
       // A pendência sem data que ganhou dia (o arrasto do painel do Kiwi, T32156) ainda não está na grade: entra agora.
       setLoad((l) =>
         l.state !== "ready"
@@ -342,22 +380,30 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
       setOpen((o) => (o && o.item.id === item.id ? null : o));
       setNotice(null);
       setUndo({ token, title: item.title, once: !!only });
+      record([token], t("calendar.act.delete", { title: item.title }));
       reload();
     } catch (e) {
       setNotice(t(errCode(e) === "E_CONFLICT" ? "calendar.conflict" : "calendar.saveFailed"));
       reload();
     }
   };
-  const doUndo = async () => {
-    const u = undo;
-    if (!u) return;
-    setUndo(null);
+  // O Desfazer da barra é o ⌘Z: o apagar é a última da pilha enquanto a barra está na tela.
+  const doUndo = () => step(true);
+
+  // ---------------------------------------------------------------- duplicar (T34767, régua 11.6)
+
+  const duplicate = async (item: CalendarItem) => {
+    if (!editable(item).line) return;
     try {
-      await source.restore(u.token);
-      setNotice(t("calendar.restored", { title: u.title }));
+      const { undo: steps, ...copy } = await source.duplicate({ id: item.id, undo: true });
+      record(steps, t("calendar.act.duplicate", { title: item.title }));
+      setHover(null);
+      setNotice(t("calendar.duplicated", { title: item.title }));
+      // O foco vai à cópia: o ⌥ + seta já a leva para outro horário.
+      focusAfter(copy, copy.start, false);
       reload();
-    } catch {
-      setNotice(t("calendar.undoFailed"));
+    } catch (e) {
+      setNotice(t(errCode(e) === "E_CONFLICT" ? "calendar.conflict" : "calendar.saveFailed"));
       reload();
     }
   };
@@ -371,6 +417,7 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
       await save({ id: item.id, ...patch });
     },
     remove: (item, only) => void remove(item, only),
+    duplicate: (item) => void duplicate(item),
     openNote: (item) => item.source && onOpenNote(item.source.path, item.source.internal, noteLine(item)),
     snooze: (item) => {
       const m = snoozePatch(item);
@@ -381,18 +428,24 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
   };
 
   // A tecla Delete (ou ⌫) apaga o item com o foco, o do painel largo ou o do cartão; numa repetição, só aquela vez. O
-  // ⌘Z desfaz o último apagar. Nunca dentro de um campo, onde as duas são do texto.
+  // ⌘D duplica o mesmo item. O ⌘Z desfaz a última mudança e o ⇧⌘Z (ou ⌘Y) a refaz. Nunca dentro de um campo, onde
+  // todas são do texto.
   useEffect(() => {
     if (!active) return;
     const key = (e: KeyboardEvent) => {
       if (typing(e.target) || e.altKey) return;
-      if ((e.key === "z" || e.key === "Z") && (e.metaKey || e.ctrlKey) && !e.shiftKey) {
-        if (!undo) return;
+      const k = e.key.toLowerCase();
+      const cmd = e.metaKey || e.ctrlKey;
+      if (cmd && (k === "z" || (k === "y" && !e.shiftKey)) && !creating) {
+        const back = k === "z" && !e.shiftKey;
+        if (!(back ? past : future).current.length) return;
         e.preventDefault();
-        void doUndo();
+        void step(back);
         return;
       }
-      if ((e.key !== "Delete" && e.key !== "Backspace") || e.metaKey || e.ctrlKey || creating) return;
+      const dup = cmd && k === "d" && !e.shiftKey;
+      if (!dup && ((e.key !== "Delete" && e.key !== "Backspace") || cmd || creating)) return;
+      if (dup && creating) return;
       const el = e.target instanceof Element ? e.target : null;
       const focused = el?.closest<HTMLElement>(".kn-cal-item[data-id]")?.dataset.id;
       const item = focused
@@ -404,6 +457,12 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
             : open && open.state === "open"
               ? open.item
               : undefined;
+      if (dup) {
+        if (!item || !editable(item).line) return;
+        e.preventDefault();
+        void duplicate(item);
+        return;
+      }
       if (!item || !editable(item).any) return;
       e.preventDefault();
       void remove(item, isOccurrence(item.id));

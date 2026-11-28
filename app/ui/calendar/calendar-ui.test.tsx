@@ -39,7 +39,7 @@ const items: CalendarItem[] = [
 
 const h: ItemHandlers = { onEnter() {}, onLeave() {}, onPointerDown() {}, onOpen() {} };
 const s: ItemState = { openId: null, dragId: null, pulseId: null, kiwiFace: "data:image/png;base64,AA==" };
-const a: DetailActions = { openNote() {}, snooze() {}, toggleDone() {}, setNotify() {}, edit: async () => {}, remove() {} };
+const a: DetailActions = { openNote() {}, snooze() {}, toggleDone() {}, setNotify() {}, edit: async () => {}, remove() {}, duplicate() {} };
 const ctx = { projects: ["Projeto X"], source: memorySource([]) };
 const week = viewRange("week", "2026-11-25");
 const now = Date.parse("2026-11-25T12:00");
