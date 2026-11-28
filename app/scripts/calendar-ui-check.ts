@@ -603,7 +603,9 @@ try {
       await p.keyboard.press("Meta+k");
       await phase(p, "listening");
       assert.equal(await input.evaluate((el) => el === document.activeElement), true, "o ⌘K põe o foco na barra");
-      const pedido = lang === "pt" ? "me lembra da feira amanhã" : "remind me about the market tomorrow";
+      // Um texto que o agente falso só repete ("Você disse: …"), nas duas línguas: um "me lembra …" vai pelo caminho de
+      // marcar do T34753 (cria um item e responde "Marquei …"), e uma pergunta com "?" vai pela busca nas notas.
+      const pedido = lang === "pt" ? "boa tarde, Kiwi" : "good afternoon, Kiwi";
       await input.type(pedido);
       await p.screenshot({ path: join(shots, "barra-ouvindo.png") });
       // O Enter manda: pensando, com os pontos e o "Pensando…" debaixo.
@@ -615,7 +617,8 @@ try {
       await p.screenshot({ path: join(shots, "barra-pensando.png") });
       // A resposta do agente falso, ali na barra.
       await phase(p, "done");
-      assert.match(await p.locator(answer).innerText(), new RegExp(`Você disse: "${pedido}"`));
+      const said = await p.locator(answer).innerText();
+      assert.ok(said.includes(`Você disse: "${pedido}"`), `${lang}: a resposta da barra: ${said}`);
       assert.equal(await p.locator(`${ASK} .kn-cal-ask-asked`).innerText(), pedido);
       await p.screenshot({ path: join(shots, "barra-resposta.png") });
       checks.push(`${lang}: a barra do Kiwi: o ⌘K foca (ouvindo), o Enter manda (pensando) e a resposta "Você disse: …" fica debaixo dela`);
