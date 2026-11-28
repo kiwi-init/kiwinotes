@@ -490,7 +490,8 @@
   cursor: pointer;
 }
 .kn-cal-tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
-.kn-cal-tabpanel { flex: 1; min-height: 0; }
+/* A aba rola por dentro: o editor do item (T34745) é mais alto que o painel, e o aviso do Kiwi embaixo não pode cobri-lo. */
+.kn-cal-tabpanel { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .kn-cal-doc { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 .kn-cal-doc-head {
   display: flex;

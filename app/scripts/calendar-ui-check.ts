@@ -404,6 +404,15 @@ try {
         await p.locator(`${wed} input[name="allDay"]`).uncheck();
         await until(async () => (await lineOf(D)).includes(`@ ${day(0)} 09:00`), "sem o dia todo, 09:00");
         await p.screenshot({ path: join(shots, "editar-painel.png") });
+        // O Apagar do painel, no fim da aba Item, dá para clicar: a aba rola, e o aviso do Kiwi embaixo não o cobre.
+        const hit = await p.evaluate((sel) => {
+          const b = document.querySelector<HTMLElement>(sel)!;
+          b.scrollIntoView({ block: "nearest" });
+          const r = b.getBoundingClientRect();
+          const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return at === b || b.contains(at) ? "ok" : `${at?.tagName}.${at?.className}`;
+        }, `${wed} [data-delete]`);
+        assert.equal(hit, "ok", `${lang}: o Apagar do painel largo está coberto por ${hit}`);
 
         // A tecla Delete no painel apaga; o Desfazer tem o foco, e o Enter nele põe de volta.
         await p.locator(`${pane} .kn-cal-wide [role="tab"][data-tab="item"]`).focus();
