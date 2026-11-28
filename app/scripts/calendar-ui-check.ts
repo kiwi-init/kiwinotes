@@ -341,6 +341,151 @@ try {
         checks.push(`${lang}: o + Novo diz "${note}" com o tipo Nota, e Calendário.md na pendência (#492)`);
       }
 
+      // 5. Criar no vazio e esticar a borda de cima (spec #34706, ponto 5, T34748), no Dia de hoje: o clique às 9:35 abre o
+      // rascunho das 9:30 às 10:00 com o formulário ao lado, e o Enter cria; arrastar das 7:05 às 8:20 marca 7:00–8:30, e o
+      // Esc desiste sem gravar; o vazio de um dia do Mês abre o + Novo nele; a borda de cima puxa o começo 1 h para cima.
+      {
+        const title = lang === "pt" ? "Café com a Ana" : "Coffee with Ana";
+        const cal = async () => ((await invoke("notes.get", { path: "Calendário.md" }).catch(() => ({ content: "" }))).content as string);
+        const calHas = async (re: RegExp, what: string) => {
+          for (let n = 0; !re.test(await cal()); n++) { assert.ok(n < 50, `${lang}: ${what}: ${await cal()}`); await Bun.sleep(100); }
+        };
+        const form = `${pane} .kn-cal-newform`;
+        // O que o passo 5 cria sai no fim dele, para a rodada da outra língua clicar no mesmo vazio.
+        const calAtStart = await cal();
+        const before = (await p.locator(`${pane} .kn-cal`).getAttribute("data-view")) as (typeof VIEWS)[number];
+        await view(p, "day");
+        await p.locator(`${pane} .kn-cal-scroll`).evaluate((el) => { el.scrollTop = 6 * 48; });
+        const col = p.locator(`${pane} .kn-cal-col[data-day="${day(0)}"]`);
+        const yAt = async (h: number) => { const b = await col.boundingBox(); assert.ok(b); return { x: b.x + b.width / 2, y: b.y + h * 48 }; };
+
+        // 5a. O clique.
+        const c = await yAt(9 + 35 / 60);
+        await p.mouse.click(c.x, c.y);
+        await p.waitForSelector(form);
+        assert.deepEqual(
+          [await p.inputValue(`${form} input[name="day"]`), await p.inputValue(`${form} input[name="time"]`), await p.inputValue(`${form} input[name="end"]`)],
+          [day(0), "09:30", "10:00"],
+          `${lang}: o clique às 9:35 abre 9:30–10:00`,
+        );
+        const draft = p.locator(`${pane} .kn-cal-draft`);
+        assert.equal((await draft.innerText()).replace(/\s+/g, " ").trim(), `${lang === "pt" ? "(sem título)" : "(no title)"} 09:30–10:00`);
+        const [db, fb] = [await draft.boundingBox(), await p.locator(form).boundingBox()];
+        // No Dia, o rascunho tem a largura toda: o formulário fica à direita, sem cobrir o começo dele (o título e a hora).
+        assert.ok(db && fb && (fb.x >= db.x + 160 || fb.x + fb.width <= db.x), `${lang}: o formulário abre ao lado do rascunho, sem cobrir o começo dele: ${JSON.stringify({ db, fb })}`);
+        assert.ok(Math.abs(fb.y - db.y) < 2 || fb.y + fb.height <= 800, `${lang}: o formulário fica na altura do rascunho ou dentro da janela`);
+        assert.equal(await p.evaluate(() => (document.activeElement as HTMLInputElement | null)?.name), "title", "o foco já está no título");
+        assert.equal(await p.isChecked(`${form} input[name="allDay"]`), false, `${lang}: com a hora do vazio, o Dia todo vem desmarcado (#531)`);
+        // O aviso no + Novo (régua 11.7): a Pendência vem sem aviso; com "30 min antes", o item sai com a marca do Kiwi.
+        assert.equal(await p.inputValue(`${form} select[name="notify"]`), "none", `${lang}: a Pendência vem sem aviso`);
+        // O aviso segue o padrão do tipo até a pessoa escolher: a Reunião avisa 10 min antes, e a Pendência volta a não avisar.
+        await p.click(`${form} .kn-cal-kinds [data-kind="meeting"]`);
+        assert.equal(await p.inputValue(`${form} select[name="notify"]`), "10m", `${lang}: a Reunião vem com o aviso de 10 min`);
+        await p.click(`${form} .kn-cal-kinds [data-kind="task"]`);
+        assert.equal(await p.inputValue(`${form} select[name="notify"]`), "none", `${lang}: de volta à Pendência, sem aviso`);
+        await p.selectOption(`${form} select[name="notify"]`, "30m");
+        await p.locator(`${form} input[name="title"]`).focus();
+        await p.keyboard.type(title);
+        await p.screenshot({ path: join(shots, "criar-clicando.png") });
+        await p.keyboard.press("Enter");
+        await p.waitForSelector(form, { state: "detached" });
+        await calHas(new RegExp(`${title} @ ${day(0)} 09:30-10:00`), "o Enter cria 9:30–10:00");
+        await p.waitForSelector(item(title));
+        assert.equal(await draft.count(), 0, "o rascunho sai junto com o formulário");
+        assert.equal(await p.locator(`${item(title)} .kn-cal-kiwi-mark`).count(), 1, `${lang}: o aviso escolhido no + Novo vai para o item (régua 11.7)`);
+        checks.push(`${lang}: o clique às 9:35 no vazio abre o rascunho 09:30–10:00 com o formulário ao lado, e o Enter cria "${title}" no Calendário.md, com o aviso de 30 min escolhido no + Novo`);
+
+        // 5b. O arrastar, e o Esc.
+        const a0 = await yAt(7 + 5 / 60);
+        await p.mouse.move(a0.x, a0.y);
+        await p.mouse.down();
+        await p.mouse.move(a0.x, a0.y + (75 / 60) * 48, { steps: 8 });
+        assert.equal((await draft.innerText()).replace(/\s+/g, " ").trim().slice(-11), "07:00–08:30", `${lang}: o rascunho acompanha o arrastar`);
+        await p.mouse.up();
+        await p.waitForSelector(form);
+        assert.deepEqual([await p.inputValue(`${form} input[name="time"]`), await p.inputValue(`${form} input[name="end"]`)], ["07:00", "08:30"], `${lang}: arrastar das 7:05 às 8:20 marca 7:00–8:30`);
+        await p.screenshot({ path: join(shots, "criar-arrastando.png") });
+        const was = await cal();
+        await p.keyboard.press("Escape");
+        await p.waitForSelector(form, { state: "detached" });
+        assert.equal(await draft.count(), 0, "o Esc tira o rascunho");
+        await Bun.sleep(300);
+        assert.equal(await cal(), was, "o Esc não grava nada");
+        checks.push(`${lang}: arrastar das 7:05 às 8:20 no vazio marca 07:00–08:30, e o Esc desiste sem gravar`);
+
+        // 5c. A borda de cima: 1 h para cima, o fim fica.
+        await p.locator(item(title)).first().hover();
+        const tb = await p.locator(`${item(title)} .kn-cal-resize-top`).first().boundingBox();
+        assert.ok(tb);
+        await p.mouse.move(tb.x + tb.width / 2, tb.y + tb.height / 2);
+        await p.mouse.down();
+        await p.mouse.move(tb.x + tb.width / 2, tb.y + tb.height / 2 - 48, { steps: 8 });
+        await p.mouse.up();
+        await calHas(new RegExp(`${title} @ ${day(0)} 08:30-10:00`), "a borda de cima puxa o começo para 8:30");
+        await p.screenshot({ path: join(shots, "esticar-comeco.png") });
+        checks.push(`${lang}: a borda de cima de "${title}" puxa o começo para 08:30 e deixa o fim às 10:00`);
+
+        // 5d. O vazio de um dia do Mês: o + Novo abre naquele dia, sem hora, com o dia marcado.
+        await view(p, "month");
+        const cell = p.locator(`${pane} .kn-cal-cell[data-day="${day(3)}"]`);
+        // O Mês rola: o locator traz o dia para a vista antes do clique, no canto de baixo, longe dos itens.
+        await cell.scrollIntoViewIfNeeded();
+        const cb = await cell.boundingBox();
+        assert.ok(cb);
+        await cell.click({ position: { x: cb.width - 6, y: cb.height - 6 } });
+        await p.waitForSelector(form);
+        assert.deepEqual([await p.inputValue(`${form} input[name="day"]`), await p.inputValue(`${form} input[name="time"]`)], [day(3), ""], `${lang}: o vazio do Mês abre o + Novo no dia`);
+        assert.equal(await cell.getAttribute("data-drafting"), "", "o dia fica marcado");
+        // #531: sem hora, o Dia todo vem marcado à vista, e a hora vazia não mostra o "12:30" do WebKit.
+        assert.equal(await p.isChecked(`${form} input[name="allDay"]`), true, `${lang}: sem hora, o Dia todo vem marcado (#531)`);
+        // O WebKit não calcula o estilo do ::-webkit-datetime-edit pelo getComputedStyle: confere a marca no campo e a regra
+        // que a usa, na folha de estilos de verdade.
+        assert.equal(await p.getAttribute(`${form} input[name="time"]`, "data-empty"), "", `${lang}: a hora vazia ganha a marca (#531)`);
+        const ghost = await p.evaluate(() =>
+          [...document.styleSheets].flatMap((sh) => [...sh.cssRules]).some((r) => r instanceof CSSStyleRule && r.selectorText.includes("[data-empty]") && r.selectorText.includes("::-webkit-datetime-edit") && r.style.color === "transparent"),
+        );
+        assert.ok(ghost, `${lang}: a hora vazia fica em branco, não "12:30" (#531)`);
+        assert.ok(Number(await p.locator(`${form} input[name="end"]`).evaluate((el) => getComputedStyle(el).opacity)) < 0.6, `${lang}: o Até desligado parece desligado (#531)`);
+        await p.screenshot({ path: join(shots, "criar-no-mes.png") });
+        // Desmarcar o Dia todo põe a próxima hora cheia; marcar de novo apaga a hora.
+        await p.locator(`${form} input[name="allDay"]`).uncheck();
+        assert.match(await p.inputValue(`${form} input[name="time"]`), /^\d\d:00$/, `${lang}: desmarcar o Dia todo põe uma hora (#531)`);
+        await p.locator(`${form} input[name="allDay"]`).check();
+        assert.equal(await p.inputValue(`${form} input[name="time"]`), "", `${lang}: marcar o Dia todo apaga a hora (#531)`);
+        // O Esc logo depois do clique na caixa ainda fecha (o WebKit não dá o foco à caixa clicada).
+        await p.keyboard.press("Escape");
+        await p.waitForSelector(form, { state: "detached" });
+        await view(p, before);
+        checks.push(`${lang}: o clique no vazio do dia ${day(3)} no Mês abre o + Novo nele, com o Dia todo marcado e a hora em branco (#531), e o Esc fecha`);
+
+        // 5e. Criar com o tipo escondido pelo filtro (régua 10.9): o aviso diz, e o Mostrar tira o filtro do tipo.
+        const hidden = lang === "pt" ? "Ideia escondida" : "Hidden idea";
+        const legendTask = p.locator(`${pane} .kn-cal-legend button[data-kind="task"]`);
+        await legendTask.click();
+        assert.equal(await legendTask.getAttribute("aria-pressed"), "false", "a Pendência escondida");
+        await p.locator(`${pane} .kn-cal-new`).click();
+        await p.fill(`${form} input[name="title"]`, hidden);
+        await p.fill(`${form} input[name="day"]`, day(0));
+        await p.fill(`${form} input[name="time"]`, "18:00");
+        await p.locator(`${form} input[name="title"]`).press("Enter");
+        await p.waitForSelector(form, { state: "detached" });
+        const warn = p.locator(`${pane} .kn-cal-notice[data-hidden-new]`);
+        await warn.waitFor();
+        const said = lang === "pt" ? `“${hidden}” foi criado, mas o filtro esconde esse item.` : `“${hidden}” was created, but the filter hides it.`;
+        assert.ok((await warn.innerText()).includes(said), `${lang}: o aviso do item escondido: ${await warn.innerText()}`);
+        assert.equal(await p.locator(item(hidden)).count(), 0, "escondido pelo filtro");
+        await p.screenshot({ path: join(shots, "criado-escondido.png") });
+        await warn.locator("button.kn-cal-btn").click();
+        await p.waitForSelector(item(hidden));
+        assert.equal(await legendTask.getAttribute("aria-pressed"), "true", "o Mostrar tira o filtro da Pendência");
+        assert.equal(await warn.count(), 0, "o aviso sai");
+        checks.push(`${lang}: criar "${hidden}" com a Pendência escondida avisa "${said}", e o Mostrar põe o item e o tipo à vista (régua 10.9)`);
+        const calNow = await invoke("notes.get", { path: "Calendário.md" });
+        if (calAtStart) await invoke("notes.save", { path: "Calendário.md", content: calAtStart, baseVersion: calNow.version });
+        else await invoke("notes.delete", { path: "Calendário.md" });
+        await p.waitForSelector(item(title), { state: "detached" });
+      }
+
       if (lang === "en") {
         // O item que o pt esticou até 24 h (4c), em inglês: o bloco e o cartão com o (+1 day) (T34131).
         await plusOneDay(p, "11:00–11:00 (+1 day)");
@@ -379,7 +524,7 @@ try {
         await drag(item("Revisar o orçamento"), 48);
         await until(new RegExp(`@ ${day(0)} 11:00`), "arrastar 1 h");
         await p.locator(item("Revisar o orçamento")).first().hover();
-        await drag(`${item("Revisar o orçamento")} .kn-cal-resize`, 48);
+        await drag(`${item("Revisar o orçamento")} .kn-cal-resize:not(.kn-cal-resize-top)`, 48);
         await until(new RegExp(`@ ${day(0)} 11:00-\\d\\d:\\d\\d`), "esticar a borda");
         checks.push(`${lang}: arrastar muda a hora na nota (${(await line()).trim()}), e esticar põe o fim`);
 
@@ -388,7 +533,7 @@ try {
         // escuta o pointermove e o pointerup depois do pointerdown na borda.
         await show(p, "Revisar o orçamento");
         await p.locator(item("Revisar o orçamento")).first().hover();
-        const rb = await p.locator(`${item("Revisar o orçamento")} .kn-cal-resize`).first().boundingBox();
+        const rb = await p.locator(`${item("Revisar o orçamento")} .kn-cal-resize:not(.kn-cal-resize-top)`).first().boundingBox();
         assert.ok(rb);
         const [rx, ry] = [rb.x + rb.width / 2, rb.y + rb.height / 2];
         await p.mouse.move(rx, ry);
@@ -431,9 +576,12 @@ try {
         assert.ok(antes.some((i) => i.title === "Regar as plantas" && !i.done), "a vez anterior está aberta");
         // A sugestão sai da vez respondida, e por 1 s nenhuma vez da Rotina volta (o painel relê depois do Sim).
         await p.waitForFunction(([s, w]) => document.querySelector(s)?.getAttribute("data-item") !== w, [sug, asked] as const);
+        // Só a atrasada conta: o "prazo sem aviso" da vez de amanhã da mesma série é outra regra e pode vir (T34748; antes, os
+        // itens que o passo 5 deixava às 18:00 de hoje chegavam primeiro nessa regra e a escondiam).
         for (let n = 0; n < 10; n++) {
           const now = await p.locator(sug).getAttribute("data-item", { timeout: 100 }).catch(() => null);
-          assert.ok(!now?.includes("Rotina.md"), `a sugestão voltou na vez anterior: ${now}`);
+          const rule = now ? await p.locator(sug).getAttribute("data-rule", { timeout: 100 }).catch(() => null) : null;
+          assert.ok(!(rule === "overdue" && now?.includes("Rotina.md")), `a atrasada voltou na vez anterior: ${now}`);
           await Bun.sleep(100);
         }
         await p.screenshot({ path: join(shots, "sim-repeticao.png") });

@@ -9,6 +9,7 @@ import { type CalendarItem, parseWhen } from "../../src/shared/calendar.ts";
 import { setAppLocale } from "../src/i18n.ts";
 import { type DetailActions, HoverCard } from "./Detail.tsx";
 import { memorySource } from "./source.ts";
+import { NewItem, nextHour, placeNear } from "./NewItem.tsx";
 import { AgendaList, columnStyle, columnsThatFit, type ItemHandlers, type ItemState, MonthGrid, TimeGrid } from "./views.tsx";
 import { viewRange } from "./model.ts";
 
@@ -59,7 +60,10 @@ describe("as vistas do Calendário", () => {
     expect(html).not.toContain("data-depth");
     expect(html).not.toContain("kn-cal-more");
     expect(html).toMatch(/data-id="m:r"[^>]*data-readonly=""/);
-    expect(html.match(/kn-cal-resize/g)?.length).toBe(2);
+    // As duas bordas de cada item que se muda (spec #34706, ponto 5); o só de leitura não tem nenhuma.
+    expect(html.match(/class="kn-cal-resize"/g)?.length).toBe(2);
+    expect(html.match(/class="kn-cal-resize kn-cal-resize-top"/g)?.length).toBe(2);
+    expect(html).toContain('aria-label="Esticar o começo"');
     // O Kiwi marca só o que ele avisa.
     expect(html.match(/kn-cal-kiwi-mark/g)?.length).toBe(3);
   });
@@ -102,6 +106,83 @@ describe("as vistas do Calendário", () => {
       renderToStaticMarkup(<HoverCard item={items[0]!} at={{ left: 0, top: 0, width: 300, height: 0 }} face={null} a={a} onExpand={() => {}} onEnter={() => {}} onLeave={() => {}} />);
     for (const text of ["all day", "Meeting", "Open the note", "10 min before"]) expect(html).toContain(text);
     for (const text of ["Dia todo", "Reunião", "Abrir a nota"]) expect(html).not.toContain(text);
+  });
+});
+
+describe("criar no vazio (spec #34706, ponto 5)", () => {
+  test("o rascunho aparece na coluna do dia, na hora marcada, com o horário", () => {
+    const html = renderToStaticMarkup(<TimeGrid days={week.days} items={items} today="2026-11-25" now={now} h={h} s={s} draft={{ day: "2026-11-26", from: 9 * 60 + 30, to: 10 * 60 + 45 }} />);
+    expect(html.match(/kn-cal-draft/g)?.length).toBe(1);
+    // Dentro da coluna do dia 26, 9,5 h × 48 px do topo e 1,25 h de altura (menos a folga de 3 px).
+    expect(html).toMatch(/data-day="2026-11-26"[^>]*>(?:(?!kn-cal-col).)*class="kn-cal-draft" style="top:456px;height:57px"/);
+    expect(html).toContain("(sem título)");
+    expect(html).toContain("09:30–10:45");
+    expect(renderToStaticMarkup(<TimeGrid days={week.days} items={items} today="2026-11-25" now={now} h={h} s={s} />)).not.toContain("kn-cal-draft");
+  });
+
+  test("o rascunho em inglês", () => {
+    english();
+    const html = renderToStaticMarkup(<TimeGrid days={week.days} items={items} today="2026-11-25" now={now} h={h} s={s} draft={{ day: "2026-11-26", from: 0, to: 30 }} />);
+    expect(html).toContain("(no title)");
+    expect(html).toContain('aria-label="Stretch the start"');
+    expect(html).not.toContain("sem título");
+  });
+
+  test("o dia do Mês que está criando fica marcado", () => {
+    const month = viewRange("month", "2026-11-25");
+    const html = renderToStaticMarkup(<MonthGrid days={month.days} anchor="2026-11-25" items={items} today="2026-11-25" h={h} s={s} onDay={() => {}} draftDay="2026-11-12" />);
+    expect(html.match(/data-drafting/g)?.length).toBe(1);
+    expect(html).toMatch(/data-day="2026-11-12"[^>]*data-drafting=""/);
+  });
+
+  test("o formulário abre à direita do rascunho, ou à esquerda quando não cabe, sem sair da tela", () => {
+    const box = { width: 340, height: 400 };
+    const area = { width: 1200, height: 800 };
+    expect(placeNear({ left: 100, top: 200, width: 150, height: 48 }, box, area)).toEqual({ left: 258, top: 200 });
+    // Na última coluna, vai para a esquerda.
+    expect(placeNear({ left: 1000, top: 200, width: 150, height: 48 }, box, area)).toEqual({ left: 652, top: 200 });
+    // Embaixo, sobe para caber; em cima, desce até a folga.
+    expect(placeNear({ left: 100, top: 700, width: 150, height: 48 }, box, area)).toEqual({ left: 258, top: 392 });
+    expect(placeNear({ left: 100, top: -300, width: 150, height: 48 }, box, area)).toEqual({ left: 258, top: 8 });
+    // Sem lado livre (o Dia, ou a janela estreita): encosta na borda da direita e deixa o começo do rascunho à vista.
+    expect(placeNear({ left: 20, top: 10, width: 300, height: 48 }, box, { width: 500, height: 800 }).left).toBe(152);
+    expect(placeNear({ left: 60, top: 10, width: 900, height: 48 }, box, area).left).toBe(852);
+    // Mais estreita que o formulário: não sai pela esquerda.
+    expect(placeNear({ left: 20, top: 10, width: 300, height: 48 }, box, { width: 300, height: 800 }).left).toBe(8);
+  });
+});
+
+describe("o + Novo: dia todo à vista (#531)", () => {
+  const form = (time?: string, end?: string) => renderToStaticMarkup(<NewItem day="2026-11-25" time={time} end={end} projects={[]} onCancel={() => {}} onCreate={() => {}} />);
+  test("sem hora, o Dia todo vem marcado e os campos de hora vazios ficam em branco", () => {
+    const html = form();
+    expect(html).toMatch(/<input type="checkbox" name="allDay" checked=""/);
+    expect(html).toContain("Dia todo");
+    // O React põe o name e o value no fim da tag.
+    expect(html).toMatch(/<input type="time"[^>]*data-empty=""[^>]*name="time"/);
+    expect(html).toMatch(/<input type="time"[^>]*data-empty="" disabled=""[^>]*name="end"/);
+  });
+  test("com a hora do vazio, o Dia todo vem desmarcado e os campos cheios", () => {
+    const html = form("09:30", "10:00");
+    expect(html).toMatch(/<input type="checkbox" name="allDay"\/?>/);
+    expect(html).not.toMatch(/data-empty/);
+    expect(html).toContain('value="09:30"');
+  });
+  test("em inglês", () => {
+    english();
+    expect(form()).toContain("All day");
+    expect(form()).toContain("10 min before");
+  });
+  test("o aviso vem no + Novo, no padrão do tipo (régua 11.7)", () => {
+    const html = form();
+    // A Pendência, o tipo que o + Novo abre, não avisa; as cinco escolhas estão lá.
+    expect(html).toMatch(/<select name="notify">.*<option value="none" selected="">não avisa<\/option>/);
+    for (const n of ["atTime", "10m", "30m", "dayBefore"]) expect(html).toContain(`value="${n}"`);
+  });
+  test("desmarcar sugere a próxima hora cheia, até as 23:00", () => {
+    expect(nextHour(new Date(2026, 10, 25, 9, 40))).toBe("10:00");
+    expect(nextHour(new Date(2026, 10, 25, 0, 0))).toBe("01:00");
+    expect(nextHour(new Date(2026, 10, 25, 23, 10))).toBe("23:00");
   });
 });
 

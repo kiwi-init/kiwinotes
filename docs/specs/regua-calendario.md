@@ -42,9 +42,9 @@ Fontes das referências:
 |---|---|---|---|---|
 | 2.1 | Arrastar move o item em passos de 15 min, também para outro dia, com a prévia junto | nas três | `moveItem` em passos de 15 min, entre colunas, com a prévia | cumpre |
 | 2.2 | Esticar o fim pela borda de baixo | nas três | o puxador `kn-cal-resize`, de 15 em 15 min | cumpre |
-| 2.3 | Esticar o começo pela borda de cima | Google e Mac | não há | falta B (T34748) |
-| 2.4 | Clicar num horário vazio cria ali | nas três (Google: o rascunho rápido) | não há | falta B (T34748) |
-| 2.5 | Arrastar no vazio marca o início e o fim | Google e Mac | não há | falta B (T34748) |
+| 2.3 | Esticar o começo pela borda de cima | Google e Mac | o puxador `kn-cal-resize-top`, de 15 em 15 min, e o fim fica (`model.test.ts`, "esticar a borda de cima"; `calendar-ui-check` 5c, pt e en) | cumpre |
+| 2.4 | Clicar num horário vazio cria ali | nas três (Google: o rascunho rápido) | o clique abre o rascunho de meia hora a partir do quarto de hora, com o formulário ao lado; Enter cria, Esc desiste; no Mês, o vazio do dia abre o + Novo nele (`model.test.ts`, "o clique no vazio"; `calendar-ui.test.tsx`; `calendar-ui-check` 5a e 5d, pt e en) | cumpre |
+| 2.5 | Arrastar no vazio marca o início e o fim | Google e Mac | o arrastar marca o começo e o fim de 15 em 15 min, para baixo ou para cima, com o rascunho junto (`model.test.ts`, "o arrastar no vazio"; `calendar-ui-check` 5b, pt e en) | cumpre |
 | 2.6 | Arrastar no Mês troca o dia | nas três | o arrastar no Mês troca o dia | cumpre |
 | 2.7 | Arrastar entre a faixa do dia todo e as horas | Google e Mac | o item fica como estava, dia todo ou com hora | falta: T34765 |
 | 2.8 | Esc no meio do arrastar desiste | Google | soltar sempre grava | falta: T34765 |
@@ -122,7 +122,7 @@ Fontes das referências:
 | 10.6 | Atualiza sozinho quando a fonte muda | Google e Mac (e Google `r`, Mac ⌘R) | relê quando a nota muda (`onChanged`) | cumpre |
 | 10.7 | A vista do Ano | Mac ⌘4, e Google | não há | falta: T34785. O lead decidiu que entra (#34756) |
 | 10.8 | A faixa do dia todo tem um teto, com o "+N" | Google | até 3 itens por dia; com mais, 2 e o "+N", que abre a faixa inteira, e o "Mostrar menos" fecha (`allDayFit`, T34737, PR #536) | cumpre: o `model.test` ("a faixa do dia todo") e o `calendar-ui.test`, e o passo 4f do `calendar-ui-check` |
-| 10.9 | Criar um item de um tipo ou projeto escondido pelo filtro avisa | Google mostra o item criado mesmo assim | o item é criado, mas não aparece, e nada avisa (snug-puma, #34801) | falta B (T34748, lead #34834) |
+| 10.9 | Criar um item de um tipo ou projeto escondido pelo filtro avisa | Google mostra o item criado mesmo assim | o aviso diz que o filtro esconde o item, e o Mostrar tira do filtro só o tipo e o projeto dele (`filter.test.ts`, "o Mostrar do item recém-criado"; `calendar-ui-check` 5e, pt e en) | cumpre |
 
 ## 11. Editar e criar
 
@@ -134,7 +134,7 @@ Fontes das referências:
 | 11.4 | Aviso com qualquer antecedência | nas três | o `🔔` aceita minutos, horas e dias até 30 dias (`🔔 50m`, `🔔 2h`, `🔔 3d`), na nota, nos avisos, no cartão e na ferramenta do Kiwi (`bun/calendar.test.ts`, "a linha lê e escreve 🔔 50m…" e "criar e mudar com o aviso livre"; `calendar-ui-check`, o passo do aviso livre no cartão, pt e en) | cumpre |
 | 11.5 | A repetição mensal, anual, nos dias úteis ou a que a pessoa montar | nas três | só a diária e a semanal | falta: T34775 |
 | 11.6 | Duplicar um item | Google (Duplicar) e Mac (copiar e colar) | não há | falta: T34767 |
-| 11.7 | O "+ Novo" já pede o aviso e a repetição | nas três | só o título, o tipo, o projeto, o dia, o início e o fim (snug-puma, #34801) | falta: T34748 o aviso e T34775 a repetição (lead #34834) |
+| 11.7 | O "+ Novo" já pede o aviso e a repetição | nas três | o aviso, no padrão do tipo até a pessoa escolher (`calendar-ui.test.tsx`, "o aviso vem no + Novo"; `calendar-ui-check` 5a, pt e en); a repetição ainda não | falta: T34775 a repetição (o aviso cumpre, T34748) |
 | 11.8 | O "+ Novo" aceita um fim depois da meia-noite (22:00–01:00) | nas três | o botão fica desligado quando o fim é antes do começo (`end > time`), embora o main aceite (#480) | falta: T34781 (lead #34834) |
 
 ## 12. O Kiwi no Calendário (onde o Kiwi tem de ser melhor)
