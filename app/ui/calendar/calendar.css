@@ -221,6 +221,44 @@
 .kn-cal[data-wide] .kn-cal-main { margin-right: calc(min(540px, 100%) + 14px); }
 .kn-cal[data-wide] .kn-cal-main:has(~ .kn-cal-side:not(:empty)) { margin-right: 0; }
 
+/*
+ * Na janela estreita (9.4, T34741, `kiwiSideFits` do model.ts), o painel do Kiwi recolhe e a grade fica com o corpo
+ * todo, como no Google Agenda e no Teams. O botão do Kiwi, na barra, o abre por cima da grade, à direita, abaixo do
+ * painel largo e dos cartões. Arrastando uma pendência dele, ele some do caminho para a grade receber o item.
+ */
+.kn-cal-kiwi-toggle { display: inline-flex; align-items: center; justify-content: center; padding: 3px 6px; }
+.kn-cal-kiwi-toggle img { width: 20px; height: 20px; }
+.kn-cal-kiwi-toggle[aria-expanded="true"] {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+}
+.kn-cal[data-compact] .kn-cal-body { position: relative; }
+.kn-cal[data-compact] .kn-cal-side { display: none; }
+.kn-cal[data-compact][data-kiwi-open] .kn-cal-side {
+  display: block;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 15;
+  width: min(288px, 100%);
+  box-sizing: border-box;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--bg);
+  box-shadow: var(--shadow-float, 0 18px 50px rgb(0 0 0 / 0.35));
+  transition: opacity 0.15s ease;
+  animation: kn-cal-side-in 0.18s ease-out;
+}
+.kn-cal[data-compact][data-kiwi-open] .kn-cal-side:has(.kn-cal-kiwi[data-dragging]) { opacity: 0; pointer-events: none; }
+@keyframes kn-cal-side-in {
+  from { opacity: 0; transform: translateX(12px); }
+}
+/* Recolhido, o painel do Kiwi não guarda lugar: com o painel largo, a grade cede pela margem. */
+.kn-cal[data-compact][data-wide] .kn-cal-main,
+.kn-cal[data-compact][data-wide] .kn-cal-main:has(~ .kn-cal-side:not(:empty)) { margin-right: calc(min(540px, 100%) + 14px); }
+
 /* ---------------------------------------------------------------- os itens */
 .kn-cal-item {
   --c: var(--accent);
@@ -588,7 +626,8 @@
 @media (prefers-reduced-motion: reduce) {
   .kn-cal-main,
   .kn-cal-side,
-  .kn-cal[data-panel] .kn-cal-side { transition: none; }
+  .kn-cal[data-panel] .kn-cal-side,
+  .kn-cal[data-compact][data-kiwi-open] .kn-cal-side { transition: none; animation: none; }
   .kn-cal-item[data-pulse],
   .kn-cal-card { animation: none; }
 }

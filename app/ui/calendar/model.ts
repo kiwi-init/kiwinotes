@@ -269,3 +269,16 @@ export function nowMinutes(day: string, now: number): number | null {
 /** A linha 1-based da nota de onde o item veio (o `source.line` do contrato é 0-based). */
 export const noteLine = (item: Pick<CalendarItem, "source">): number | undefined =>
   item.source?.line == null ? undefined : item.source.line + 1;
+
+/** A largura do painel do Kiwi ao lado da grade (o `--cal-side` do `kiwi-panel.css`) e a folga entre os dois. */
+export const KIWI_SIDE_PX = 288;
+export const SIDE_GAP_PX = 14;
+/** A grade nunca fica mais estreita que isto por causa do painel do Kiwi: a Semana com 7 colunas de uns 72 px e as horas. */
+export const GRID_MIN_PX = 560;
+
+/**
+ * Cabe o painel do Kiwi ao lado da grade (9.4 do spec #34706)? Só quando a grade ainda fica com `GRID_MIN_PX`. Senão,
+ * como no Google Agenda e no Teams, o painel recolhe: a grade fica com o corpo todo, e o botão do Kiwi abre o painel
+ * por cima dela.
+ */
+export const kiwiSideFits = (bodyWidth: number): boolean => bodyWidth >= KIWI_SIDE_PX + SIDE_GAP_PX + GRID_MIN_PX;

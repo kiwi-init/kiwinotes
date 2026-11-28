@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { CalendarItem } from "../../src/shared/calendar.ts";
-import { allDayFit, fitColumns, itemsOfDay, layoutDay, mondayOf, moveItem, newItemDay, noteLine, nowMinutes, onDay, resizeItem, sameNote, snoozePatch, stepAnchor, viewRange } from "./model.ts";
+import { allDayFit, fitColumns, GRID_MIN_PX, itemsOfDay, KIWI_SIDE_PX, kiwiSideFits, layoutDay, mondayOf, moveItem, newItemDay, noteLine, nowMinutes, onDay, resizeItem, sameNote, SIDE_GAP_PX, snoozePatch, stepAnchor, viewRange } from "./model.ts";
 
 const item = (o: Partial<CalendarItem> & Pick<CalendarItem, "id" | "start">): CalendarItem => ({
   kind: "task",
@@ -237,5 +237,21 @@ describe("a faixa do dia todo (10.8)", () => {
     expect(allDayFit(l, false)).toEqual({ shown: ["a", "b"], hidden: 3 });
     expect(allDayFit(l, true)).toEqual({ shown: l, hidden: 0 });
     expect(allDayFit([], false)).toEqual({ shown: [], hidden: 0 });
+  });
+});
+
+describe("o painel do Kiwi na janela estreita (9.4, T34741)", () => {
+  const edge = KIWI_SIDE_PX + SIDE_GAP_PX + GRID_MIN_PX;
+  test("fica ao lado da grade só enquanto ela tem a largura mínima", () => {
+    expect(kiwiSideFits(edge)).toBe(true);
+    expect(kiwiSideFits(1067)).toBe(true);
+    expect(kiwiSideFits(edge - 1)).toBe(false);
+  });
+  test("a 760 px e a 900 px de janela (o corpo com uns 527 e 667 px), o painel recolhe", () => {
+    expect(kiwiSideFits(527)).toBe(false);
+    expect(kiwiSideFits(667)).toBe(false);
+  });
+  test("a grade nunca fica abaixo do mínimo com o painel do lado", () => {
+    for (let w = 300; w <= 1600; w += 7) if (kiwiSideFits(w)) expect(w - KIWI_SIDE_PX - SIDE_GAP_PX).toBeGreaterThanOrEqual(GRID_MIN_PX);
   });
 });

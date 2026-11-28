@@ -12,7 +12,7 @@ import { useT } from "../src/i18n.ts";
 import { type DetailActions, HIDE_MS, HoverCard, PULSE_MS, type Rect, rectIn, WIDE_PX, WidePanel, type WideState } from "./Detail.tsx";
 import { type CalendarFilter, filterStorage, passes, readFilter, shownProjects, toggleAllProjects, toggleKind, toggleProject, writeFilter } from "./filter.ts";
 import { periodTitle } from "./format.ts";
-import { CALENDAR_VIEWS, type CalendarView, isCalendarView, moveItem, newItemDay, noteLine, onDay, resizeItem, snoozePatch, stepAnchor, viewRange } from "./model.ts";
+import { CALENDAR_VIEWS, type CalendarView, isCalendarView, kiwiSideFits, moveItem, newItemDay, noteLine, onDay, resizeItem, snoozePatch, stepAnchor, viewRange } from "./model.ts";
 import { KiwiAskBox } from "./KiwiAsk.tsx";
 import { KiwiPanel } from "./KiwiPanel.tsx";
 import { trySave } from "./kiwi-panel.ts";
@@ -311,6 +311,48 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
 
   // Com o painel largo aberto na Semana, o fim de semana vazio sai da grade, para os dias úteis caberem (lead #32229).
   const wide = !!open && open.state !== "closing";
+
+  // ---------------------------------------------------------------- o painel do Kiwi na janela estreita (9.4, T34741)
+  // Quando a grade ficaria estreita demais com o painel do Kiwi ao lado, ele recolhe e a grade fica com o corpo todo,
+  // como no Google Agenda e no Teams. O botão do Kiwi, na barra, abre o painel por cima da grade, à direita.
+
+  const body = useRef<HTMLDivElement>(null);
+  const kiwiToggle = useRef<HTMLButtonElement>(null);
+  const [compact, setCompact] = useState(false);
+  const [kiwiOpen, setKiwiOpen] = useState(false);
+  useEffect(() => {
+    const el = body.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const fit = () => setCompact(!kiwiSideFits(el.clientWidth));
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  // Fecha sozinho quando volta a caber ao lado, e quando o painel largo abre (ele fica no mesmo lugar).
+  useEffect(() => {
+    if (!compact || open) setKiwiOpen(false);
+  }, [compact, open]);
+  useEffect(() => {
+    if (!kiwiOpen) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setKiwiOpen(false);
+      kiwiToggle.current?.focus();
+    };
+    // Um clique fora do painel e do botão o fecha. O arrastar de uma pendência começa dentro dele, e não fecha.
+    const down = (e: PointerEvent) => {
+      const at = e.target as Node | null;
+      if (at && (side.current?.contains(at) || kiwiToggle.current?.contains(at))) return;
+      setKiwiOpen(false);
+    };
+    addEventListener("keydown", key);
+    addEventListener("pointerdown", down);
+    return () => {
+      removeEventListener("keydown", key);
+      removeEventListener("pointerdown", down);
+    };
+  }, [kiwiOpen]);
   const gridDays = useMemo(
     () => (wide && view === "week" ? range.days.filter((d, i) => i < 5 || shown.some((it) => onDay(it, d))) : range.days),
     [wide, view, range.days, shown],
@@ -324,7 +366,16 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
   const projects = load.state === "ready" ? load.data.projects : [];
 
   return (
-    <div className="kn-cal" ref={root} data-view={view} data-wide={wide ? "" : undefined} data-panel={open ? "" : undefined} aria-label={t("calendar.aria")}>
+    <div
+      className="kn-cal"
+      ref={root}
+      data-view={view}
+      data-wide={wide ? "" : undefined}
+      data-panel={open ? "" : undefined}
+      data-compact={compact ? "" : undefined}
+      data-kiwi-open={kiwiOpen ? "" : undefined}
+      aria-label={t("calendar.aria")}
+    >
       <div className="kn-cal-tool">
         <h1 className="kn-cal-title">{periodTitle(view, range.days, anchor, locale)}</h1>
         <button type="button" className="kn-cal-ic" aria-label={t("calendar.prev")} onClick={() => setAnchor((a) => stepAnchor(view, a, -1))}>
@@ -349,6 +400,20 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
             </button>
           ))}
         </div>
+        {compact ? (
+          <button
+            type="button"
+            ref={kiwiToggle}
+            className="kn-cal-ic kn-cal-kiwi-toggle"
+            aria-label={t("calendar.kiwiPanel")}
+            title={t("calendar.kiwiPanel")}
+            aria-expanded={kiwiOpen}
+            aria-controls="kn-cal-side"
+            onClick={() => setKiwiOpen((o) => !o)}
+          >
+            {face ? <img src={face} alt="" /> : "✦"}
+          </button>
+        ) : null}
         <button type="button" className="kn-cal-btn kn-cal-primary kn-cal-new" onClick={() => setCreating(true)}>
           {t("calendar.new")}
         </button>
@@ -382,7 +447,7 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
           </button>
         </div>
       ) : null}
-      <div className="kn-cal-body">
+      <div className="kn-cal-body" ref={body}>
         <div className="kn-cal-main">
           {load.state === "loading" ? (
             <p className="kn-cal-empty">{t("calendar.loading")}</p>
@@ -402,7 +467,7 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
           )}
         </div>
         {/* O lugar do painel do Kiwi (T32156): ele estica embaixo do painel largo e contrai junto na volta. */}
-        <aside className="kn-cal-side" ref={side}>
+        <aside className="kn-cal-side" id="kn-cal-side" ref={side}>
           <KiwiPanel source={source} today={today} now={now} face={face} save={save} filter={filter} />
         </aside>
       </div>

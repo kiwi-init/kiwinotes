@@ -5,7 +5,10 @@
 //   embaixo do painel largo, em vez de guardar o lugar dele ao lado.
 // - O Kiwi por cima: com o painel largo aberto e o balão do Kiwi à vista, cada ponto onde o Kiwi ou o balão cruzam o
 //   painel mostra o Kiwi (ou o balão), nunca o painel.
+// - Na janela estreita (9.4): o painel do Kiwi recolhe e a grade fica com o corpo todo; o botão do Kiwi, na barra, abre o
+//   painel por cima da grade, e o Esc ou um clique fora o fecham. Na janela larga, o painel fica ao lado, sem botão.
 // Prints em pt e en. Da raiz do app: `bun scripts/calendar-wide-space-check.ts [pasta]`. Pegue `kiwi lock bench`.
+// `ONLY=space|kiwi|narrow` (separados por vírgula) roda só essas partes, para a mutação.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,6 +23,9 @@ const out = resolve(process.argv[2] ?? join(tmpdir(), "kiwi-T34741-calendario"))
 mkdirSync(out, { recursive: true });
 
 const WIDTHS = [900, 1100, 1300, 1600];
+/** As larguras do 9.4: duas estreitas (o painel recolhe) e uma larga (ele fica ao lado). */
+const NARROW = [760, 900, 1300];
+const ONLY = new Set((process.env.ONLY ?? "space,kiwi,narrow").split(",").map((x) => x.trim()));
 const VIEWS = ["day", "week", "month", "agenda"] as const;
 /** A folga entre a grade e o que fica à direita dela (o `gap` do `.kn-cal-body`). */
 const GAP = 14;
@@ -151,6 +157,71 @@ const onTop = (p: Page) => p.evaluate((sel) => {
   }
 }, pane);
 
+/** A grade, o corpo e o painel do Kiwi, e o botão do Kiwi na barra. */
+const narrowBoxes = (p: Page) => p.evaluate((sel) => {
+  const box = (s: string) => {
+    const e = document.querySelector<HTMLElement>(`${sel} ${s}`);
+    if (!e || getComputedStyle(e).display === "none") return null;
+    const b = e.getBoundingClientRect();
+    return { left: Math.round(b.left), right: Math.round(b.right), width: Math.round(b.width), top: Math.round(b.top), bottom: Math.round(b.bottom) };
+  };
+  return { body: box(".kn-cal-body")!, main: box(".kn-cal-main")!, side: box(".kn-cal-side"), toggle: box(".kn-cal-kiwi-toggle") };
+}, pane);
+
+/** 9.4: o painel do Kiwi recolhe na janela estreita, abre pelo botão por cima da grade e fecha com o Esc e o clique fora. */
+async function narrowStep(p: Page, lang: string, width: number): Promise<string> {
+  const where = `${lang} ${width} px`;
+  await p.waitForSelector(`${pane}:not([hidden]) .kn-cal .kn-cal-kiwi`, { state: "attached" });
+  await p.locator(`${pane} .kn-cal-views [data-view="week"]`).click();
+  await p.waitForSelector(item("Revisão do Projeto X"));
+  const b = await narrowBoxes(p);
+  const fits = b.body.width >= 288 + 14 + 560;
+  if (fits) {
+    // Larga: o painel ao lado, com a largura de sempre, e nenhum botão.
+    assert.ok(b.side && Math.abs(b.side.width - 288) <= 1, `${where}: o painel do Kiwi devia ficar ao lado com 288 px: ${JSON.stringify(b)}`);
+    assert.equal(b.toggle, null, `${where}: o botão do Kiwi não devia aparecer com o painel ao lado`);
+    assert.ok(Math.abs(b.side.left - b.main.right - 14) <= 1, `${where}: a folga entre a grade e o painel: ${JSON.stringify(b)}`);
+    if (lang === "pt" || width === 1300) await p.screenshot({ path: join(out, `estreita-${width}-${lang}.png`) });
+    return `o corpo com ${b.body.width} px: o painel do Kiwi fica ao lado (288 px), sem o botão`;
+  }
+  // Estreita: o painel recolhe, e a grade fica com o corpo todo.
+  assert.equal(b.side, null, `${where}: o painel do Kiwi devia recolher (o corpo tem ${b.body.width} px): ${JSON.stringify(b)}`);
+  assert.ok(Math.abs(b.main.width - b.body.width) <= 1, `${where}: a grade devia ocupar o corpo todo: ${JSON.stringify(b)}`);
+  assert.ok(b.toggle, `${where}: falta o botão do Kiwi na barra`);
+  await p.screenshot({ path: join(out, `estreita-${width}-${lang}.png`) });
+  const toggle = p.locator(`${pane} .kn-cal-kiwi-toggle`);
+  assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+  // O botão abre o painel por cima da grade, à direita, dentro do corpo.
+  await toggle.click();
+  await p.waitForSelector(`${pane} .kn-cal[data-kiwi-open] .kn-cal-side`);
+  await p.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
+  const o = await narrowBoxes(p);
+  assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+  assert.ok(o.side, `${where}: o botão não abriu o painel do Kiwi`);
+  assert.ok(o.side.width <= 288 && o.side.width >= Math.min(288, o.body.width) - 1, `${where}: a largura do painel aberto: ${JSON.stringify(o)}`);
+  assert.ok(o.side.right <= o.body.right + 1 && o.side.left >= o.body.left - 1 && o.side.top >= o.body.top - 1 && o.side.bottom <= o.body.bottom + 1, `${where}: o painel aberto saiu do corpo: ${JSON.stringify(o)}`);
+  assert.ok(Math.abs(o.main.width - o.body.width) <= 1, `${where}: a grade não devia encolher com o painel aberto por cima: ${JSON.stringify(o)}`);
+  const onTopOf = await p.evaluate(({ sel, x, y }) => {
+    const top = document.elementFromPoint(x, y);
+    return !!top && !!document.querySelector(`${sel} .kn-cal-side`)?.contains(top);
+  }, { sel: pane, x: (o.side.left + o.side.right) / 2, y: o.side.top + 30 });
+  assert.ok(onTopOf, `${where}: o painel aberto não está por cima da grade`);
+  await p.screenshot({ path: join(out, `estreita-${width}-${lang}-aberto.png`) });
+  // O Esc fecha e devolve o foco ao botão.
+  await p.keyboard.press("Escape");
+  await p.waitForSelector(`${pane} .kn-cal:not([data-kiwi-open])`);
+  assert.equal(await narrowBoxes(p).then((x) => x.side), null, `${where}: o Esc não fechou o painel`);
+  assert.ok(await toggle.evaluate((el) => document.activeElement === el), `${where}: o foco não voltou ao botão do Kiwi`);
+  // Um clique dentro do painel não o fecha; um clique na grade, sim.
+  await toggle.click();
+  await p.waitForSelector(`${pane} .kn-cal[data-kiwi-open]`);
+  await p.locator(`${pane} .kn-cal-side .kn-cal-kiwi-card`).first().click({ position: { x: 4, y: 4 } });
+  assert.ok(await p.locator(`${pane} .kn-cal[data-kiwi-open]`).count(), `${where}: um clique dentro do painel o fechou`);
+  await p.mouse.click(o.main.left + 80, o.main.top + 200);
+  await p.waitForSelector(`${pane} .kn-cal:not([data-kiwi-open])`);
+  return `o corpo com ${b.body.width} px: o painel do Kiwi recolhe, a grade fica com ${b.main.width} px, e o botão o abre por cima (${o.side.width} px), com o Esc e o clique fora fechando`;
+}
+
 const browser = await webkit.launch({ headless: true });
 const checks: string[] = [];
 const report: unknown[] = [];
@@ -165,7 +236,7 @@ try {
         try {
           await p.waitForSelector(`${pane}:not([hidden]) .kn-cal`);
           await p.waitForSelector('.kn-kiwicat[data-ready="true"]');
-          for (const v of VIEWS) {
+          for (const v of ONLY.has("space") ? VIEWS : []) {
             await p.locator(`${pane} .kn-cal-views [data-view="${v}"]`).click();
             await p.waitForSelector(`${pane} .kn-cal[data-view="${v}"]`);
             await p.waitForSelector(item("Revisão do Projeto X"));
@@ -177,7 +248,8 @@ try {
             if (lang === "pt" && width === 1300) await p.screenshot({ path: join(out, `largo-${v}-${lang}.png`) });
             await closeWide(p);
           }
-          checks.push(`${lang} ${width} px: nas 4 vistas, a grade vai até o painel largo, sem faixa vazia`);
+          if (ONLY.has("space")) checks.push(`${lang} ${width} px: nas 4 vistas, a grade vai até o painel largo, sem faixa vazia`);
+          if (!ONLY.has("kiwi")) continue;
           // 8. O Kiwi por cima: o balão à vista (o mouse no Kiwi), com o painel largo aberto na Semana.
           await p.locator(`${pane} .kn-cal-views [data-view="week"]`).click();
           await openWide(p);
@@ -198,6 +270,16 @@ try {
           await w.close();
         }
       }
+      for (const width of ONLY.has("narrow") ? NARROW : []) {
+        const w = await openWindow(browser, s.ctx, { window: "hub", scale: 2, theme: "light", width, height: 800, motion: false, browser: "webkit", query: { section: "calendar" } });
+        try {
+          const r = await narrowStep(w.page, lang, width);
+          report.push({ lang, width, narrow: r });
+          checks.push(`${lang} ${width} px: ${r}`);
+        } finally {
+          await w.close();
+        }
+      }
     } finally {
       await s.stop();
     }
@@ -210,3 +292,5 @@ try {
 }
 for (const c of checks) console.log(`ok ${c}`);
 console.log(`prints e medidas em ${out}`);
+// O headless e o navegador já fecharam; a conexão do `subscribe` ainda prende o processo.
+process.exit(0);
