@@ -717,6 +717,9 @@ try {
         checks.push(`${lang}: o clique no vazio do dia ${day(3)} no Mês abre o + Novo nele, com o Dia todo marcado e a hora em branco (#531), e o Esc fecha`);
 
         // 5e. Criar com o tipo escondido pelo filtro (régua 10.9): o aviso diz, e o Mostrar tira o filtro do tipo.
+        // No Dia de hoje, onde nada vai para o "+N": no en, a tarde de hoje já tem os itens do 3c e o de 24 h do 4c.
+        await view(p, "day");
+        await p.waitForSelector(`${pane} .kn-cal-col[data-day="${day(0)}"]`);
         const hidden = lang === "pt" ? "Ideia escondida" : "Hidden idea";
         const legendTask = p.locator(`${pane} .kn-cal-legend button[data-kind="task"]`);
         await legendTask.click();
@@ -738,6 +741,7 @@ try {
         assert.equal(await legendTask.getAttribute("aria-pressed"), "true", "o Mostrar tira o filtro da Pendência");
         assert.equal(await warn.count(), 0, "o aviso sai");
         checks.push(`${lang}: criar "${hidden}" com a Pendência escondida avisa "${said}", e o Mostrar põe o item e o tipo à vista (régua 10.9)`);
+        await view(p, before);
         const calNow = await invoke("notes.get", { path: "Calendário.md" });
         if (calAtStart) await invoke("notes.save", { path: "Calendário.md", content: calAtStart, baseVersion: calNow.version });
         else await invoke("notes.delete", { path: "Calendário.md" });
