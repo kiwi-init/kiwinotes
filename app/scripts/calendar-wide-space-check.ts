@@ -146,7 +146,10 @@ const onTop = (p: Page) => p.evaluate((sel) => {
           if (!mine) continue;
           crossed++;
           const top = document.elementFromPoint(x, y);
-          if (!top || !el.contains(top)) hidden.push({ x: Math.round(x), y: Math.round(y), top: top ? `${top.tagName.toLowerCase()}.${[...top.classList].join(".")}` : "nada" });
+          // Coberto é o ponto em que uma camada do Calendário (o painel largo, um cartão) fica por cima. A barra de
+          // rolagem do app (`.kn-scrollbars`, fixa e acima de tudo) aparece por 700 ms depois de qualquer rolagem, e não
+          // é do Calendário.
+          if (!top || (!el.contains(top) && !!top.closest(sel))) hidden.push({ x: Math.round(x), y: Math.round(y), top: top ? `${top.tagName.toLowerCase()}.${[...top.classList].join(".")}` : "nada" });
         }
       }
       res.push({ who, crossed, hidden });

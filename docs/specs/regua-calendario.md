@@ -106,9 +106,9 @@ Fontes das referências:
 | # | Comportamento | Nas referências | No Kiwi hoje | Estado |
 |---|---|---|---|---|
 | 9.1 | Na Semana estreita, as cabeças dos dias não se sobrepõem | nas três | conferido pelo `calendar-narrow-check` (#495) | cumpre |
-| 9.2 | Com o painel largo aberto, a grade ocupa o espaço que sobra (ponto 1) | Google e Teams | fica uma faixa vazia entre a grade e o painel | falta A (T34741) |
-| 9.3 | O painel largo nunca cobre o Kiwi nem o balão (ponto 8) | n/a (é do Kiwi) | o painel fica por cima do Kiwi | falta A (T34741) |
-| 9.4 | Na janela estreita, o painel lateral cede espaço para a grade | Google e Teams recolhem o painel lateral | o painel do Kiwi tem largura fixa (`--cal-side`). A 760 px, ele fica com uns 290 px, e a Semana com uns 400 px (snug-puma, #34801) | falta A (T34741, lead #34834) |
+| 9.2 | Com o painel largo aberto, a grade ocupa o espaço que sobra (ponto 1) | Google e Teams | a grade vai até a folga de 14 px antes do painel largo: o painel do Kiwi estica embaixo dele, em vez de guardar o lugar ao lado (T34741) | cumpre: o `calendar-wide-space-check` (4 larguras × 4 vistas, em pt e en, a folga de 14 px) |
+| 9.3 | O painel largo nunca cobre o Kiwi nem o balão (ponto 8) | n/a (é do Kiwi) | as camadas do Calendário ficam dentro dele (`isolation: isolate`), e o Kiwi e o balão do hub ficam por cima (T34741) | cumpre: o `calendar-wide-space-check` (em 4 larguras, em pt e en, nenhum ponto do balão coberto pelo painel largo) |
+| 9.4 | Na janela estreita, o painel lateral cede espaço para a grade | Google e Teams recolhem o painel lateral | quando a grade ficaria com menos de 560 px, o painel do Kiwi recolhe e a grade fica com o corpo todo; o botão "Painel do Kiwi", na linha da legenda, o abre por cima da grade, e o Esc ou um clique fora o fecham (`kiwiSideFits`, T34741) | cumpre: o `model.test` e o passo do 9.4 do `calendar-wide-space-check` (760, 900 e 1300 px, em pt e en) |
 
 ## 10. Os itens na grade
 
