@@ -40,6 +40,7 @@ export const enCalendar: { readonly [K in keyof typeof ptCalendar]: Entry } = {
   "calendar.expand": "Expand",
   "calendar.collapse": "Collapse",
   "calendar.close": "Close",
+  "calendar.kiwiPanel": "Kiwi panel",
   "calendar.row.agenda": "Agenda",
   "calendar.row.detail": "Details",
   "calendar.row.note": "Note",

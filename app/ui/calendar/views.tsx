@@ -224,6 +224,8 @@ function DayColumn({ day, items, fit, last, h, s, openMore, setOpenMore }: { day
 /** A largura da lista do "+N" e o respiro dela até o "+N" e até a borda da grade. */
 const LIST_PX = 220;
 const LIST_GAP = 4;
+/** A altura máxima da lista (o `max-height` do calendar.css). */
+const LIST_MAX_PX = 260;
 
 function MoreSlot({ run, open, last, h, s, onToggle }: { run: MoreRun; open: boolean; last: boolean; h: ItemHandlers; s: ItemState; onToggle(on: boolean): void }) {
   const { t } = useT();
@@ -243,7 +245,9 @@ function MoreSlot({ run, open, last, h, s, onToggle }: { run: MoreRun; open: boo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   // A lista abre do lado pedido, mas sempre dentro da grade (a área que rola): medida ao abrir, ela encosta na borda
-  // e fica mais estreita se a grade não tem 220 px (o Dia estreito, revisão do T34737).
+  // e fica mais estreita se a grade não tem 220 px (o Dia estreito, revisão do T34737). Na altura, ela desce do "+N" e,
+  // perto do fim da parte à vista, sobe o que falta para caber (T34741).
+  const list = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<CSSProperties | null>(null);
   useLayoutEffect(() => {
     const slot = ref.current;
@@ -254,7 +258,9 @@ function MoreSlot({ run, open, last, h, s, onToggle }: { run: MoreRun; open: boo
     const w = Math.min(LIST_PX, g.width - 2 * LIST_GAP);
     const want = last ? a.left - LIST_GAP - w : a.right + LIST_GAP;
     const left = Math.max(g.left + LIST_GAP, Math.min(want, g.right - LIST_GAP - w));
-    setPlace({ left: left - a.left, right: "auto", width: w });
+    const h = Math.min(list.current?.offsetHeight ?? 0, g.height - 2 * LIST_GAP);
+    const top = Math.max(g.top + LIST_GAP, Math.min(a.top, g.bottom - LIST_GAP - h));
+    setPlace({ left: left - a.left, right: "auto", width: w, top: top - a.top, maxHeight: Math.min(LIST_MAX_PX, g.height - 2 * LIST_GAP) });
   }, [open, last]);
   const top = (run.top / 60) * HOUR_PX;
   const height = Math.max(18, ((run.bottom - run.top) / 60) * HOUR_PX - 3);
@@ -264,7 +270,7 @@ function MoreSlot({ run, open, last, h, s, onToggle }: { run: MoreRun; open: boo
         {t("calendar.more", { n: run.items.length })}
       </button>
       {open ? (
-        <div className="kn-cal-more-list" role="group" data-side={last ? "left" : "right"} style={place ?? undefined}>
+        <div ref={list} className="kn-cal-more-list" role="group" data-side={last ? "left" : "right"} style={place ?? undefined}>
           {run.items.map((i) => (
             <ItemBox key={i.id} item={i} h={h} s={s} className="kn-cal-row kn-cal-more-item">
               <b>{i.title}</b>

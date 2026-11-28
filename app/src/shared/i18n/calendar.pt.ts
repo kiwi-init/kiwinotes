@@ -37,6 +37,7 @@ export const ptCalendar = {
   "calendar.expand": "Expandir",
   "calendar.collapse": "Recolher",
   "calendar.close": "Fechar",
+  "calendar.kiwiPanel": "Painel do Kiwi",
   "calendar.row.agenda": "Pauta",
   "calendar.row.detail": "Descrição",
   "calendar.row.note": "Nota",

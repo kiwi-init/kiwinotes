@@ -106,16 +106,16 @@ Fontes das referências:
 | # | Comportamento | Nas referências | No Kiwi hoje | Estado |
 |---|---|---|---|---|
 | 9.1 | Na Semana estreita, as cabeças dos dias não se sobrepõem | nas três | conferido pelo `calendar-narrow-check` (#495) | cumpre |
-| 9.2 | Com o painel largo aberto, a grade ocupa o espaço que sobra (ponto 1) | Google e Teams | fica uma faixa vazia entre a grade e o painel | falta A (T34741) |
-| 9.3 | O painel largo nunca cobre o Kiwi nem o balão (ponto 8) | n/a (é do Kiwi) | o painel fica por cima do Kiwi | falta A (T34741) |
-| 9.4 | Na janela estreita, o painel lateral cede espaço para a grade | Google e Teams recolhem o painel lateral | o painel do Kiwi tem largura fixa (`--cal-side`). A 760 px, ele fica com uns 290 px, e a Semana com uns 400 px (snug-puma, #34801) | falta A (T34741, lead #34834) |
+| 9.2 | Com o painel largo aberto, a grade ocupa o espaço que sobra (ponto 1) | Google e Teams | a grade vai até a folga de 14 px antes do painel largo: o painel do Kiwi estica embaixo dele, em vez de guardar o lugar ao lado (T34741) | cumpre: o `calendar-wide-space-check` (4 larguras × 4 vistas, em pt e en, a folga de 14 px) |
+| 9.3 | O painel largo nunca cobre o Kiwi nem o balão (ponto 8) | n/a (é do Kiwi) | as camadas do Calendário ficam dentro dele (`isolation: isolate`), e o Kiwi e o balão do hub ficam por cima (T34741) | cumpre: o `calendar-wide-space-check` (em 4 larguras, em pt e en, nenhum ponto do balão coberto pelo painel largo) |
+| 9.4 | Na janela estreita, o painel lateral cede espaço para a grade | Google e Teams recolhem o painel lateral | quando a grade ficaria com menos de 560 px, o painel do Kiwi recolhe e a grade fica com o corpo todo; o botão "Painel do Kiwi", na linha da legenda, o abre por cima da grade, e o Esc ou um clique fora o fecham (`kiwiSideFits`, T34741) | cumpre: o `model.test` e o passo do 9.4 do `calendar-wide-space-check` (760, 900 e 1300 px, em pt e en) |
 
 ## 10. Os itens na grade
 
 | # | Comportamento | Nas referências | No Kiwi hoje | Estado |
 |---|---|---|---|---|
 | 10.1 | Itens no mesmo horário ficam lado a lado e dividem a coluna (ponto 9) | Teams e Google | lado a lado: cada grupo de sobreposição tem as colunas dele, e o item se estica pelas colunas livres (`layoutDay`, T34737, PR #535) | cumpre: o `model.test` e o `calendar-ui.test`, e o passo 3a do `calendar-ui-check` (o Dia e a Semana, em pt e en) |
-| 10.2 | "+N" quando não cabem, no Dia e na Semana | Google e Teams | as colunas que não cabem (44 px no mínimo) viram um "+N", que abre a lista dentro da grade, com o cartão e o arrastar (`fitColumns`, T34737, PR #535) | cumpre: o `model.test` e o passo 3a do `calendar-ui-check` (a Semana e o Dia estreito a 600 px) |
+| 10.2 | "+N" quando não cabem, no Dia e na Semana | Google e Teams | as colunas que não cabem (44 px no mínimo) viram um "+N", que abre a lista dentro da grade, com o cartão e o arrastar (`fitColumns`, T34737, PR #535) | cumpre: o `model.test` e o passo 3a do `calendar-ui-check` (a Semana e o Dia estreito a 480 px, com nove no mesmo horário) |
 | 10.3 | "+N" no Mês | nas três | até 3 itens por dia, depois o "+n" | cumpre |
 | 10.4 | Um item de vários dias, numa barra só | nas três | o teto é de 24 h (#449), e o item de mais de um dia não existe | falta: T34781. O lead decidiu que entra (#34756) |
 | 10.5 | Vários calendários com cor, para mostrar e esconder | nas três | o filtro por tipo e por projeto, que fica salvo (T32408) | cumpre |
