@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { CalendarItem } from "../../src/shared/calendar.ts";
-import { allDayFit, clockOf, fitColumns, GRID_MIN_PX, itemsOfDay, KIWI_SIDE_PX, kiwiSideFits, layoutDay, mondayOf, moveItem, newItemDay, noteLine, nowMinutes, onDay, resizeItem, resizeTop, sameNote, SIDE_GAP_PX, slotSpan, snoozePatch, stepAnchor, viewRange } from "./model.ts";
+import { allDayFit, type Box, clockOf, fitColumns, GRID_MIN_PX, itemsOfDay, KIWI_SIDE_PX, kiwiSideFits, layoutDay, mondayOf, moveItem, movePatch, nearestBox, newItemDay, noteLine, nowMinutes, nudgeOf, onDay, resizeItem, resizeTop, sameNote, SIDE_GAP_PX, slotSpan, snoozePatch, stepAnchor, viewRange } from "./model.ts";
 
 const item = (o: Partial<CalendarItem> & Pick<CalendarItem, "id" | "start">): CalendarItem => ({
   kind: "task",
@@ -292,5 +292,58 @@ describe("o painel do Kiwi na janela estreita (9.4, T34741)", () => {
   });
   test("a grade nunca fica abaixo do mínimo com o painel do lado", () => {
     for (let w = 300; w <= 1600; w += 7) if (kiwiSideFits(w)) expect(w - KIWI_SIDE_PX - SIDE_GAP_PX).toBeGreaterThanOrEqual(GRID_MIN_PX);
+  });
+});
+
+describe("entre o dia todo e as horas, e o teclado (2.7, 1.7, 1.8, T34765)", () => {
+  const timed = item({ id: "a", start: "2026-12-02T09:00", end: "2026-12-02T10:30" });
+  const allDay = item({ id: "b", start: "2026-12-02", allDay: true });
+
+  test("o item com hora que vai à faixa do dia todo fica só com o dia", () => {
+    expect(movePatch(timed, { kind: "allDay", day: "2026-12-03" })).toEqual({ start: "2026-12-03", end: null, allDay: true });
+    expect(movePatch(timed, { kind: "allDay", day: "2026-12-02" })).toEqual({ start: "2026-12-02", end: null, allDay: true });
+  });
+
+  test("o de dia todo que vai às horas começa no quarto de hora sob o ponteiro e dura uma hora", () => {
+    expect(movePatch(allDay, { kind: "timed", day: "2026-12-04", minute: 14 * 60 + 40 })).toEqual({ start: "2026-12-04T14:30", end: "2026-12-04T15:30", allDay: false });
+    // Perto da meia-noite, o fim passa para o dia seguinte; acima do 00:00, fica no 00:00.
+    expect(movePatch(allDay, { kind: "timed", day: "2026-12-04", minute: 24 * 60 + 5 })).toEqual({ start: "2026-12-04T23:45", end: "2026-12-05T00:45", allDay: false });
+    expect(movePatch(allDay, { kind: "timed", day: "2026-12-04", minute: -20 })).toMatchObject({ start: "2026-12-04T00:00" });
+  });
+
+  test("na mesma faixa, o arrastar segue o mesmo tanto", () => {
+    expect(movePatch(allDay, { kind: "allDay", day: "2026-12-05" })).toEqual({ start: "2026-12-05", end: null });
+    expect(movePatch(allDay, { kind: "allDay", day: "2026-12-02" })).toBeNull();
+    expect(movePatch(timed, { kind: "timed", day: "2026-12-04", minute: 600 })).toBeNull();
+    expect(movePatch(timed, { kind: "shift", dm: 30, dd: 1 })).toEqual(moveItem(timed, 30, 1));
+  });
+
+  test("o ⌥ + seta: 15 min na vertical, um dia na horizontal; no Mês, a vertical é uma semana", () => {
+    expect(nudgeOf(timed, "down", "week")).toEqual({ dm: 15, dd: 0 });
+    expect(nudgeOf(timed, "up", "day")).toEqual({ dm: -15, dd: 0 });
+    expect(nudgeOf(timed, "right", "week")).toEqual({ dm: 0, dd: 1 });
+    expect(nudgeOf(timed, "left", "month")).toEqual({ dm: 0, dd: -1 });
+    expect(nudgeOf(timed, "down", "month")).toEqual({ dm: 0, dd: 7 });
+    expect(nudgeOf(timed, "up", "agenda")).toEqual({ dm: 0, dd: -1 });
+    // O de dia todo não tem hora: a vertical da grade não o mexe.
+    expect(nudgeOf(allDay, "down", "week")).toBeNull();
+    expect(nudgeOf(allDay, "right", "week")).toEqual({ dm: 0, dd: 1 });
+  });
+
+  test("as setas vão ao item mais perto daquele lado", () => {
+    const box = (x: number, y: number): Box => ({ x, y, width: 100, height: 40 });
+    const from = box(100, 100);
+    // Embaixo na mesma coluna, embaixo na coluna do lado, à direita na mesma altura e em cima.
+    const boxes = [box(100, 300), box(210, 160), box(210, 100), box(100, 20)];
+    // O de baixo na mesma coluna ganha do que está na coluna do lado, mesmo um pouco mais perto.
+    expect(nearestBox(from, boxes, "down")).toBe(0);
+    // Sem nada embaixo na coluna, a seta vai ao da coluna do lado.
+    expect(nearestBox(from, [boxes[1]!, boxes[3]!], "down")).toBe(0);
+    expect(nearestBox(from, boxes, "right")).toBe(2);
+    expect(nearestBox(from, boxes, "up")).toBe(3);
+    expect(nearestBox(from, boxes, "left")).toBe(-1);
+    // → vai à coluna do lado, mesmo com um item duas colunas adiante quase na mesma altura.
+    expect(nearestBox(from, [box(320, 110), box(210, 300)], "right")).toBe(1);
+    expect(nearestBox(from, [], "down")).toBe(-1);
   });
 });

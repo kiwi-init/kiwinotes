@@ -315,14 +315,26 @@ export function calendarService(sources: () => Promise<CalendarSources>, today: 
         if (u.allDay === false && u.start === undefined && (!cur || cur.allDay)) throw new CalendarError("E_BAD_ARGS", NEEDS_TIME);
         // Mover uma vez de uma repetição move a série inteira pelo mesmo tanto.
         const shift = at.occurrence && cur && u.start !== undefined ? toMs(u.start) - toMs(at.occurrence === cur.start.slice(0, 10) ? cur.start : `${at.occurrence}${cur.start.slice(10)}`) : 0;
-        const start = u.start !== undefined ? (at.occurrence && cur ? shiftBy(cur.start, shift) : u.start) : undefined;
-        const asked = u.end !== undefined ? (u.end && at.occurrence && cur?.end ? shiftBy(cur.end, toMs(u.end) - toMs(occurrenceOf(cur.end, cur.start, at.occurrence))) : u.end) : undefined;
+        // A série de dia todo que ganha hora (o arrastar para as horas, T34765): o `shiftBy` de um dia não tem hora para
+        // levar. A série anda os mesmos dias, e a hora vem do pedido; o fim também, contado da 1ª vez.
+        const back = at.occurrence && cur && isDay(cur.start) ? Math.round((toMs(at.occurrence) - toMs(cur.start)) / 86_400_000) : 0;
+        const fromDay = (v: string) => `${addDays(v.slice(0, 10), -back)}${v.slice(10)}`;
+        const gainsTime = !!at.occurrence && !!cur && isDay(cur.start) && u.start !== undefined && !isDay(u.start);
+        const start = u.start !== undefined ? (gainsTime ? fromDay(u.start) : at.occurrence && cur ? shiftBy(cur.start, shift) : u.start) : undefined;
+        const asked =
+          u.end !== undefined
+            ? gainsTime && u.end
+              ? fromDay(u.end)
+              : u.end && at.occurrence && cur?.end
+                ? shiftBy(cur.end, toMs(u.end) - toMs(occurrenceOf(cur.end, cur.start, at.occurrence)))
+                : u.end
+            : undefined;
         // Só o start: o fim anda junto, e a duração fica, como no arrastar da tela (#449).
         const timed = u.allDay !== true && !!cur && !isDay(cur.start);
         const end = asked === undefined && start !== undefined && timed && cur?.end && !isDay(start) ? shiftBy(cur.end, toMs(start) - toMs(cur.start)) : asked;
         // Só um dos dois: o outro vem da linha, e o par passa pela mesma régua do checkTimes.
         const from = start ?? cur?.start;
-        if (timed && typeof end === "string" && from && !isDay(from)) {
+        if ((timed || gainsTime) && typeof end === "string" && from && !isDay(from)) {
           if (toMs(end) <= toMs(from)) throw new CalendarError("E_BAD_ARGS", "calendar.update: end must be after start");
           if (toMs(end) - toMs(from) > CALENDAR_LIMITS.spanHours * 3_600_000) throw new CalendarError("E_BAD_ARGS", "calendar.update: at most 24 h");
         }

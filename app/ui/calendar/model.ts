@@ -224,6 +224,85 @@ export function moveItem(item: CalendarItem, deltaMin: number, deltaDays: number
 }
 
 /**
+ * Para onde o arrastar leva o item: o mesmo tanto (`shift`, em minutos e dias), ou para a outra faixa da grade (2.7,
+ * T34765): da faixa do dia todo para as horas (`timed`, no minuto sob o ponteiro) ou das horas para o dia todo (`allDay`).
+ */
+export type MoveTo =
+  | { kind: "shift"; dm: number; dd: number }
+  | { kind: "allDay"; day: string }
+  | { kind: "timed"; day: string; minute: number };
+
+/** A duração de um item de dia todo que vira item com hora: uma hora, como no Google Agenda. */
+export const TIMED_DEFAULT_MIN = 60;
+
+/**
+ * O `start`/`end`/`allDay` do `calendar.update` para um `MoveTo`, ou `null` se nada muda. O item de dia todo que vai às
+ * horas começa no minuto (em passos de 15) e dura uma hora; o item com hora que vai ao dia todo fica só com o dia.
+ */
+export function movePatch(item: CalendarItem, to: MoveTo): { start: string; end: string | null; allDay?: boolean } | null {
+  if (to.kind === "shift") return moveItem(item, to.dm, to.dd);
+  if (to.kind === "allDay") {
+    if (item.allDay) return moveItem(item, 0, Math.round((toMs(to.day) - toMs(item.start.slice(0, 10))) / 86_400_000));
+    return { start: to.day, end: null, allDay: true };
+  }
+  if (!item.allDay) return null;
+  const minute = Math.min(24 * 60 - SNAP_MIN, Math.max(0, Math.floor(to.minute / SNAP_MIN) * SNAP_MIN));
+  const hm = (n: number) => String(n).padStart(2, "0");
+  const start = `${to.day}T${hm(Math.floor(minute / 60))}:${hm(minute % 60)}`;
+  return { start, end: dayTimeOf(toMs(start) + TIMED_DEFAULT_MIN * MIN), allDay: false };
+}
+
+/** As setas: para onde o foco anda (1.7) e para onde o ⌥ + seta leva o item (1.8). */
+export type ArrowDir = "up" | "down" | "left" | "right";
+export const ARROW_DIRS: Readonly<Record<string, ArrowDir>> = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
+
+/**
+ * O ⌥ + seta (1.8): 15 min na vertical e um dia na horizontal. No Mês, a vertical é uma semana (a linha de cima ou de
+ * baixo); o item de dia todo não tem hora, e a vertical da grade das horas não o mexe (`null`).
+ */
+export function nudgeOf(item: Pick<CalendarItem, "allDay">, dir: ArrowDir, view: CalendarView): { dm: number; dd: number } | null {
+  const sign = dir === "up" || dir === "left" ? -1 : 1;
+  if (dir === "left" || dir === "right") return { dm: 0, dd: sign };
+  if (view === "month") return { dm: 0, dd: 7 * sign };
+  if (view === "agenda") return { dm: 0, dd: sign };
+  return item.allDay ? null : { dm: SNAP_MIN * sign, dd: 0 };
+}
+
+/** A caixa de um item na tela. */
+export interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * O item mais perto na direção da seta (1.7), entre as caixas dos itens à vista; `-1` quando não há nenhum. Conta o
+ * centro de cada um, só os que estão para aquele lado. Na vertical, o desvio para o lado pesa o dobro: a seta fica na
+ * coluna do dia quando há um item embaixo. Na horizontal, a distância pesa o quádruplo: → vai ao dia seguinte, mesmo
+ * que um item dois dias adiante esteja mais perto na altura.
+ */
+export function nearestBox(from: Box, boxes: readonly Box[], dir: ArrowDir): number {
+  const cx = from.x + from.width / 2;
+  const cy = from.y + from.height / 2;
+  let best = -1;
+  let bestCost = Infinity;
+  boxes.forEach((b, i) => {
+    const dx = b.x + b.width / 2 - cx;
+    const dy = b.y + b.height / 2 - cy;
+    const along = dir === "up" ? -dy : dir === "down" ? dy : dir === "left" ? -dx : dx;
+    const across = dir === "up" || dir === "down" ? Math.abs(dx) : Math.abs(dy);
+    if (along < 1) return;
+    const cost = dir === "up" || dir === "down" ? along + 2 * across : 4 * along + across;
+    if (cost < bestCost) {
+      bestCost = cost;
+      best = i;
+    }
+  });
+  return best;
+}
+
+/**
  * O "Adiar" (o cartão e o painel largo): o item vai para o dia seguinte, na mesma hora. Numa vez de repetição, só aquela
  * vez anda (`only`, #485); sem isso, o `calendar.update` mudava o começo da série inteira (#530).
  */
