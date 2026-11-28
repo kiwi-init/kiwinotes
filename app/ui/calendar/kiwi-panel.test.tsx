@@ -169,7 +169,7 @@ describe("a busca do Kiwi (⌘K)", () => {
     expect(idle).toContain('aria-label="Pedido ao Kiwi"');
     expect(idle).toContain('data-phase="idle"');
     expect(idle).not.toContain("kn-cal-ask-answer");
-    const base = { id: "r1", asked: "o que tenho amanhã?", answer: "", speech: null };
+    const base = { id: "r1", sure: true, asked: "o que tenho amanhã?", answer: "", speech: null };
     const thinking = renderToStaticMarkup(<KiwiAskBox active face={null} available initial={{ ...base, phase: "thinking" }} />);
     expect(thinking).toContain('class="kn-cal-ask-dots"');
     expect(thinking).not.toContain("<kbd>");

@@ -8,7 +8,7 @@ import { useEffect, useReducer, useRef, useState } from "react";
 import { api } from "../src/api.ts";
 import { useT } from "../src/i18n.ts";
 import { useKiwiAskAvailable } from "../hub/kiwi-ask.ts";
-import { ASK_IDLE, type AskBar, askBarStep, askBusy, askShown } from "./ask-bar.ts";
+import { ASK_IDLE, type AskBar, askBarStep, askBusy, askEscape, askShown } from "./ask-bar.ts";
 
 const ASK_KEYS = "⌘K"; // i18n-ok: o desenho da tecla, igual nas duas línguas
 
@@ -50,6 +50,8 @@ export function KiwiAskBox({ active, face, available: given, initial }: { active
       () => dispatch({ type: "failed", message: t("calendarKiwi.ask.failed") }),
     );
   };
+  /** O Parar e o Esc com o pedido andando: o agente para, e o `done` cancelado fecha a barra. */
+  const cancel = () => void api.agent.cancel().catch(() => {});
   const shown = askShown(bar);
   const open = bar.phase !== "idle" && (bar.phase !== "listening" || !!shown);
   return (
@@ -73,7 +75,9 @@ export function KiwiAskBox({ active, face, available: given, initial }: { active
             e.preventDefault();
             send();
           } else if (e.key === "Escape") {
-            if (draft) setDraft("");
+            const what = askEscape(bar, draft);
+            if (what === "clear") setDraft("");
+            else if (what === "cancel") cancel();
             else {
               dispatch({ type: "close" });
               input.current?.blur();
@@ -101,7 +105,7 @@ export function KiwiAskBox({ active, face, available: given, initial }: { active
                 : shown}
           </p>
           {busy ? (
-            <button type="button" className="kn-cal-ask-act" onClick={() => void api.agent.cancel().catch(() => {})}>
+            <button type="button" className="kn-cal-ask-act" onClick={cancel}>
               {t("calendarKiwi.ask.stop")}
             </button>
           ) : (
