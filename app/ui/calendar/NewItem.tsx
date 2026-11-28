@@ -4,10 +4,11 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { CALENDAR_KINDS, CALENDAR_NOTIFY, type CalendarCreate, type CalendarKind, type CalendarNotify, DEFAULT_NOTIFY, titleProblem } from "../../src/shared/calendar.ts";
+import { CALENDAR_KINDS, CALENDAR_NOTIFY, type CalendarCreate, type CalendarKind, type CalendarNotify, type CalendarRepeat, DEFAULT_NOTIFY, titleProblem } from "../../src/shared/calendar.ts";
 import { noteFileName } from "../../src/shared/note-name.ts";
 import { useT } from "../src/i18n.ts";
 import type { Rect } from "./Detail.tsx";
+import { RepeatField } from "./RepeatField.tsx";
 
 const inFolder = (project: string, name: string) => `${project ? `${project}/` : ""}${name}.md`;
 
@@ -40,6 +41,20 @@ export function placeNear(near: Rect, box: { width: number; height: number }, ar
   return { left: clamp(left, edge), top: clamp(near.top, area.height - box.height - GAP_PX) };
 }
 
+/** O pedido do `calendar.create` que o Criar manda. A Nota não repete (o main recusa). */
+export function createOf(f: { kind: CalendarKind; title: string; project: string; date: string; time: string; end: string; notify: CalendarNotify; repeat: CalendarRepeat | null }): CalendarCreate {
+  return {
+    kind: f.kind,
+    title: f.title.trim(),
+    project: f.project || null,
+    start: f.time ? `${f.date}T${f.time}` : f.date,
+    end: f.time && f.end ? `${f.date}T${f.end}` : null,
+    allDay: !f.time,
+    notify: f.notify,
+    ...(f.kind !== "note" && f.repeat ? { repeat: f.repeat } : {}),
+  };
+}
+
 export function NewItem({ day, time: startTime = "", end: endTime = "", near, projects, onCancel, onCreate }: { day: string; time?: string; end?: string; near?: Rect; projects: string[]; onCancel(): void; onCreate(c: CalendarCreate): void }) {
   const { t } = useT();
   const [title, setTitle] = useState("");
@@ -51,6 +66,8 @@ export function NewItem({ day, time: startTime = "", end: endTime = "", near, pr
   const [date, setDate] = useState(day);
   const [time, setTime] = useState(startTime);
   const [end, setEnd] = useState(endTime);
+  // A repetição (T34775): `undefined` é o "Personalizar…" com algo faltando, e o Criar espera.
+  const [repeat, setRepeat] = useState<CalendarRepeat | null | undefined>(null);
   const field = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => field.current?.focus(), []);
@@ -64,18 +81,9 @@ export function NewItem({ day, time: startTime = "", end: endTime = "", near, pr
   }, [near]);
   // O pedaço que a nota leria como tipo, aviso, repetição ou data (#493): o Criar fica desligado e o motivo aparece.
   const bad = title.trim() ? titleProblem(title) : null;
-  const ok = title.trim() && !bad && /^\d{4}-\d{2}-\d{2}$/.test(date) && (!end || (time && end > time));
+  const ok = title.trim() && !bad && /^\d{4}-\d{2}-\d{2}$/.test(date) && (!end || (time && end > time)) && (kind === "note" || repeat !== undefined);
   const submit = () => {
-    if (!ok) return;
-    onCreate({
-      kind,
-      title: title.trim(),
-      project: project || null,
-      start: time ? `${date}T${time}` : date,
-      end: time && end ? `${date}T${end}` : null,
-      allDay: !time,
-      notify: shownNotify,
-    });
+    if (ok) onCreate(createOf({ kind, title, project, date, time, end, notify: shownNotify, repeat: repeat ?? null }));
   };
   return (
     <div
@@ -163,6 +171,7 @@ export function NewItem({ day, time: startTime = "", end: endTime = "", near, pr
             <input type="time" name="end" step={900} value={end} data-empty={end ? undefined : ""} disabled={!time} onChange={(e) => setEnd(e.target.value)} />
           </label>
         </div>
+        {kind !== "note" ? <RepeatField value={repeat ?? null} day={date} onChange={setRepeat} /> : null}
         {(() => {
           const w = whereOf(kind, project, title);
           return <p className="kn-cal-muted kn-cal-where">{t(w.key, w.path ? { path: w.path } : undefined)}</p>;

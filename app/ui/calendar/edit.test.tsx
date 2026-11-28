@@ -185,3 +185,17 @@ describe("a fonte na memória: o texto do item", () => {
     expect(texts["Projeto X/Pauta.md"]).toBe("---\nagenda: 2026-11-25\n---\n\nnovo\n");
   });
 });
+
+describe("o editor e as repetições novas (T34775)", () => {
+  test("a pronta e a regra montada aparecem marcadas, com o Personalizar… aberto na regra", () => {
+    const mensal = editor(item({ repeat: "monthly" }));
+    expect(mensal).toContain('<option value="monthly" selected="">todo mês</option>');
+    for (const v of ["", "daily", "weekly", "monthly", "yearly", "weekdays", "custom"]) expect(mensal).toContain(`<option value="${v}"`);
+    const regra = editor(item({ repeat: "2w:mo,we/10x" }));
+    expect(regra).toContain('<option value="custom" selected="">');
+    expect(regra).toContain('data-weekday="1" aria-pressed="true"');
+    expect(regra).toContain("a cada 2 semanas, seg e qua, 10 vezes");
+    english();
+    expect(editor(item({ repeat: "weekdays" }))).toContain('<option value="weekdays" selected="">on weekdays</option>');
+  });
+});

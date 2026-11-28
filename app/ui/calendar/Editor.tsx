@@ -5,9 +5,10 @@
 
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from "react";
 
-import { CALENDAR_LIMITS, CALENDAR_NOTIFY, type CalendarItem, type CalendarNotify, type CalendarRepeat, type CalendarUpdate, itemTextOf, normalNotify, notifyText, titleProblem } from "../../src/shared/calendar.ts";
+import { CALENDAR_LIMITS, CALENDAR_NOTIFY, type CalendarItem, type CalendarNotify, type CalendarUpdate, itemTextOf, normalNotify, notifyText, titleProblem } from "../../src/shared/calendar.ts";
 import { useT } from "../src/i18n.ts";
 import { editable, fieldsOf, isOccurrence, LINE_KINDS, type WhenFields, type WhenPatch, whenPatch } from "./edit.ts";
+import { RepeatField } from "./RepeatField.tsx";
 import type { CalendarStore } from "./source.ts";
 
 export interface EditorActions {
@@ -18,7 +19,6 @@ export interface EditorActions {
   setNotify(item: CalendarItem, n: CalendarNotify): void;
 }
 
-const REPEATS = ["", "daily", "weekly"] as const;
 
 /**
  * Os chips do aviso, no cartão e no painel largo: os prontos, o livre que a nota já tem (`🔔 50m`) e o "outro…", que abre
@@ -299,16 +299,9 @@ export function ItemEditor({ item, projects, source, a, compact }: { item: Calen
         </p>
       ) : null}
       {can.line ? (
-        <label className="kn-cal-ed-row">
-          <span>{t("calendar.row.repeat")}</span>
-          <select name="repeat" value={item.repeat ?? ""} onChange={(e) => void a.edit(item, { repeat: (e.target.value || null) as CalendarRepeat | null })}>
-            {REPEATS.map((r) => (
-              <option key={r} value={r}>
-                {t(r ? `calendar.repeat.${r}` : "calendar.repeat.none")}
-              </option>
-            ))}
-          </select>
-        </label>
+        // As mesmas repetições do "+ Novo" (T34775): grava a regra quando ela fecha e é outra; o "Personalizar…" com algo
+        // faltando (o "até" vazio) espera.
+        <RepeatField value={item.repeat ?? null} day={item.start.slice(0, 10)} onChange={(r) => r !== undefined && r !== (item.repeat ?? null) && void a.edit(item, { repeat: r })} />
       ) : null}
       {compact ? <NotifyChips item={item} set={(n) => a.setNotify(item, n)} /> : null}
       {item.source ? (
