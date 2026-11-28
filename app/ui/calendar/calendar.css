@@ -398,6 +398,32 @@
   height: 6px;
   cursor: ns-resize;
 }
+.kn-cal-resize-top { top: 0; bottom: auto; }
+/* O rascunho do clique ou do arrastar no vazio (spec #34706, ponto 5): a caixa do horário que o "+ Novo" vai criar. */
+.kn-cal-draft {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 3px 7px;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
+  border: 1.5px solid var(--accent);
+  border-radius: 8px;
+  box-shadow: var(--shadow-1, 0 1px 3px rgb(0 0 0 / 0.25));
+  pointer-events: none;
+}
+.kn-cal-draft span { color: var(--text-2); font-variant-numeric: tabular-nums; }
+/* O rascunho curto (meia hora): o título e a hora na mesma linha, e a hora nunca encolhe. */
+.kn-cal-draft-short { flex-direction: row; align-items: center; gap: 6px; padding-block: 0; white-space: nowrap; }
+.kn-cal-draft-short b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.kn-cal-draft-short span { flex-shrink: 0; }
+.kn-cal-cell[data-drafting] { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .kn-cal-now {
   position: absolute;
   left: -1px;
@@ -628,6 +654,14 @@
   padding: 5px 8px;
 }
 .kn-cal-newrow { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; }
+/* O "Dia todo" (#531), e a hora vazia sem o "12:30" que o WebKit desenha nela: o campo fica em branco até receber o foco. */
+.kn-cal-newform .kn-cal-alldaybox { flex-direction: row; align-items: center; gap: 6px; color: var(--text); }
+.kn-cal-newform .kn-cal-alldaybox input { margin: 0; padding: 0; }
+/* #531: o WebKit pinta o "12:30" do campo vazio com a cor dele; só o text-fill do input apaga os números (o
+   ::-webkit-datetime-edit só apagava os dois-pontos). */
+.kn-cal-newform input[type="time"][data-empty]:not(:focus) { color: transparent; -webkit-text-fill-color: transparent; }
+.kn-cal-newform input:disabled { opacity: 0.45; cursor: not-allowed; }
+.kn-cal-newform label:has(> input:disabled) { color: var(--text-3, var(--text-2)); }
 .kn-cal-newform .kn-cal-acts { justify-content: flex-end; }
 
 @media (prefers-reduced-motion: reduce) {
