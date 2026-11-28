@@ -48,6 +48,17 @@
   gap: 6px;
   margin-bottom: 8px;
 }
+/*
+ * Sem lugar para a caixa do Kiwi na mesma linha (T35144, `toolFits` do model.ts), a barra quebra: o título, as setas e
+ * a caixa do Kiwi em cima, as vistas e o "+ Novo" embaixo, à direita. Nada fica por cima de nada nem cortado.
+ */
+.kn-cal-tool-break { display: none; }
+.kn-cal[data-tool-wrap] .kn-cal-tool { flex-wrap: wrap; row-gap: 8px; }
+.kn-cal[data-tool-wrap] .kn-cal-tool-break { display: block; flex-basis: 100%; height: 0; }
+.kn-cal[data-tool-wrap] .kn-cal-ask-slot { flex: 1 1 0; min-width: 220px; }
+.kn-cal[data-tool-wrap] .kn-cal-ask-slot .kn-cal-ask { flex: 1 1 auto; max-width: none; margin-right: 0; }
+.kn-cal[data-tool-wrap] .kn-cal-views { margin-left: auto; }
+.kn-cal[data-tool-wrap] .kn-cal-sp { display: none; }
 .kn-cal-title {
   font-size: 20px;
   font-weight: 650;
@@ -264,6 +275,16 @@
 /* Recolhido, o painel do Kiwi não guarda lugar: com o painel largo, a grade cede pela margem. */
 .kn-cal[data-compact][data-wide] .kn-cal-main,
 .kn-cal[data-compact][data-wide] .kn-cal-main:has(~ .kn-cal-side:not(:empty)) { margin-right: calc(min(540px, 100%) + 14px); }
+
+/*
+ * A janela estreita com o painel largo (T35144, `wideCoversGrid` do model.ts): ao lado dele, a grade ficaria com menos
+ * de 300 px e as cabeças dos dias umas sobre as outras. Então o painel largo vai por cima da grade, e ela não muda.
+ */
+.kn-cal[data-wide][data-wide-over] .kn-cal-main,
+.kn-cal[data-wide][data-wide-over] .kn-cal-main:has(~ .kn-cal-side:not(:empty)),
+.kn-cal[data-compact][data-wide][data-wide-over] .kn-cal-main,
+.kn-cal[data-compact][data-wide][data-wide-over] .kn-cal-main:has(~ .kn-cal-side:not(:empty)) { margin-right: 0; }
+.kn-cal[data-wide][data-wide-over] .kn-cal-side { flex-basis: var(--cal-side); }
 
 /* ---------------------------------------------------------------- os itens */
 .kn-cal-item {

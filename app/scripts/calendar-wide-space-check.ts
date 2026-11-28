@@ -8,7 +8,10 @@
 // - Na janela estreita (9.4): o painel do Kiwi recolhe e a grade fica com o corpo todo; o botão do Kiwi, na barra, abre o
 //   painel por cima da grade, e o Esc ou um clique fora o fecham. Na janela larga, o painel fica ao lado, sem botão.
 // Prints em pt e en. Da raiz do app: `bun scripts/calendar-wide-space-check.ts [pasta]`. Pegue `kiwi lock bench`.
-// `ONLY=space|kiwi|narrow` (separados por vírgula) roda só essas partes, para a mutação.
+// - Na janela estreita (T35144), a 1300, 900 e 760 px, no claro e no escuro: a barra de cima sem nada por cima de nada
+//   nem cortado, o painel largo por cima da grade quando ela ficaria com menos de 300 px, e o cartão do hover que fecha
+//   quando a janela muda de tamanho.
+// `ONLY=space|kiwi|narrow|estreita` (separados por vírgula) roda só essas partes, para a mutação.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,7 +28,7 @@ mkdirSync(out, { recursive: true });
 const WIDTHS = [900, 1100, 1300, 1600];
 /** As larguras do 9.4: duas estreitas (o painel recolhe) e uma larga (ele fica ao lado). */
 const NARROW = [760, 900, 1300];
-const ONLY = new Set((process.env.ONLY ?? "space,kiwi,narrow").split(",").map((x) => x.trim()));
+const ONLY = new Set((process.env.ONLY ?? "space,kiwi,narrow,estreita").split(",").map((x) => x.trim()));
 const VIEWS = ["day", "week", "month", "agenda"] as const;
 /** A folga entre a grade e o que fica à direita dela (o `gap` do `.kn-cal-body`). */
 const GAP = 14;
@@ -225,6 +228,85 @@ async function narrowStep(p: Page, lang: string, width: number): Promise<string>
   return `o corpo com ${b.body.width} px: o painel do Kiwi recolhe, a grade fica com ${b.main.width} px, e o botão o abre por cima (${o.side.width} px), com o Esc e o clique fora fechando`;
 }
 
+/** A barra de cima: cada controle, onde fica, e se o texto dele cabe. */
+const toolBoxes = (p: Page) => p.evaluate((sel) => {
+  const tool = document.querySelector(`${sel} .kn-cal-tool`)!.getBoundingClientRect();
+  const pane = document.querySelector(sel)!.getBoundingClientRect();
+  const parts = [...document.querySelectorAll<HTMLElement>(`${sel} .kn-cal-tool > .kn-cal-title, ${sel} .kn-cal-tool > button, ${sel} .kn-cal-tool .kn-cal-ask, ${sel} .kn-cal-tool .kn-cal-views button, ${sel} .kn-cal-tool > .kn-cal-new`)]
+    .filter((e) => getComputedStyle(e).display !== "none")
+    .map((e) => {
+      const b = e.getBoundingClientRect();
+      return { name: (e.className.split(" ").pop() ?? "") + (e.dataset.view ? `:${e.dataset.view}` : ""), left: Math.round(b.left), right: Math.round(b.right), top: Math.round(b.top), bottom: Math.round(b.bottom), cut: e.scrollWidth > e.clientWidth + 1 && !e.classList.contains("kn-cal-ask") };
+    });
+  const input = document.querySelector<HTMLElement>(`${sel} .kn-cal-ask-input`);
+  return { tool: { left: Math.round(tool.left), right: Math.round(tool.right), height: Math.round(tool.height) }, paneRight: Math.round(pane.right), parts, input: input ? Math.round(input.getBoundingClientRect().width) : null, icon: !!document.querySelector(`${sel} .kn-cal-ask[data-icon]`) };
+}, pane);
+
+/** A janela estreita (T35144): as larguras, do largo ao mais estreito. */
+const WINDOW = [1300, 900, 760];
+
+/**
+ * T35144, na Semana: a barra de cima sem nada por cima de nada nem cortado, a grade com o painel largo aberto sem as
+ * cabeças dos dias umas sobre as outras, e o cartão do hover que não fica para fora da janela quando ela muda.
+ */
+async function windowStep(p: Page, lang: string, width: number, theme: string): Promise<string> {
+  const where = `${lang} ${width} px, ${theme}`;
+  const bad: string[] = [];
+  await p.waitForSelector(`${pane}:not([hidden]) .kn-cal .kn-cal-kiwi`, { state: "attached" });
+  await p.waitForSelector(`${pane} .kn-cal-ask`);
+  await p.locator(`${pane} .kn-cal-views [data-view="week"]`).click();
+  await p.waitForSelector(item("Revisão do Projeto X"));
+  // A barra de cima: nada sai dela, nenhum texto cortado, nada por cima de nada, e a caixa do Kiwi com lugar para
+  // escrever (ou em ícone).
+  const t = await toolBoxes(p);
+  for (const a of t.parts) {
+    if (a.left < t.tool.left - 1 || a.right > Math.min(t.tool.right, t.paneRight) + 1) bad.push(`${a.name} sai da barra (${a.left}–${a.right}, a barra ${t.tool.left}–${Math.min(t.tool.right, t.paneRight)})`);
+    if (a.cut) bad.push(`o texto de ${a.name} sai cortado`);
+  }
+  for (const [i, a] of t.parts.entries()) for (const b of t.parts.slice(i + 1)) {
+    const over = Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+    if (over) bad.push(`${a.name} e ${b.name} se sobrepõem`);
+  }
+  if (!t.icon && (t.input ?? 0) < 120) bad.push(`a caixa do Kiwi com ${t.input} px para escrever, sem virar ícone`);
+  // O painel largo: a grade fica com o mínimo ao lado dele, ou ele vai por cima e ela não encolhe.
+  await openWide(p);
+  const g = await p.evaluate((sel) => {
+    const r = (e: Element) => e.getBoundingClientRect();
+    const main = r(document.querySelector(`${sel} .kn-cal-main`)!), body = r(document.querySelector(`${sel} .kn-cal-body`)!), wide = r(document.querySelector(`${sel} .kn-cal-wide`)!);
+    const heads = [...document.querySelectorAll(`${sel} .kn-cal-dayhead`)].map((h) => {
+      const hb = r(h);
+      const out = [...h.querySelectorAll("b, .kn-cal-dayname")].some((c) => { const cb = r(c); return cb.width > 0 && (cb.left < hb.left - 0.5 || cb.right > hb.right + 0.5); });
+      return { left: hb.left, right: hb.right, out };
+    });
+    return { main: Math.round(main.width), body: Math.round(body.width), between: Math.round(wide.left - main.right), wideLeft: Math.round(wide.left), heads: heads.length, spill: heads.filter((h) => h.out).length };
+  }, pane);
+  const covers = Math.abs(g.main - g.body) <= 1;
+  if (g.spill) bad.push(`com o painel largo, ${g.spill} de ${g.heads} cabeças dos dias saem da coluna (a grade com ${g.main} px)`);
+  if (!covers && g.main < 300) bad.push(`com o painel largo ao lado, a grade com ${g.main} px (o mínimo é 300)`);
+  if (!covers && Math.abs(g.between - GAP) > 1) bad.push(`entre a grade e o painel largo, ${g.between} px`);
+  await p.screenshot({ path: join(out, `janela-${width}-${lang}-${theme}.png`) });
+  await closeWide(p);
+  // O cartão do hover, e a janela muda de tamanho: ele fecha (ou fica dentro dela).
+  const tile = p.locator(item("Revisão do Projeto X")).first();
+  await tile.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await tile.hover({ position: { x: 8, y: 8 } });
+  await p.waitForSelector(`${pane} .kn-cal-card`);
+  const narrower = width - 300;
+  await p.setViewportSize({ width: narrower, height: 800 });
+  await p.waitForTimeout(400);
+  const card = await p.evaluate((sel) => {
+    const c = document.querySelector(`${sel} .kn-cal-card`);
+    if (!c) return null;
+    const b = c.getBoundingClientRect();
+    return { left: Math.round(b.left), right: Math.round(b.right), top: Math.round(b.top), bottom: Math.round(b.bottom), w: innerWidth, h: innerHeight };
+  }, pane);
+  if (card && (card.left < 0 || card.right > card.w || card.top < 0 || card.bottom > card.h)) bad.push(`o cartão do hover fica fora da janela de ${narrower} px: ${JSON.stringify(card)}`);
+  await p.setViewportSize({ width, height: 800 });
+  report.push({ estreita: where, tool: t, grade: g, card });
+  assert.deepEqual(bad, [], `${where}: ${bad.join("; ")}`);
+  return `a barra de cima ${t.icon ? "com a caixa do Kiwi em ícone" : `com ${t.input} px para escrever`}, a grade com ${covers ? `o painel largo por cima (${g.main} px)` : `${g.main} px ao lado do painel largo`}, e o cartão do hover ${card ? "dentro" : "fechado"} na janela de ${narrower} px`;
+}
+
 const browser = await webkit.launch({ headless: true });
 const checks: string[] = [];
 const report: unknown[] = [];
@@ -246,12 +328,14 @@ try {
             await openWide(p);
             const sp = await space(p);
             report.push({ lang, width, view: v, ...sp });
-            // 1. Sem espaço morto: a grade vai até a folga de 14 px antes do painel, nem mais nem menos.
-            assert.ok(Math.abs(sp.between - GAP) <= 1, `${lang} ${width} px, ${v}: entre a grade e o painel largo, ${sp.between} px (a folga é ${GAP}): ${JSON.stringify(sp)}`);
+            // 1. Sem espaço morto: a grade vai até a folga de 14 px antes do painel, nem mais nem menos. Com menos de 300 px
+            // para ela ao lado do painel (T35144), ele vai por cima, e ela fica com o corpo todo.
+            if (sp.body.width - sp.wide.width - GAP < 300) assert.ok(Math.abs(sp.main.width - sp.body.width) <= 1, `${lang} ${width} px, ${v}: o painel largo devia ir por cima da grade, sem ela encolher: ${JSON.stringify(sp)}`);
+            else assert.ok(Math.abs(sp.between - GAP) <= 1, `${lang} ${width} px, ${v}: entre a grade e o painel largo, ${sp.between} px (a folga é ${GAP}): ${JSON.stringify(sp)}`);
             if (lang === "pt" && width === 1300) await p.screenshot({ path: join(out, `largo-${v}-${lang}.png`) });
             await closeWide(p);
           }
-          if (ONLY.has("space")) checks.push(`${lang} ${width} px: nas 4 vistas, a grade vai até o painel largo, sem faixa vazia`);
+          if (ONLY.has("space")) checks.push(`${lang} ${width} px: nas 4 vistas, ${width <= 900 ? "o painel largo vai por cima da grade, que não encolhe" : "a grade vai até o painel largo, sem faixa vazia"}`);
           if (!ONLY.has("kiwi")) continue;
           // 8. O Kiwi por cima: o balão à vista (o mouse no Kiwi), com o painel largo aberto na Semana.
           await p.locator(`${pane} .kn-cal-views [data-view="week"]`).click();
@@ -271,6 +355,16 @@ try {
           await p.mouse.move(10, 400);
         } finally {
           await w.close();
+        }
+      }
+      for (const width of ONLY.has("estreita") ? WINDOW : []) {
+        for (const theme of ["light", "dark"] as const) {
+          const w = await openWindow(browser, s.ctx, { window: "hub", scale: 2, theme, width, height: 800, motion: false, browser: "webkit", query: { section: "calendar" } });
+          try {
+            checks.push(`${lang} ${width} px, ${theme}: ${await windowStep(w.page, lang, width, theme)}`);
+          } finally {
+            await w.close();
+          }
         }
       }
       for (const width of ONLY.has("narrow") ? NARROW : []) {

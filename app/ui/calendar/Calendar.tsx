@@ -34,7 +34,9 @@ import {
   slotSpan,
   snoozePatch,
   stepAnchor,
+  toolFits,
   viewRange,
+  wideCoversGrid,
 } from "./model.ts";
 import { KiwiAskBox } from "./KiwiAsk.tsx";
 import { KiwiPanel } from "./KiwiPanel.tsx";
@@ -209,6 +211,18 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
       if (!cardHeld(card(), document.activeElement)) setHover(null);
     }, HIDE_MS);
   };
+
+  // A janela muda de tamanho: o cartão fecha, em vez de ficar parado onde o item estava (e fora dela, T35144).
+  const hovering = hover !== null;
+  useEffect(() => {
+    if (!hovering) return;
+    const close = () => {
+      clearTimeout(hideTimer.current);
+      setHover(null);
+    };
+    addEventListener("resize", close);
+    return () => removeEventListener("resize", close);
+  }, [hovering]);
 
   const showCard = (item: CalendarItem, el: HTMLElement) => {
     if (open || drag.current?.moved || !root.current) return;
@@ -646,11 +660,15 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
   const body = useRef<HTMLDivElement>(null);
   const kiwiToggle = useRef<HTMLButtonElement>(null);
   const [compact, setCompact] = useState(false);
+  const [bodyWidth, setBodyWidth] = useState(0);
   const [kiwiOpen, setKiwiOpen] = useState(false);
   useEffect(() => {
     const el = body.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const fit = () => setCompact(!kiwiSideFits(el.clientWidth));
+    const fit = () => {
+      setCompact(!kiwiSideFits(el.clientWidth));
+      setBodyWidth(el.clientWidth);
+    };
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
@@ -680,9 +698,35 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
       removeEventListener("pointerdown", down);
     };
   }, [kiwiOpen]);
+  // ---------------------------------------------------------------- a janela estreita (T35144)
+  // Com a grade estreita demais ao lado do painel largo, ele vai por cima dela, e ela não muda.
+  const wideOver = wide && bodyWidth > 0 && wideCoversGrid(bodyWidth, WIDE_PX);
+  // A barra de cima: sem lugar para a caixa do Kiwi na mesma linha, as vistas e o "+ Novo" descem para a 2ª linha.
+  const tool = useRef<HTMLDivElement>(null);
+  const [toolWrap, setToolWrap] = useState(false);
+  useEffect(() => {
+    const el = tool.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const fit = () => {
+      const kids = [...el.children].filter((c) => !c.matches(".kn-cal-sp, .kn-cal-ask-slot, .kn-cal-tool-break"));
+      const gap = parseFloat(getComputedStyle(el).columnGap) || 0;
+      const used = kids.reduce((sum, c) => {
+        const cs = getComputedStyle(c);
+        return sum + c.getBoundingClientRect().width + (parseFloat(cs.marginLeft) || 0) + (parseFloat(cs.marginRight) || 0);
+      }, 0) + gap * kids.length;
+      setToolWrap(!toolFits(el.clientWidth, used));
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    // O título muda de largura com o período.
+    const title = el.querySelector(".kn-cal-title");
+    if (title) ro.observe(title);
+    return () => ro.disconnect();
+  }, []);
   const gridDays = useMemo(
-    () => (wide && view === "week" ? range.days.filter((d, i) => i < 5 || shown.some((it) => onDay(it, d))) : range.days),
-    [wide, view, range.days, shown],
+    () => (wide && !wideOver && view === "week" ? range.days.filter((d, i) => i < 5 || shown.some((it) => onDay(it, d))) : range.days),
+    [wide, wideOver, view, range.days, shown],
   );
 
   // A conta de cada tipo segue o filtro de projeto, não o de tipo: o tipo escondido ainda mostra quantos tem.
@@ -701,9 +745,11 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
       data-panel={open ? "" : undefined}
       data-compact={compact ? "" : undefined}
       data-kiwi-open={kiwiOpen ? "" : undefined}
+      data-wide-over={wideOver ? "" : undefined}
+      data-tool-wrap={toolWrap ? "" : undefined}
       aria-label={t("calendar.aria")}
     >
-      <div className="kn-cal-tool">
+      <div className="kn-cal-tool" ref={tool}>
         <h1 className="kn-cal-title">{periodTitle(view, range.days, anchor, locale)}</h1>
         <button type="button" className="kn-cal-ic" aria-label={t("calendar.prev")} onClick={() => setAnchor((a) => stepAnchor(view, a, -1))}>
           ‹
@@ -720,6 +766,7 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
           <KiwiAskBox active={active} face={face} />
         </div>
         <span className="kn-cal-sp" />
+        <span className="kn-cal-tool-break" aria-hidden="true" />
         <div className="kn-cal-views" role="radiogroup" aria-label={t("calendar.views")}>
           {CALENDAR_VIEWS.map((v) => (
             <button type="button" role="radio" key={v} data-view={v} aria-checked={view === v} onClick={() => setView(v)}>

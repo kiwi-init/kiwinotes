@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { CalendarItem } from "../../src/shared/calendar.ts";
-import { allDayFit, type Box, clockOf, fitColumns, GRID_MIN_PX, itemsOfDay, KIWI_SIDE_PX, kiwiSideFits, layoutDay, mondayOf, moveItem, movePatch, nearestBox, newItemDay, noteLine, nowMinutes, nudgeOf, onDay, resizeItem, resizeTop, sameNote, SIDE_GAP_PX, slotSpan, snoozePatch, stepAnchor, viewRange } from "./model.ts";
+import { allDayFit, ASK_MIN_PX, type Box, clockOf, fitColumns, GRID_MIN_PX, GRID_WIDE_MIN_PX, itemsOfDay, KIWI_SIDE_PX, kiwiSideFits, layoutDay, mondayOf, moveItem, movePatch, nearestBox, newItemDay, noteLine, nowMinutes, nudgeOf, onDay, resizeItem, resizeTop, sameNote, SIDE_GAP_PX, slotSpan, snoozePatch, stepAnchor, toolFits, viewRange, wideCoversGrid } from "./model.ts";
 
 const item = (o: Partial<CalendarItem> & Pick<CalendarItem, "id" | "start">): CalendarItem => ({
   kind: "task",
@@ -345,5 +345,25 @@ describe("entre o dia todo e as horas, e o teclado (2.7, 1.7, 1.8, T34765)", () 
     // → vai à coluna do lado, mesmo com um item duas colunas adiante quase na mesma altura.
     expect(nearestBox(from, [box(320, 110), box(210, 300)], "right")).toBe(1);
     expect(nearestBox(from, [], "down")).toBe(-1);
+  });
+});
+
+describe("a janela estreita: o painel largo e a barra de cima (T35144)", () => {
+  test("o painel largo cede o lugar enquanto a grade fica com o mínimo; abaixo, fica por cima", () => {
+    // 1300 px (o corpo com 1068): a grade fica com 514 px ao lado do painel.
+    expect(wideCoversGrid(1068, 540)).toBe(false);
+    // 900 px (668): ficaria com 114 px, e o painel vai por cima.
+    expect(wideCoversGrid(668, 540)).toBe(true);
+    const edge = 540 + 14 + GRID_WIDE_MIN_PX;
+    expect(wideCoversGrid(edge, 540)).toBe(false);
+    expect(wideCoversGrid(edge - 1, 540)).toBe(true);
+    // Mais estreito que o painel: ele ocupa o corpo, e a grade nunca fica negativa.
+    expect(wideCoversGrid(400, 540)).toBe(true);
+  });
+  test("a barra de cima cabe numa linha só enquanto sobra o mínimo para o Peça ao Kiwi", () => {
+    expect(toolFits(1068, 620)).toBe(true);
+    expect(toolFits(548, 538)).toBe(false);
+    expect(toolFits(620 + ASK_MIN_PX, 620)).toBe(true);
+    expect(toolFits(620 + ASK_MIN_PX - 1, 620)).toBe(false);
   });
 });

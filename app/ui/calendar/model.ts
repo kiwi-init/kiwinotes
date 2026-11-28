@@ -395,3 +395,23 @@ export function clockOf(min: number): string {
   if (min >= DAY_MIN) return "23:59";
   return `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
 }
+
+/** A grade nunca fica mais estreita que isto ao lado do painel largo: a Semana com 6 dias de uns 40 px e as horas. */
+export const GRID_WIDE_MIN_PX = 300;
+
+/**
+ * Com o painel largo aberto, a grade cede o lugar dele (o ponto 1) enquanto ainda fica com `GRID_WIDE_MIN_PX`. Numa
+ * janela mais estreita, o painel largo fica por cima da grade, e ela não encolhe (T35144): a 900 px, ela ficava com
+ * uns 113 px e as cabeças da Semana se sobrepunham. `wide` é a largura do painel largo.
+ */
+export const wideCoversGrid = (bodyWidth: number, wide: number): boolean => bodyWidth - Math.min(wide, bodyWidth) - SIDE_GAP_PX < GRID_WIDE_MIN_PX;
+
+/** O espaço mínimo da barra "Peça ao Kiwi" na linha de cima: abaixo disso, ela desce para uma linha só dela. */
+export const ASK_MIN_PX = 220;
+
+/**
+ * A barra de cima cabe numa linha só (T35144)? `width` é a largura dela, `used` o que o título, as setas, as vistas e o
+ * "+ Novo" ocupam, com as folgas. Sem caber, a barra "Peça ao Kiwi" desce para uma linha só dela, e o resto quebra
+ * na linha, em vez de cobrir as vistas e cortar o "+ Novo" (a 760 px).
+ */
+export const toolFits = (width: number, used: number): boolean => width - used >= ASK_MIN_PX;
