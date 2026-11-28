@@ -651,8 +651,12 @@ try {
       const input = p.locator(`${ASK} .kn-cal-ask-input`);
       await input.waitFor();
       await p.waitForTimeout(600);
+      // Com movimento, o Kiwi da barra tem a animação de cada fase: ouvindo e respondendo.
+      const face = p.locator(`${ASK} .kn-cal-ask-face`);
+      const moving = () => face.evaluate((el) => getComputedStyle(el).animationName);
       await p.keyboard.press("Meta+k");
       await phase(p, "listening");
+      assert.equal(await moving(), "kn-ask-listen", "ouvindo: o Kiwi da barra sem a animação");
       await input.type("o que tenho amanhã", { delay: 60 });
       await p.waitForTimeout(500);
       await input.press("Enter");
@@ -660,7 +664,10 @@ try {
       await p.waitForTimeout(1000);
       await input.type("/lento", { delay: 60 });
       await input.press("Enter");
+      await phase(p, "answering");
+      assert.equal(await moving(), "kn-ask-talk", "respondendo: o Kiwi da barra sem a animação");
       await phase(p, "done");
+      assert.equal(await moving(), "none", "no fim, o Kiwi da barra para");
       await p.waitForTimeout(1200);
     } finally {
       await w.close();
@@ -668,7 +675,7 @@ try {
     const [webm] = readdirSync(video).filter((f) => f.endsWith(".webm"));
     assert.ok(webm, "sem o vídeo da barra");
     renameSync(join(video, webm), join(out, "barra.webm"));
-    checks.push("o vídeo da barra: ouvindo, pensando, respondendo e a resposta");
+    checks.push("o vídeo da barra: ouvindo, pensando, respondendo e a resposta, com a animação do Kiwi em cada fase (kn-ask-listen, kn-ask-talk) e parada no fim");
   }
 
   // 6. O vídeo da animação: com movimento, a ida e a volta do painel largo.
