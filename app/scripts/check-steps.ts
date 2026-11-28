@@ -62,6 +62,17 @@ export class Steps {
   ) {
     this.only = expandOnly(specs, env.ONLY);
     this.langs = langsOf(allLangs, env.LANG_ONLY);
+    // O que veio antes do roteiro: o Bun subir e os imports.
+    this.laps.push({ id: "início", lang: "—", ms: this.now() });
+  }
+
+  /**
+   * Uma parte que não é passo e roda sempre (o `cli start`, as notas, a janela com o build): fecha a volta anterior e
+   * abre a dela, para o tempo do preparo também sair na conta (lead #35388).
+   */
+  phase(name: string, lang = "—"): void {
+    this.end();
+    this.lap = { id: name, lang, t0: this.now() };
   }
 
   /** O passo entra nesta rodada (o `ONLY` vazio quer todos). */
@@ -105,10 +116,12 @@ export class Steps {
   report(): string[] {
     this.end();
     const s = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
-    const total = this.laps.reduce((a, l) => a + l.ms, 0);
+    const steps = this.laps.filter((l) => this.specs.some((p) => p.id === l.id)).reduce((a, l) => a + l.ms, 0);
+    const width = Math.max(4, ...this.laps.map((l) => l.id.length));
     return [
-      ...this.laps.map((l) => `tempo  ${l.lang.padEnd(5)} ${l.id.padEnd(4)} ${s(l.ms).padStart(7)}`),
-      `tempo  total      ${s(total).padStart(7)}${this.only ? `  (ONLY=${[...this.only].join(",")})` : ""}`,
+      ...this.laps.map((l) => `tempo  ${l.lang.padEnd(5)} ${l.id.padEnd(width)} ${s(l.ms).padStart(7)}`),
+      `tempo  passos ${" ".repeat(width)}${s(steps).padStart(7)}${this.only ? `  (ONLY=${[...this.only].join(",")})` : ""}`,
+      `tempo  tudo   ${" ".repeat(width)}${s(this.now()).padStart(7)}`,
       ...this.skipped,
     ];
   }

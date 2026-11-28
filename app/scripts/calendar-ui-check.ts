@@ -150,10 +150,13 @@ const STEPS: StepSpec[] = [
 const LOOP1 = STEPS.map((s) => s.id).filter((id) => id !== "7" && id !== "6");
 const steps = new Steps(STEPS, ["pt", "en"]);
 
+steps.phase("webkit");
 const browser = await webkit.launch({ headless: true });
 const checks: string[] = [];
 try {
+  steps.phase("cli start");
   await cli(["start", "--no-helper"]);
+  steps.phase("notas");
   // Notas inventadas: pendências com data e hora, uma sem data, e uma reunião de hoje com a ata.
   await invoke("notes.create", { folder: "Projeto X", title: "Pendências", content: `# Pendências\n\n- [ ] Revisar o orçamento @ ${day(0)} 10:00\n- [ ] Mandar a proposta à Ana @ ${day(1)} 15:00\n- [ ] Escolher o fornecedor\n` });
   // Uma pendência repetida que começou há 3 dias, à meia-noite: sempre tem uma vez atrasada, a qualquer hora (#485).
@@ -178,6 +181,7 @@ try {
     await invoke("settings.set", { language: lang });
     const shots = join(out, lang);
     mkdirSync(shots, { recursive: true });
+    steps.phase("janela", lang);
     const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme: "light", width: 1300, height: 800, motion: false, browser: "webkit", query: { section: "home" } });
     const p = w.page;
     try {
@@ -851,7 +855,10 @@ try {
           await p.mouse.up();
           await until(new RegExp(`@ ${day(0)} 11:00-11:00`), "esticar além de 24 h para em 24 h");
           await Bun.sleep(300);
-          assert.equal(await p.locator(`${pane} .kn-cal-notice`).count(), 0, `sem o aviso de erro: ${await p.locator(`${pane} .kn-cal-notice`).first().textContent().catch(() => "")}`);
+          // O texto do aviso só para a mensagem, sem esperar: o `textContent()` de um aviso que não existe esperava os 30 s do
+          // Playwright a cada execução, mesmo com o passo certo (T35326, lead #35388).
+          const notices = await p.locator(`${pane} .kn-cal-notice`).allTextContents();
+          assert.deepEqual(notices, [], `sem o aviso de erro: ${notices.join(" · ")}`);
           // O bloco e o cartão dizem que o fim é no dia seguinte (T34131): sem isso, 11:00–11:00 parecia duração zero.
           await plusOneDay(p, "11:00–11:00 (+1 dia)");
           await p.screenshot({ path: join(shots, "esticar-24h.png") });
@@ -1026,6 +1033,7 @@ try {
   // 7. A barra "Peça ao Kiwi" (ponto 7 do spec #34706, T34755), com o agente falso ligado: ela é um campo, o ⌘K põe o foco,
   // o Enter manda, e a resposta aparece debaixo dela, passando por ouvindo, pensando e respondendo.
   if (steps.wants("7")) {
+    steps.phase("agente falso");
     await invoke("agent.enable", { consent: true });
     await invoke("agent.configure", { onboarding: { state: "done" } });
     await invoke("agent.download");
@@ -1034,10 +1042,11 @@ try {
     const phase = (p: Page, ph: string, timeout = 8000) => p.waitForSelector(`${ASK}[data-phase="${ph}"]`, { timeout });
     const answer = `${ASK} .kn-cal-ask-text`;
     for (const lang of steps.langs as ("pt" | "en")[]) {
-      steps.run("7", lang);
-      await invoke("settings.set", { language: lang });
+        await invoke("settings.set", { language: lang });
       const shots = join(out, lang);
+      steps.phase("janela", lang);
       const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme: "light", width: 1300, height: 800, motion: false, browser: "webkit", query: { section: "calendar" } });
+      steps.run("7", lang);
       const p = w.page;
       try {
         await p.waitForSelector(`${pane}:not([hidden]) .kn-cal[data-view="week"]`);
@@ -1168,11 +1177,13 @@ try {
   }
 
   for (const c of checks) console.log(`ok  ${c}`);
-  for (const l of steps.report()) console.log(l);
   console.log(`prints em ${out}`);
 } finally {
+  steps.phase("parar");
   await browser.close();
   await cli(["stop"]).catch(() => {});
+  // O tempo sai mesmo quando um passo falha.
+  for (const l of steps.report()) console.log(l);
 }
 // O headless já parou, mas o agente falso do passo 7 deixa uma conexão aberta que prende o processo (T34755).
 process.exit(0);

@@ -49,24 +49,34 @@ describe("o filtro de passos (T35326)", () => {
     expect(s.report()).toContain("en 4c: pulado, precisa do 4c do pt na mesma execução");
   });
 
-  test("o tempo de cada passo: da largada até o próximo passo ou o fim", () => {
-    let t = 0;
+  test("o tempo de cada passo: da largada até o próximo passo ou o fim, e o preparo à parte", () => {
+    let t = 300;
     const s = new Steps(SPECS, ["pt", "en"], {}, () => t);
+    s.phase("cli start");
+    t = 2300;
+    s.phase("janela", "pt");
+    t = 2800;
     s.run("1", "pt", { always: true });
-    t = 1500;
+    t = 4300;
     s.run("3a", "pt");
-    t = 4000;
+    t = 6800;
     s.run("4e", "pt");
-    t = 4200;
-    s.end();
+    t = 7000;
+    s.phase("parar");
+    t = 7400;
     // Um passo de fora não conta tempo nem fecha a volta de ninguém.
-    t = 9000;
     expect(new Steps(SPECS, ["pt"], { ONLY: "3a" }, () => t).run("4e", "pt")).toBe(false);
+    // "passos" soma só os passos; "tudo" é do começo do processo até agora, com o preparo.
     expect(s.report()).toEqual([
-      "tempo  pt    1      1.5 s",
-      "tempo  pt    3a     2.5 s",
-      "tempo  pt    4e     0.2 s",
-      "tempo  total        4.2 s",
+      "tempo  —     início      0.3 s",
+      "tempo  —     cli start   2.0 s",
+      "tempo  pt    janela      0.5 s",
+      "tempo  pt    1           1.5 s",
+      "tempo  pt    3a          2.5 s",
+      "tempo  pt    4e          0.2 s",
+      "tempo  —     parar       0.4 s",
+      "tempo  passos            4.2 s",
+      "tempo  tudo              7.4 s",
     ]);
   });
 });
