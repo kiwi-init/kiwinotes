@@ -144,7 +144,7 @@ Fontes das referências:
 | 12.1 | "Me lembra às 10h e me avisa 50 min antes" vira um lembrete às 10:00 com o aviso 50 min antes (ponto 2) | n/a (só o Kiwi tem) | um item só, às 10:00, com o aviso de 50 min; o Kiwi lê a hora, a duração, o intervalo e o aviso do pedido e manda a linha com o cartão (`calendar-pedido.test.ts`; `calendar-tools.test.ts`, "o aviso de 50 min"; `service.test.ts`, "frases variadas de hora e aviso", com o agente falso) | cumpre |
 | 12.2 | O mesmo pedido repetido não duplica o item | n/a | o mesmo título na mesma hora é o mesmo item; com outro aviso, muda o aviso dele (`calendar-tools.test.ts`, "o mesmo pedido de novo não cria outro item"; `service.test.ts`, "o mesmo pedido duas vezes não duplica") | cumpre |
 | 12.3 | O Kiwi apaga e muda os itens, e a pessoa desfaz pela Atividade (ponto 6) | n/a | o `calendar_delete` apaga os itens do Kiwi e os da pessoa, e o Desfazer da Atividade traz a linha de volta; a reunião gravada não se apaga (`calendar-tools.test.ts`, "apaga a linha pelo id"; `bun/calendar.test.ts`, "a linha sai e o resto da nota fica"; `service.test.ts`, "apagar tira a linha, e o Desfazer da Atividade a traz de volta") | cumpre |
-| 12.4 | A barra de cima aceita texto, tem a animação dela e mostra a resposta (ponto 7) | n/a | é só um botão que abre o Kiwi da tela | falta C (T34755) |
+| 12.4 | A barra de cima aceita texto, tem a animação dela e mostra a resposta (ponto 7) | n/a | um campo: o ⌘K foca, o Enter manda, e ela passa por ouvindo, pensando e respondendo, com a resposta debaixo dela (`ask-bar.test.ts`, `kiwi-panel.test.tsx` e o passo 7 do `calendar-ui-check`) | cumpre |
 
 ## 13. Animações e desempenho
 
