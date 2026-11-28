@@ -8,6 +8,8 @@ export interface StepSpec {
   what: string;
   /** Passos que deixam o estado de que este precisa (na mesma língua): entram junto no `ONLY`. */
   needs?: readonly string[];
+  /** As línguas em que o passo existe (sem isto, todas): um `ONLY` dele com um `LANG_ONLY` de outra língua é erro. */
+  langs?: readonly string[];
 }
 
 export interface StepEnv {
@@ -38,6 +40,17 @@ export function expandOnly(specs: readonly StepSpec[], only: string | undefined)
   return out;
 }
 
+/**
+ * Os passos pedidos que não rodam em nenhuma das línguas da rodada: `ONLY=4a LANG_ONLY=en` não rodaria nada e sairia com
+ * exit 0, calado (revisão do T35326). Devolve o motivo de cada um, vazio quando todos rodam.
+ */
+export function offLang(specs: readonly StepSpec[], only: Set<string> | null, langs: readonly string[]): string[] {
+  if (!only) return [];
+  return specs
+    .filter((s) => only.has(s.id) && s.langs && !s.langs.some((l) => langs.includes(l)))
+    .map((s) => `o ${s.id} só roda em ${s.langs!.join(" e ")}`);
+}
+
 /** As línguas da rodada: `LANG_ONLY=pt` ou `en`, ou as duas. */
 export function langsOf(all: readonly string[], langOnly: string | undefined): string[] {
   const l = langOnly?.trim();
@@ -62,6 +75,8 @@ export class Steps {
   ) {
     this.only = expandOnly(specs, env.ONLY);
     this.langs = langsOf(allLangs, env.LANG_ONLY);
+    const off = offLang(specs, this.only, this.langs);
+    if (off.length) throw new Error(`ONLY com LANG_ONLY=${env.LANG_ONLY}: ${off.join("; ")}`);
     // O que veio antes do roteiro: o Bun subir e os imports.
     this.laps.push({ id: "início", lang: "—", ms: this.now() });
   }
@@ -83,11 +98,16 @@ export class Steps {
 
   /**
    * Começa o passo, se ele entra: fecha a volta do anterior e abre a dele. `always`: o passo é também o preparo dos
-   * outros (abrir a aba), e roda sempre; o tempo dele conta igual.
+   * outros (abrir a aba), e roda sempre; o tempo dele conta igual. `after`: o passo lê o que o mesmo passo deixou em
+   * outra língua (o en do 4c lê o que o pt esticou); sem ele nesta execução, fica de fora, dito na saída e sem tempo.
    */
-  run(id: string, lang: string, opts: { always?: boolean } = {}): boolean {
+  run(id: string, lang: string, opts: { always?: boolean; after?: string } = {}): boolean {
     this.end();
     if (!opts.always && !this.wants(id)) return false;
+    if (opts.after && !this.ran(id, opts.after)) {
+      this.skipped.push(`${lang} ${id}: pulado, precisa do ${id} do ${opts.after} na mesma execução`);
+      return false;
+    }
     this.lap = { id, lang, t0: this.now() };
     this.done.add(`${lang}:${id}`);
     return true;
@@ -96,13 +116,6 @@ export class Steps {
   /** O passo `id` já rodou nesta execução, na língua `lang`. */
   ran(id: string, lang: string): boolean {
     return this.done.has(`${lang}:${id}`);
-  }
-
-  /** Um passo que precisa de outro de outra língua (o en do 4c lê o que o pt esticou): sem ele, fica de fora, dito na saída. */
-  after(id: string, lang: string, other: string): boolean {
-    if (this.ran(id, other)) return true;
-    this.skipped.push(`${lang} ${id}: pulado, precisa do ${id} do ${other} na mesma execução`);
-    return false;
   }
 
   /** Fecha a volta aberta (o fim de uma língua, ou o fim do roteiro). */

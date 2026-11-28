@@ -135,14 +135,14 @@ const STEPS: StepSpec[] = [
   { id: "3d", what: "o rodapé do + Novo (#492)" },
   { id: "3c", what: "editar à mão, apagar e o Desfazer, e a repetição (T34745)" },
   { id: "5", what: "criar no vazio e a borda de cima (T34748)" },
-  { id: "4a", what: "arrastar e esticar (só pt)" },
+  { id: "4a", what: "arrastar e esticar", langs: ["pt"] },
   { id: "4c", what: "esticar além de 24 h (pt) e o (+1 day) dele (en)", needs: ["4a"] },
-  { id: "4d", what: "o Sim da atrasada numa repetição (#485, só pt)" },
-  { id: "4e", what: "as Ligações e o Adiar numa vez (#530, #532, só pt)" },
-  { id: "4f", what: "a faixa do dia todo com teto (10.8, só pt)" },
+  { id: "4d", what: "o Sim da atrasada numa repetição (#485)", langs: ["pt"] },
+  { id: "4e", what: "as Ligações e o Adiar numa vez (#530, #532)", langs: ["pt"] },
+  { id: "4f", what: "a faixa do dia todo com teto (10.8)", langs: ["pt"] },
   { id: "4b", what: "o + Novo: o título com tag ou data, criar, e o Mês seguinte (#491, #493)" },
-  { id: "4g", what: "o link da nota no cartão (só pt)" },
-  { id: "4h", what: "a Semana da Início abre o calendário (só pt)" },
+  { id: "4g", what: "o link da nota no cartão", langs: ["pt"] },
+  { id: "4h", what: "a Semana da Início abre o calendário", langs: ["pt"] },
   { id: "7", what: "a barra Peça ao Kiwi, com o agente falso, e o vídeo dela (T34755)" },
   { id: "6", what: "o vídeo do painel largo" },
 ];
@@ -790,7 +790,7 @@ try {
 
       if (lang === "en") {
         // O item que o pt esticou até 24 h (4c), em inglês: o bloco e o cartão com o (+1 day) (T34131).
-        if (steps.run("4c", lang) && steps.after("4c", lang, "pt")) {
+        if (steps.run("4c", lang, { after: "pt" })) {
           await plusOneDay(p, "11:00–11:00 (+1 day)");
           await p.screenshot({ path: join(shots, "mais-um-dia.png") });
           checks.push(`${lang}: o item de 24 h mostra 11:00–11:00 (+1 day) no bloco e no cartão`);

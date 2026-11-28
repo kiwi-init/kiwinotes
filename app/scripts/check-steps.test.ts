@@ -5,7 +5,7 @@ import { expandOnly, langsOf, type StepSpec, Steps } from "./check-steps";
 const SPECS: StepSpec[] = [
   { id: "1", what: "a aba" },
   { id: "3a", what: "lado a lado" },
-  { id: "4a", what: "arrastar" },
+  { id: "4a", what: "arrastar", langs: ["pt"] },
   { id: "4c", what: "esticar 24 h", needs: ["4a"] },
   { id: "4e", what: "as Ligações" },
 ];
@@ -43,10 +43,24 @@ describe("o filtro de passos (T35326)", () => {
     expect(() => s.run("8", "pt")).toThrow(/sem cadastro/);
   });
 
-  test("o passo que precisa de outra língua fica de fora, dito na saída", () => {
-    const s = new Steps(SPECS, ["pt", "en"], { ONLY: "4c", LANG_ONLY: "en" });
-    expect(s.run("4c", "en") && s.after("4c", "en", "pt")).toBe(false);
-    expect(s.report()).toContain("en 4c: pulado, precisa do 4c do pt na mesma execução");
+  test("o passo que precisa de outra língua fica de fora, dito na saída e sem linha de tempo", () => {
+    const s = new Steps(SPECS, ["pt", "en"], { ONLY: "4e", LANG_ONLY: "en" });
+    expect(s.run("4e", "en", { after: "pt" })).toBe(false);
+    const out = s.report();
+    expect(out).toContain("en 4e: pulado, precisa do 4e do pt na mesma execução");
+    expect(out.filter((l) => /^tempo +en +4e/.test(l))).toEqual([]);
+    // Com o do pt antes, na mesma execução, ele roda.
+    const both = new Steps(SPECS, ["pt", "en"], { ONLY: "4e" });
+    expect(both.run("4e", "pt")).toBe(true);
+    expect(both.run("4e", "en", { after: "pt" })).toBe(true);
+  });
+
+  test("um passo de uma língua só, pedido com o LANG_ONLY da outra, é erro com o motivo", () => {
+    // O 4c puxa o 4a, que só existe em pt.
+    expect(() => new Steps(SPECS, ["pt", "en"], { ONLY: "4a", LANG_ONLY: "en" })).toThrow(/o 4a só roda em pt/);
+    expect(() => new Steps(SPECS, ["pt", "en"], { ONLY: "4c", LANG_ONLY: "en" })).toThrow(/o 4a só roda em pt/);
+    expect(() => new Steps(SPECS, ["pt", "en"], { ONLY: "4a", LANG_ONLY: "pt" })).not.toThrow();
+    expect(() => new Steps(SPECS, ["pt", "en"], { ONLY: "4a" })).not.toThrow();
   });
 
   test("o tempo de cada passo: da largada até o próximo passo ou o fim, e o preparo à parte", () => {
