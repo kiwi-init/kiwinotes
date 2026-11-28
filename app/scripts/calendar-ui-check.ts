@@ -632,6 +632,22 @@ try {
       await phase(p, "done");
       assert.match(await p.locator(answer).innerText(), /pedaço 20/);
       checks.push(`${lang}: a barra mostra o texto chegando (respondendo, com o Parar) e a resposta inteira no fim`);
+      // O Esc com o pedido andando cancela, como o Parar: a barra fica com o que já chegou, e o pedido seguinte anda
+      // (sem E_AGENT_BUSY). Revisão do T34755.
+      await input.fill("/lento");
+      await input.press("Enter");
+      await phase(p, "answering");
+      await input.press("Escape");
+      await phase(p, "done");
+      const cut = await p.locator(answer).innerText();
+      assert.ok(!/pedaço 20/.test(cut), `${lang}: o Esc não cancelou o pedido: ${cut}`);
+      const depois = lang === "pt" ? "boa noite, Kiwi" : "good night, Kiwi";
+      await input.fill(depois);
+      await input.press("Enter");
+      await phase(p, "done");
+      const said2 = await p.locator(answer).innerText();
+      assert.ok(said2.includes(`Você disse: "${depois}"`), `${lang}: o pedido depois do Esc: ${said2}`);
+      checks.push(`${lang}: o Esc com o pedido andando cancela, como o Parar, e o pedido seguinte responde`);
       // O × fecha a resposta, e a barra volta ao convite.
       await p.locator(`${ASK} .kn-cal-ask-act`).click();
       await p.waitForSelector(`${ASK} .kn-cal-ask-answer`, { state: "detached" });
