@@ -10,7 +10,7 @@ import { addDays, type CalendarItem, type CalendarItems, type CalendarNotify, ty
 import { kiwiFace } from "../notes/editor/kiwi-face.ts";
 import { useT } from "../src/i18n.ts";
 import { type DetailActions, HIDE_MS, HoverCard, PULSE_MS, type Rect, rectIn, WIDE_PX, WidePanel, type WideState } from "./Detail.tsx";
-import { editable, isOccurrence, typing } from "./edit.ts";
+import { cardHeld, editable, isOccurrence, typing } from "./edit.ts";
 import { type CalendarFilter, filterStorage, passes, readFilter, shownProjects, toggleAllProjects, toggleKind, toggleProject, writeFilter } from "./filter.ts";
 import { periodTitle } from "./format.ts";
 import { CALENDAR_VIEWS, type CalendarView, isCalendarView, moveItem, newItemDay, noteLine, onDay, resizeItem, snoozePatch, stepAnchor, viewRange } from "./model.ts";
@@ -130,10 +130,15 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
 
   const keepCard = () => clearTimeout(hideTimer.current);
   const hideCard = () => {
-    // Editando no cartão (T34745): ele fica enquanto o foco está nele, mesmo com o mouse fora.
-    if (root.current?.querySelector(".kn-cal-card")?.contains(document.activeElement)) return;
+    // Editando no cartão (T34745): ele fica enquanto o foco está nele (mesmo com o mouse fora) ou o mouse em cima.
+    const card = () => root.current?.querySelector(".kn-cal-card");
+    if (cardHeld(card(), document.activeElement)) return;
     clearTimeout(hideTimer.current);
-    hideTimer.current = setTimeout(() => setHover(null), HIDE_MS);
+    // Confere de novo quando o timer dispara: o clique num chip não leva o foco no WebKit, e o foco que volta a um campo
+    // do cartão depois disso não pode deixar o cartão sumir.
+    hideTimer.current = setTimeout(() => {
+      if (!cardHeld(card(), document.activeElement)) setHover(null);
+    }, HIDE_MS);
   };
 
   const showCard = (item: CalendarItem, el: HTMLElement) => {

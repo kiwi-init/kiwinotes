@@ -67,3 +67,13 @@ export function typing(el: EventTarget | null): boolean {
   const e = el as HTMLElement;
   return !!e.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']");
 }
+
+/**
+ * O cartão segura (não some) enquanto o foco está nele ou o mouse está em cima. Conferido também na hora em que o
+ * timer de esconder dispara: no WebKit do Mac, o clique num botão não leva o foco, e o campo que perde o foco pede
+ * para esconder, mesmo com o mouse ainda no cartão; e o foco que volta a um campo depois não desliga o timer.
+ */
+export function cardHeld(card: Pick<Element, "contains" | "matches"> | null | undefined, active: Element | null): boolean {
+  if (!card) return false;
+  return (!!active && card.contains(active)) || card.matches(":hover");
+}

@@ -178,6 +178,8 @@ export function HoverCard({ item, at, face, a, ctx, onExpand, onEnter, onLeave }
       data-editing={editing ? "" : undefined}
       style={{ left: at.left, top: at.top }}
       onMouseEnter={onEnter}
+      // O foco que entra no cartão (Tab, um campo) desliga o timer de esconder.
+      onFocus={onEnter}
       onMouseLeave={() => {
         // Editando, o cartão fica até o foco sair dele (Tab para fora ou um clique fora).
         if (!ref.current?.contains(document.activeElement)) onLeave();

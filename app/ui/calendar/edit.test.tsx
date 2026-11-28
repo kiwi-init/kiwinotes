@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { CalendarItem } from "../../src/shared/calendar.ts";
 import { setAppLocale } from "../src/i18n.ts";
 import { type DetailActions, WidePanel } from "./Detail.tsx";
-import { editable, fieldsOf, isOccurrence, typing, whenPatch } from "./edit.ts";
+import { cardHeld, editable, fieldsOf, isOccurrence, typing, whenPatch } from "./edit.ts";
 import { ItemEditor } from "./Editor.tsx";
 import { memorySource } from "./source.ts";
 
@@ -73,6 +73,21 @@ describe("os campos de data e hora (whenPatch)", () => {
     expect(typing(null)).toBe(false);
     expect(typing({ closest: (q: string) => (q.includes("input") ? {} : null) } as unknown as EventTarget)).toBe(true);
     expect(typing({ closest: () => null } as unknown as EventTarget)).toBe(false);
+  });
+
+  test("o cartão segura com o foco nele ou o mouse em cima, conferido quando o timer dispara", () => {
+    const field = {} as Element;
+    const outside = {} as Element;
+    const card = (hovered: boolean) => ({ contains: (e: Node | null) => e === field, matches: (q: string) => q === ":hover" && hovered });
+    // O clique num chip não leva o foco (WebKit): o foco volta a um campo, o mouse saiu, e o cartão fica.
+    expect(cardHeld(card(false), field)).toBe(true);
+    // O foco no body depois do clique, com o mouse ainda no cartão: fica.
+    expect(cardHeld(card(true), outside)).toBe(true);
+    expect(cardHeld(card(true), null)).toBe(true);
+    // Nem foco nem mouse: some.
+    expect(cardHeld(card(false), outside)).toBe(false);
+    expect(cardHeld(card(false), null)).toBe(false);
+    expect(cardHeld(null, field)).toBe(false);
   });
 });
 
