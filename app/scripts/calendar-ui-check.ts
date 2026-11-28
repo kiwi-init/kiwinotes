@@ -271,8 +271,9 @@ try {
         }
         await p.keyboard.press("Escape");
         // O Dia estreito: o +N fica na coluna da direita da grade, e a lista abre para dentro dela, à vista (revisão do T34737).
+        // A 480 px: desde o 9.4 (T34741), o painel do Kiwi recolhe na janela estreita, e a 600 px o Dia já cabe os 5 itens.
         await view(p, "day");
-        await p.setViewportSize({ width: 600, height: 800 });
+        await p.setViewportSize({ width: 480, height: 800 });
         const dayMore = p.locator(`${col} .kn-cal-more-btn`);
         await dayMore.waitFor();
         const dayN = (await dayMore.textContent())?.trim();
@@ -290,7 +291,7 @@ try {
         await p.setViewportSize({ width: 1300, height: 800 });
         await p.locator(`${pane} .kn-cal-tool > .kn-cal-btn`).first().click();
         await p.waitForSelector(item("Revisar o orçamento"));
-        checks.push(`${lang}: o Dia estreito (600 px) tem o ${dayN}, e a lista dele abre dentro da grade, à vista`);
+        checks.push(`${lang}: o Dia estreito (480 px) tem o ${dayN}, e a lista dele abre dentro da grade, à vista`);
         checks.push(`${lang}: lado a lado: as cinco das 18h com um quinto do Dia cada; na Semana, ${shown} à vista e o +${5 - shown} com o resto e o cartão; o par das 20h com metade da coluna`);
       }
 
