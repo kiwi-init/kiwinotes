@@ -8,6 +8,7 @@ import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState }
 import { CALENDAR_LIMITS, CALENDAR_NOTIFY, type CalendarItem, type CalendarNotify, type CalendarRepeat, type CalendarUpdate, itemTextOf, normalNotify, notifyText, titleProblem } from "../../src/shared/calendar.ts";
 import { useT } from "../src/i18n.ts";
 import { editable, fieldsOf, isOccurrence, LINE_KINDS, type WhenFields, type WhenPatch, whenPatch } from "./edit.ts";
+import { RepeatField } from "./RepeatField.tsx";
 import type { CalendarStore } from "./source.ts";
 
 export interface EditorActions {
@@ -18,7 +19,6 @@ export interface EditorActions {
   setNotify(item: CalendarItem, n: CalendarNotify): void;
 }
 
-const REPEATS = ["", "daily", "weekly"] as const;
 
 /**
  * Os chips do aviso, no cartão e no painel largo: os prontos, o livre que a nota já tem (`🔔 50m`) e o "outro…", que abre
@@ -100,6 +100,30 @@ export function ItemEditor({ item, projects, source, a, compact }: { item: Calen
   const [text, setText] = useState<string | null>(null);
   const savedText = useRef<string | null>(null);
   const whenBox = useRef<HTMLFieldSetElement>(null);
+  // A repetição grava a cada mudança do "Personalizar…": digitar "12" no "A cada" são duas, uma logo atrás da outra, e a
+  // segunda iria com o id de antes da primeira (o id muda com a linha), e cairia em conflito. Um save por vez, o último
+  // valor vence, e cada um espera o item que o anterior devolveu (T34775).
+  const itemNow = useRef(item);
+  itemNow.current = item;
+  const repeatQ = useRef<{ busy: boolean; next: CalendarRepeat | null | undefined }>({ busy: false, next: undefined });
+  const saveRepeat = async (r: CalendarRepeat | null) => {
+    const q = repeatQ.current;
+    q.next = r;
+    if (q.busy) return;
+    q.busy = true;
+    try {
+      while (q.next !== undefined) {
+        const v = q.next;
+        q.next = undefined;
+        const it = itemNow.current;
+        if (v === (it.repeat ?? null)) continue;
+        await a.edit(it, { repeat: v });
+        for (let n = 0; itemNow.current === it && n < 50; n++) await new Promise((ok) => setTimeout(ok, 20));
+      }
+    } finally {
+      q.busy = false;
+    }
+  };
 
   // O item que o main devolveu (ou que mudou na nota) refaz os campos, menos o que a pessoa está digitando agora.
   useEffect(() => {
@@ -299,16 +323,9 @@ export function ItemEditor({ item, projects, source, a, compact }: { item: Calen
         </p>
       ) : null}
       {can.line ? (
-        <label className="kn-cal-ed-row">
-          <span>{t("calendar.row.repeat")}</span>
-          <select name="repeat" value={item.repeat ?? ""} onChange={(e) => void a.edit(item, { repeat: (e.target.value || null) as CalendarRepeat | null })}>
-            {REPEATS.map((r) => (
-              <option key={r} value={r}>
-                {t(r ? `calendar.repeat.${r}` : "calendar.repeat.none")}
-              </option>
-            ))}
-          </select>
-        </label>
+        // As mesmas repetições do "+ Novo" (T34775): grava a regra quando ela fecha e é outra; o "Personalizar…" com algo
+        // faltando (o "até" vazio) espera.
+        <RepeatField value={item.repeat ?? null} day={item.start.slice(0, 10)} onChange={(r) => r !== undefined && void saveRepeat(r)} />
       ) : null}
       {compact ? <NotifyChips item={item} set={(n) => a.setNotify(item, n)} /> : null}
       {item.source ? (

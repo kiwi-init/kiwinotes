@@ -742,3 +742,33 @@
   background: var(--surface-hover);
   border: 1px solid var(--border);
 }
+/* A repetição no "+ Novo" (T34775): as prontas num seletor e o "Personalizar…" logo abaixo, numa caixa: "A cada [2]
+   [semanas]" numa linha, os dias em pílulas como os tipos, e cada fim numa linha. */
+.kn-cal-repeat { display: flex; flex-direction: column; gap: 6px; }
+/* No cartão, o "Repetir" tem o rótulo pequeno das outras linhas do editor. */
+.kn-cal-editor .kn-cal-repeat > label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--text-2); }
+.kn-cal-repeat-custom { border: 1px solid var(--border); border-radius: 10px; padding: 10px; margin: 0; display: flex; flex-direction: column; gap: 10px; font-size: 12px; color: var(--text-2); }
+.kn-cal-repeat-every { display: flex; align-items: center; gap: 6px; }
+:is(.kn-cal-newform, .kn-cal-editor) .kn-cal-repeat-every input { width: 4.5em; }
+:is(.kn-cal-newform, .kn-cal-editor) .kn-cal-repeat-every select { flex: 1; }
+.kn-cal-repeat-days { display: flex; flex-wrap: wrap; gap: 4px; }
+.kn-cal-repeat-days button {
+  font: inherit;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px 9px;
+  cursor: pointer;
+}
+.kn-cal-repeat-days button:hover { background: var(--surface-hover); }
+.kn-cal-repeat-days button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 25%, var(--surface)); border-color: var(--accent); }
+.kn-cal-repeat-ends { display: flex; flex-direction: column; gap: 6px; }
+:is(.kn-cal-newform, .kn-cal-editor) .kn-cal-repeat-ends label { display: flex; flex-direction: row; align-items: center; gap: 6px; min-height: 28px; color: var(--text); }
+:is(.kn-cal-newform, .kn-cal-editor) .kn-cal-repeat-ends input[type="radio"] { margin: 0; padding: 0; }
+:is(.kn-cal-newform, .kn-cal-editor) .kn-cal-repeat-ends input[type="number"] { width: 4.5em; }
+:is(.kn-cal-newform, .kn-cal-editor) .kn-cal-repeat-ends input:disabled { opacity: 0.5; }
+.kn-cal-repeat-says { margin: 0; }
+/* Com o "Personalizar…" aberto, o + Novo fica mais alto que a janela baixa: rola por dentro. */
+.kn-cal-newform { max-height: calc(100% - 74px); overflow-y: auto; box-sizing: border-box; }
