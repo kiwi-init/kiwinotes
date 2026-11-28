@@ -131,9 +131,10 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
 
   const keepCard = () => clearTimeout(hideTimer.current);
   const hideCard = () => {
-    // Editando no cartão (T34745): ele fica enquanto o foco está nele (mesmo com o mouse fora) ou o mouse em cima.
+    // Editando no cartão (T34745): ele fica enquanto o foco está nele, mesmo com o mouse fora. O `:hover` só conta quando
+    // o timer dispara: no mouseleave, o WebKit ainda marca o cartão como `:hover`, e ele nunca sumiria.
     const card = () => root.current?.querySelector(".kn-cal-card");
-    if (cardHeld(card(), document.activeElement)) return;
+    if (card()?.contains(document.activeElement)) return;
     clearTimeout(hideTimer.current);
     // Confere de novo quando o timer dispara: o clique num chip não leva o foco no WebKit, e o foco que volta a um campo
     // do cartão depois disso não pode deixar o cartão sumir.

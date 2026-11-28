@@ -538,8 +538,9 @@ try {
           await p.locator(`${ask} [data-scope="series"]`).click();
           await until(async () => (await series()).includes(`@ ${day(1)} ${h2}`) && (await series()).includes(`⏭ ${day(3)}`), "a série", rot);
           checks.push(`${lang}: a hora de uma vez da repetição pergunta; o Esc volta, "só esta vez" muda a 3ª (⏭ e uma linha só dela) e "a série" leva todas: ${(await series()).trim()}`);
-          await p.keyboard.press("Escape");
+          // O foco sai do cartão (o botão da pergunta sumiu) e o mouse sai: o cartão some sozinho.
           await p.mouse.move(2, 2);
+          await p.waitForSelector(`${pane} .kn-cal-card`, { state: "detached", timeout: 5_000 });
           await p.locator(`${pane} .kn-cal-tool > .kn-cal-btn`).first().click();
         }
         await view(p, "week");
