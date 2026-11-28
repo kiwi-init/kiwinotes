@@ -598,7 +598,9 @@
 /* O "Dia todo" (#531), e a hora vazia sem o "12:30" que o WebKit desenha nela: o campo fica em branco até receber o foco. */
 .kn-cal-newform .kn-cal-alldaybox { flex-direction: row; align-items: center; gap: 6px; color: var(--text); }
 .kn-cal-newform .kn-cal-alldaybox input { margin: 0; padding: 0; }
-.kn-cal-newform input[type="time"][data-empty]:not(:focus)::-webkit-datetime-edit { color: transparent; }
+/* #531: o WebKit pinta o "12:30" do campo vazio com a cor dele; só o text-fill do input apaga os números (o
+   ::-webkit-datetime-edit só apagava os dois-pontos). */
+.kn-cal-newform input[type="time"][data-empty]:not(:focus) { color: transparent; -webkit-text-fill-color: transparent; }
 .kn-cal-newform input:disabled { opacity: 0.45; cursor: not-allowed; }
 .kn-cal-newform label:has(> input:disabled) { color: var(--text-3, var(--text-2)); }
 .kn-cal-newform .kn-cal-acts { justify-content: flex-end; }
