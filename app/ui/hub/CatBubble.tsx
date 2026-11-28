@@ -17,7 +17,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import type { BubbleLink } from "../../src/shared/ui-contract";
+import { type BubbleLink, turnInCorner } from "../../src/shared/ui-contract";
 import { api } from "../src/api";
 import { appLocale, t } from "../src/i18n";
 import { shortcutLabel } from "../../src/shared/shortcuts";
@@ -137,6 +137,8 @@ export function CatBubble({ reduced, hidden = false, onShown, drop, yieldTo = fa
     if (drop) drop.current = () => { f.close(false); refresh(); };
     if (recall) recall.current = () => { const back = f.recall(); if (back) refresh(); return back; };
     const off = api.agent.onTurn((e) => {
+      // O pedido da barra do Calendário mostra a resposta só nela (T35285).
+      if (!turnInCorner(e)) return;
       if (e.type === "started") {
         setBigOpen(false);
         setAnnounce("");

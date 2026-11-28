@@ -364,7 +364,10 @@ export type { NoteModel };
 // 1.114.0 (T34778, spec #34706): a busca. O `calendar.search` novo acha os itens de todas as notas, sem limite de
 //   período, pelo título, pelo projeto, pelo texto e por quem estava na reunião (sem acento nem maiúscula, cada
 //   palavra), e devolve até 30, os de hoje em diante primeiro. Só acréscimo.
-export const UI_CONTRACT_VERSION = "1.114.0";
+// 1.115.0 (T35285, spec #34706, ponto 7): de onde veio o pedido. O `agent.ask` aceita o `origin` ("calendar": a barra
+//   "Peça ao Kiwi" do Calendário), e cada `agent.turn` daquele pedido sai com ele. A resposta de um pedido da barra fica
+//   só na barra: o balão do canto, o gato e o gato da área de trabalho não a repetem. Só acréscimo.
+export const UI_CONTRACT_VERSION = "1.115.0";
 
 /** A voz do Kiwi pelo ElevenLabs nos Ajustes (T31628): só se há chave, nunca ela. */
 export interface ElevenLabsStatus {
@@ -847,7 +850,7 @@ export interface UiCapabilities {
    * Manda um pedido e volta logo, com o id; a resposta chega ao vivo no evento `agent.turn`. Abre o programa do agente
    * no primeiro pedido. E_AGENT_DISABLED, E_ADAPTER_MISSING ou E_AGENT_BUSY antes de começar.
    */
-  "agent.ask": { args: { text: string }; result: { id: string } };
+  "agent.ask": { args: { text: string; origin?: AgentAskOrigin }; result: { id: string } };
   /** Cancela o que estiver andando: o pedido ou o download. Sem nada andando, não faz nada. */
   "agent.cancel": { args: Record<string, never>; result: AgentStatus };
   /** Apaga o adaptador baixado (e fecha o programa). O agente continua ligado ou desligado como estava. */
@@ -1361,7 +1364,18 @@ export interface AgentModelChoice {
  */
 export type BubbleLink = { text: string; from: number; to: number; path: string; kind: "note" | "file" };
 
-export type AgentTurnEvent = { id: string } & (
+/**
+ * De onde veio um pedido ao agente (1.115.0, T35285). Sem ele, o pedido é do gato, do atalho ou da voz, e a resposta vai
+ * ao balão do canto. `calendar`: a barra "Peça ao Kiwi" do Calendário, que mostra a resposta só nela.
+ */
+export type AgentAskOrigin = "calendar";
+export const AGENT_ASK_ORIGINS: readonly AgentAskOrigin[] = ["calendar"];
+
+/** O balão do canto, o gato e o gato da área de trabalho mostram este pedido? Os da barra do Calendário, não (T35285). */
+export const turnInCorner = (e: { origin?: AgentAskOrigin }): boolean => e.origin === undefined;
+
+/** `origin` (1.115.0): o de onde veio do `agent.ask`, em todo evento daquele pedido. */
+export type AgentTurnEvent = { id: string; origin?: AgentAskOrigin } & (
   | { type: "started" }
   | { type: "status"; status: "opening" | "thinking" }
   /** O pedido espera a pessoa responder a dúvida (1.50.0, spec #9873); `target` é a nota do trecho. */

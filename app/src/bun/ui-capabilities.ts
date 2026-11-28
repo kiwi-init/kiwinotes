@@ -9,7 +9,7 @@ import { isSpellingLanguage, isSpellingWord, NO_SPELLING, spellingResult, type S
 
 import type { AppAbout, DictionaryTerm, HistoryEntry, HistoryPage, HubSection, Snippet, UiAppearance, UiStatus, UpdatesView,
 } from "../shared/ui-contract.ts";
-import { CLIPBOARD_MAX_CHARS, UI_CAPABILITIES, type UiCapabilities, type UiCapability,
+import { AGENT_ASK_ORIGINS, type AgentAskOrigin, CLIPBOARD_MAX_CHARS, UI_CAPABILITIES, type UiCapabilities, type UiCapability,
 } from "../shared/ui-contract.ts";
 import { aliasWarnings, aliasWarningText } from "../store/aliasCheck.ts";
 import { MAX_TERMS, sanitizeTerms } from "../store/dictionary.ts";
@@ -1814,9 +1814,11 @@ export function uiCapabilities(deps: CapabilityDeps,
       return agentCall((agent) => agent.startDownload());
     },
     "agent.ask": (args) => {
-      const { text } = fields(args, "agent.ask", ["text"]);
+      const { text, origin } = fields(args, "agent.ask", ["text", "origin"]);
       if (typeof text !== "string") throw bad("agent.ask: text must be a string");
-      return agentCall((agent) => agent.ask(text));
+      // De onde veio (T35285): a barra do Calendário marca o dela, e a resposta fica só nela.
+      if (origin !== undefined && !AGENT_ASK_ORIGINS.includes(origin as AgentAskOrigin)) throw bad(`agent.ask: origin must be one of ${AGENT_ASK_ORIGINS.join(", ")}`);
+      return agentCall((agent) => agent.ask(text, origin === undefined ? {} : { origin: origin as AgentAskOrigin }));
     },
     "agent.cancel": (args) => {
       noArgs(args, "agent.cancel");

@@ -45,7 +45,8 @@ export function KiwiAskBox({ active, face, available: given, initial }: { active
     if (!text || busy) return;
     dispatch({ type: "sent", text });
     setDraft("");
-    api.agent.ask(text).then(
+    // O pedido é da barra (T35285): a resposta fica só aqui, e o balão do canto não a repete.
+    api.agent.ask(text, "calendar").then(
       (r) => dispatch({ type: "id", id: r.id }),
       () => dispatch({ type: "failed", message: t("calendarKiwi.ask.failed") }),
     );
