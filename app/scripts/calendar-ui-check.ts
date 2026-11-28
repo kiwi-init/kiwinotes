@@ -127,6 +127,9 @@ try {
   await invoke("notes.create", { folder: "Casa", title: "Agenda cheia", content: `# Agenda cheia\n\n${CROWD.map((t, i) => `- [ ] ${t} @ ${day(1)} 18:${i % 2 ? "15" : "00"}-19:00`).join("\n")}\n${PAIR.map((t) => `- [ ] ${t} @ ${day(1)} 20:00-21:00`).join("\n")}\n` });
   await invoke("notes.create", { folder: "Reuniões", title: "Revisão do Projeto X", content: `---\ntype: meeting\ndate: "${day(0)}"\nstart: "${at(0, 14)}"\nduration: 1800\nparticipants: [Ana, Bruno]\n---\n\nPauta: o orçamento e a data da entrega.\n` });
   // Para editar e apagar à mão (T34745): dois itens por língua, numa nota só deles.
+  // A data de uma vez da repetição pergunta "só esta vez" ou "a série" (T34745, lead #35115): uma série por língua, de
+  // amanhã em diante, para nenhuma virar "atrasada".
+  await invoke("notes.create", { folder: "Oficina", title: "Rotina", content: `# Rotina\n\n- [ ] Molhar a horta @ ${day(1)} 07:00 🔁 dia\n- [ ] Alimentar o peixe @ ${day(1)} 06:00 🔁 dia\n` });
   await invoke("notes.create", { folder: "Oficina", title: "Edição", content: `# Edição\n\n- [ ] Pintar a cerca @ ${day(0)} 08:00\n- [ ] Trocar a lâmpada @ ${day(0)} 12:00\n- [ ] Lavar o carro @ ${day(0)} 18:00\n- [ ] Podar a roseira @ ${day(0)} 20:00\n` });
   await invoke("settings.set", { kiwicat: { overlay: false, show: true } });
 
@@ -405,6 +408,19 @@ try {
         await until(async () => /🔁 (semana|weekly)/.test(await lineOf(E2)), "a repetição");
         await p.locator(`${ed} [data-notify="30m"]`).click();
         await until(async () => /🔔 30m/.test(await lineOf(E2)), "o aviso");
+        // O "outro…": um valor que não serve diz o motivo e não grava; um que serve grava e vira o chip marcado.
+        await p.locator(`${ed} [data-notify="other"]`).click();
+        await p.waitForSelector(`${ed} input[name="notifyOther"]`);
+        await p.keyboard.type("abc");
+        await p.waitForSelector(`${ed} .kn-cal-notify-other [role="alert"]`);
+        await p.keyboard.press("Enter");
+        assert.match(await lineOf(E2), /🔔 30m/, `${lang}: o "outro…" que não serve não grava`);
+        await p.fill(`${ed} input[name="notifyOther"]`, lang === "pt" ? "45 min" : "2 hours");
+        await p.keyboard.press("Enter");
+        const free = lang === "pt" ? "45m" : "2h";
+        await until(async () => new RegExp(`🔔 ${free}`).test(await lineOf(E2)), "o aviso livre");
+        await p.waitForSelector(`${ed} [data-notify="${free}"][aria-checked="true"]`);
+        assert.equal((await p.locator(`${ed} [data-notify="${free}"]`).textContent())?.trim(), lang === "pt" ? "45 min antes" : "2 h before");
         // O texto embaixo da linha: ⌘Enter grava.
         await p.waitForSelector(`${ed} textarea[name="text"]:not([disabled])`);
         await p.locator(`${ed} textarea[name="text"]`).fill(lang === "pt" ? "Comprar a tinta\nLixar antes" : "Buy the soap\nRinse first");
@@ -474,6 +490,58 @@ try {
         await p.locator(`${pane} .kn-cal-notice .kn-cal-ic`).click();
         await p.waitForSelector(`${pane} .kn-cal-notice`, { state: "detached" });
         checks.push(`${lang}: no painel largo, o dia todo liga e desliga; a tecla Delete (no painel e no item) e o Apagar do cartão apagam, e o Desfazer (Enter no foco) e o ⌘Z põem de volta`);
+
+        // A data ou a hora de uma vez da repetição perguntam: só esta vez ou a série (lead #35115). No Dia da 3ª vez.
+        {
+          const R = lang === "pt" ? "Molhar a horta" : "Alimentar o peixe";
+          const rot = "Oficina/Rotina.md";
+          const h0 = lang === "pt" ? "07:00" : "06:00";
+          const [h1, h2] = lang === "pt" ? ["09:30", "10:15"] : ["08:30", "09:15"];
+          const series = async () => (await note(rot)).split("\n").find((l) => l.includes(R) && l.includes("🔁")) ?? "";
+          const next = () => p.locator(`${pane} .kn-cal-tool > .kn-cal-ic`, { hasText: "›" }).click();
+          const editOn = async (d: number) => {
+            await p.keyboard.press("Escape");
+            await p.mouse.move(2, 2);
+            await p.locator(`${pane} .kn-cal-tool > .kn-cal-btn`).first().click();
+            for (let i = 0; i < d; i++) await next();
+            await p.waitForSelector(`${pane} .kn-cal-col[data-day="${day(d)}"]`);
+            await show(p, R);
+            await hoverCard(p, R);
+            await p.locator(`${pane} .kn-cal-card .kn-cal-edit`).click();
+            await p.waitForSelector(`${pane} .kn-cal-card[data-editing]`);
+          };
+          const ask = `${ed} .kn-cal-ed-ask`;
+          await editOn(3);
+          // O Esc na pergunta volta a hora, e a nota não muda.
+          const before = await series();
+          assert.ok(before.includes(`@ ${day(1)} ${h0}`), `${lang}: a série de amanhã: ${before}`);
+          await p.fill(`${ed} input[name="from"]`, h1);
+          await p.locator(`${ed} input[name="from"]`).press("Enter");
+          await p.waitForSelector(ask);
+          assert.equal(await p.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.scope), "once", `${lang}: o foco vai ao "só esta vez"`);
+          await p.keyboard.press("Escape");
+          await p.waitForSelector(ask, { state: "detached" });
+          assert.equal(await p.inputValue(`${ed} input[name="from"]`), h0, `${lang}: o Esc na pergunta volta a hora`);
+          assert.equal(await p.locator(`${pane} .kn-cal-card[data-editing]`).count(), 1, `${lang}: o Esc na pergunta não fecha o cartão`);
+          assert.equal(await series(), before, `${lang}: o Esc não grava`);
+          // Só esta vez: a 3ª vez ganha o ⏭ na série e uma linha só dela; a 1ª e a 2ª ficam.
+          await p.fill(`${ed} input[name="from"]`, h1);
+          await p.locator(`${ed} input[name="from"]`).press("Enter");
+          await p.locator(`${ask} [data-scope="once"]`).click();
+          await until((t) => t.includes(`${R} @ ${day(3)} ${h1}`) && t.includes(`⏭ ${day(3)}`), "só esta vez", rot);
+          assert.ok((await series()).includes(`@ ${day(1)} ${h0}`), `${lang}: a série fica na hora de antes: ${await series()}`);
+          await p.screenshot({ path: join(shots, "repeticao-so-esta-vez.png") });
+          // A série: na 4ª vez, todas andam para a hora nova, e o ⏭ da 3ª fica.
+          await editOn(4);
+          await p.fill(`${ed} input[name="from"]`, h2);
+          await p.locator(`${ed} input[name="from"]`).press("Enter");
+          await p.locator(`${ask} [data-scope="series"]`).click();
+          await until(async () => (await series()).includes(`@ ${day(1)} ${h2}`) && (await series()).includes(`⏭ ${day(3)}`), "a série", rot);
+          checks.push(`${lang}: a hora de uma vez da repetição pergunta; o Esc volta, "só esta vez" muda a 3ª (⏭ e uma linha só dela) e "a série" leva todas: ${(await series()).trim()}`);
+          await p.keyboard.press("Escape");
+          await p.mouse.move(2, 2);
+          await p.locator(`${pane} .kn-cal-tool > .kn-cal-btn`).first().click();
+        }
         await view(p, "week");
       }
 

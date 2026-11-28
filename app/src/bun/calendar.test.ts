@@ -1079,3 +1079,28 @@ describe("calendar.update: o título e o tipo não estragam a linha (#527, #529)
     expect(line()).toBe("- [x] Café com a Ana @ 2026-11-27 10:00-11:00");
   });
 });
+
+describe("a data e a hora de uma vez da repetição: só esta vez ou a série (T34745, lead #35115)", () => {
+  // O que o editor manda: o `whenPatch` inteiro (start, end e allDay), com ou sem o `only`.
+  const NOTA = "# Horta\n\n- [ ] Molhar a horta @ 2026-12-07 07:00 🔁 dia\n";
+  const starts = async (cal: Awaited<ReturnType<typeof open>>["cal"]) => (await cal.items({ from: "2026-12-07", to: "2026-12-11" })).items.map((i) => i.start);
+
+  test("só esta vez: a 3ª vez muda, e a 1ª e a 2ª ficam onde estavam", async () => {
+    const { cal, read } = await open({ "Horta.md": NOTA });
+    const terceira = (await cal.items({ from: "2026-12-09", to: "2026-12-10" })).items[0]!;
+    expect(terceira.id).toContain("~2026-12-09");
+    const item = await cal.update({ id: terceira.id, start: "2026-12-09T09:30", end: null, allDay: false, only: true });
+    expect(item).toMatchObject({ start: "2026-12-09T09:30", allDay: false });
+    expect(item.repeat).toBeUndefined();
+    expect(read("Horta.md")).toBe("# Horta\n\n- [ ] Molhar a horta @ 2026-12-07 07:00 🔁 dia ⏭ 2026-12-09\n- [ ] Molhar a horta @ 2026-12-09 09:30\n");
+    expect(await starts(cal)).toEqual(["2026-12-07T07:00", "2026-12-08T07:00", "2026-12-09T09:30", "2026-12-10T07:00"]);
+  });
+
+  test("a série: a 3ª vez muda, e todas as vezes andam junto", async () => {
+    const { cal, read } = await open({ "Horta.md": NOTA });
+    const terceira = (await cal.items({ from: "2026-12-09", to: "2026-12-10" })).items[0]!;
+    await cal.update({ id: terceira.id, start: "2026-12-09T09:30", end: null, allDay: false });
+    expect(read("Horta.md")).toBe("# Horta\n\n- [ ] Molhar a horta @ 2026-12-07 09:30 🔁 dia\n");
+    expect(await starts(cal)).toEqual(["2026-12-07T09:30", "2026-12-08T09:30", "2026-12-09T09:30", "2026-12-10T09:30"]);
+  });
+});

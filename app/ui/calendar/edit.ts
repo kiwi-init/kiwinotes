@@ -32,7 +32,10 @@ const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00
  * igual ao início). Um fim antes do início é no dia seguinte (uma reunião até 00:30). Sem nada mudado, `{}`.
  * O dia todo de vários dias leva o fim junto, pelo mesmo tanto.
  */
-export function whenPatch(item: Pick<CalendarItem, "start" | "end" | "allDay">, f: WhenFields): Pick<CalendarUpdate, "start" | "end" | "allDay"> | null {
+/** O pedaço de data e hora do `calendar.update`. */
+export type WhenPatch = Pick<CalendarUpdate, "start" | "end" | "allDay">;
+
+export function whenPatch(item: Pick<CalendarItem, "start" | "end" | "allDay">, f: WhenFields): WhenPatch | null {
   if (!isDay(f.day)) return null;
   const was = fieldsOf(item);
   if (f.allDay) {

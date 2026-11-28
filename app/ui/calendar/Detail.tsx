@@ -5,10 +5,10 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { CALENDAR_NOTIFY, type CalendarItem, type CalendarNotify, notifyText } from "../../src/shared/calendar.ts";
+import { type CalendarItem, type CalendarNotify, notifyText } from "../../src/shared/calendar.ts";
 import { useT } from "../src/i18n.ts";
 import { editable } from "./edit.ts";
-import { type EditorActions, ItemEditor } from "./Editor.tsx";
+import { type EditorActions, ItemEditor, NotifyChips } from "./Editor.tsx";
 import { whenLine } from "./format.ts";
 import { noteLine, sameNote } from "./model.ts";
 import type { CalendarSource } from "../../src/shared/calendar.ts";
@@ -508,13 +508,7 @@ export function WidePanel(props: {
             {face ? <img src={face} alt="" /> : null}
             {t("calendar.notify.title")}
           </h4>
-          <div className="kn-cal-chips" role="radiogroup" aria-label={t("calendar.notify.title")}>
-            {CALENDAR_NOTIFY.map((n) => (
-              <button type="button" role="radio" key={n} data-notify={n} aria-checked={item.notify === n} disabled={item.readOnly} onClick={() => a.setNotify(item, n)}>
-                {t(`calendar.notify.${n}`)}
-              </button>
-            ))}
-          </div>
+          <NotifyChips item={item} set={(n) => a.setNotify(item, n)} disabled={item.readOnly} />
         </div>
       </div>
     </div>

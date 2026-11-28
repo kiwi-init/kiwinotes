@@ -668,4 +668,17 @@
 .kn-cal-btn.kn-cal-danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
 .kn-cal-btn.kn-cal-danger:hover { background: color-mix(in srgb, var(--danger) 12%, var(--surface)); }
 .kn-cal-ed-acts { justify-content: flex-start; }
+/* Numa vez de uma repetição: só esta vez ou a série (lead #35115). */
+.kn-cal-ed-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface-hover);
+  border: 1px solid var(--border);
+  font-size: 13px;
+}
+.kn-cal-ed-ask > span { flex-basis: 100%; }
 .kn-cal-notice[data-undo] .kn-cal-undo { margin-left: 8px; }

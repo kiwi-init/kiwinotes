@@ -5,9 +5,9 @@
 
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from "react";
 
-import { CALENDAR_LIMITS, CALENDAR_NOTIFY, type CalendarItem, type CalendarNotify, type CalendarRepeat, type CalendarUpdate, itemTextOf, titleProblem } from "../../src/shared/calendar.ts";
+import { CALENDAR_LIMITS, CALENDAR_NOTIFY, type CalendarItem, type CalendarNotify, type CalendarRepeat, type CalendarUpdate, itemTextOf, normalNotify, notifyText, titleProblem } from "../../src/shared/calendar.ts";
 import { useT } from "../src/i18n.ts";
-import { editable, fieldsOf, isOccurrence, LINE_KINDS, type WhenFields, whenPatch } from "./edit.ts";
+import { editable, fieldsOf, isOccurrence, LINE_KINDS, type WhenFields, type WhenPatch, whenPatch } from "./edit.ts";
 import type { CalendarStore } from "./source.ts";
 
 export interface EditorActions {
@@ -19,6 +19,78 @@ export interface EditorActions {
 }
 
 const REPEATS = ["", "daily", "weekly"] as const;
+
+/**
+ * Os chips do aviso, no cartão e no painel largo: os prontos, o livre que a nota já tem (`🔔 50m`) e o "outro…", que abre
+ * um campo para qualquer antecedência até 30 dias (`50m`, `2h`, `3d`, pelo `normalNotify` do T34753). Enter grava, Esc
+ * fecha o campo sem mudar nada.
+ */
+export function NotifyChips({ item, set, disabled }: { item: CalendarItem; set(n: CalendarNotify): void; disabled?: boolean }) {
+  const { t } = useT();
+  const [other, setOther] = useState<string | null>(null);
+  const free = !(CALENDAR_NOTIFY as readonly string[]).includes(item.notify);
+  const label = (n: CalendarNotify) => {
+    const x = notifyText(n);
+    return t(x.key, x.params);
+  };
+  const parsed = other === null || !other.trim() ? null : normalNotify(other.trim());
+  const bad = other !== null && !!other.trim() && parsed === null;
+  const submit = () => {
+    if (!parsed) return;
+    setOther(null);
+    if (parsed !== item.notify) set(parsed);
+  };
+  return (
+    <div className="kn-cal-chips" role="radiogroup" aria-label={t("calendar.notify.title")}>
+      {CALENDAR_NOTIFY.map((n) => (
+        <button type="button" role="radio" key={n} data-notify={n} aria-checked={item.notify === n} disabled={disabled} onClick={() => set(n)}>
+          {t(`calendar.notify.${n}`)}
+        </button>
+      ))}
+      {free ? (
+        <button type="button" role="radio" data-notify={item.notify} aria-checked disabled={disabled}>
+          {label(item.notify)}
+        </button>
+      ) : null}
+      {other === null ? (
+        <button type="button" data-notify="other" disabled={disabled} onClick={() => setOther("")}>
+          {t("calendar.notify.other")}
+        </button>
+      ) : (
+        <span className="kn-cal-notify-other">
+          <input
+            name="notifyOther"
+            // eslint-disable-next-line jsx-a11y/no-autofocus
+            autoFocus
+            value={other}
+            maxLength={12}
+            placeholder={t("calendar.notify.otherHint")}
+            aria-label={t("calendar.notify.otherLabel")}
+            aria-invalid={bad || undefined}
+            onChange={(e) => setOther(e.target.value)}
+            onBlur={() => (parsed ? submit() : setOther(null))}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                submit();
+              }
+              if (e.key === "Escape") {
+                e.stopPropagation();
+                e.nativeEvent.stopImmediatePropagation();
+                setOther(null);
+              }
+            }}
+          />
+          {bad ? (
+            <span className="kn-cal-title-problem" role="alert">
+              {t("calendar.notify.otherBad")}
+            </span>
+          ) : null}
+        </span>
+      )}
+    </div>
+  );
+}
 
 export function ItemEditor({ item, projects, source, a, compact }: { item: CalendarItem; projects: readonly string[]; source: CalendarStore; a: EditorActions; compact?: boolean }) {
   const { t } = useT();
@@ -62,9 +134,30 @@ export function ItemEditor({ item, projects, source, a, compact }: { item: Calen
     void a.edit(item, { title: v });
   };
   const patch = whenPatch(item, when);
+  // Numa vez de uma repetição, a data e as horas perguntam antes: só esta vez (`only`) ou a série (lead #35115).
+  const [ask, setAsk] = useState<WhenPatch | null>(null);
+  const askBox = useRef<HTMLDivElement>(null);
+  const commitWhen = (p: WhenPatch | null) => {
+    if (!p || !Object.keys(p).length) return;
+    if (!isOccurrence(item.id)) return void a.edit(item, p);
+    setAsk((was) => (was && JSON.stringify(was) === JSON.stringify(p) ? was : p));
+  };
+  const choose = (only: boolean) => {
+    const p = ask;
+    setAsk(null);
+    if (p) void a.edit(item, only ? { ...p, only: true } : p);
+  };
+  const cancelAsk = () => {
+    setAsk(null);
+    setWhen(fieldsOf(item));
+  };
+  // A pergunta recebe o foco: Enter escolhe "só esta vez", Tab passa para "a série".
+  useEffect(() => {
+    if (ask) askBox.current?.querySelector<HTMLButtonElement>("button")?.focus();
+  }, [ask]);
   const saveWhen = () => {
     if (!patch) return setWhen(fieldsOf(item));
-    if (Object.keys(patch).length) void a.edit(item, patch);
+    commitWhen(patch);
   };
   const saveText = () => {
     if (text === null || text === savedText.current) return;
@@ -169,13 +262,37 @@ export function ItemEditor({ item, projects, source, a, compact }: { item: Calen
               const allDay = e.target.checked;
               const next = { ...when, allDay, from: allDay ? "" : when.from, to: allDay ? "" : when.to };
               setWhen(next);
-              const p = whenPatch(item, next);
-              if (p && Object.keys(p).length) void a.edit(item, p);
+              commitWhen(whenPatch(item, next));
             }}
           />
           <span>{t("calendar.edit.allDay")}</span>
         </label>
       </fieldset>
+      {ask ? (
+        <div
+          ref={askBox}
+          className="kn-cal-ed-ask"
+          role="group"
+          aria-label={t("calendar.edit.scopeAsk")}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.stopPropagation();
+            e.nativeEvent.stopImmediatePropagation();
+            cancelAsk();
+          }}
+        >
+          <span>{t("calendar.edit.scopeAsk")}</span>
+          <button type="button" className="kn-cal-btn" data-scope="once" onClick={() => choose(true)}>
+            {t("calendar.edit.scopeOnce")}
+          </button>
+          <button type="button" className="kn-cal-btn" data-scope="series" onClick={() => choose(false)}>
+            {t("calendar.edit.scopeSeries")}
+          </button>
+          <button type="button" className="kn-cal-btn" data-scope="cancel" onClick={cancelAsk}>
+            {t("calendar.edit.scopeCancel")}
+          </button>
+        </div>
+      ) : null}
       {!patch ? (
         <p className="kn-cal-title-problem" role="alert">
           {t("calendar.edit.badWhen")}
@@ -193,15 +310,7 @@ export function ItemEditor({ item, projects, source, a, compact }: { item: Calen
           </select>
         </label>
       ) : null}
-      {compact ? (
-        <div className="kn-cal-chips" role="radiogroup" aria-label={t("calendar.notify.title")}>
-          {CALENDAR_NOTIFY.map((n) => (
-            <button type="button" role="radio" key={n} data-notify={n} aria-checked={item.notify === n} onClick={() => a.setNotify(item, n)}>
-              {t(`calendar.notify.${n}`)}
-            </button>
-          ))}
-        </div>
-      ) : null}
+      {compact ? <NotifyChips item={item} set={(n) => a.setNotify(item, n)} /> : null}
       {item.source ? (
         <label className="kn-cal-ed-row kn-cal-ed-text">
           <span>{t("calendar.edit.text")}</span>
