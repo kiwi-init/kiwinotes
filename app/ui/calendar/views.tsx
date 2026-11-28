@@ -7,7 +7,7 @@ import { type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactN
 import type { CalendarItem } from "../../src/shared/calendar.ts";
 import { useT } from "../src/i18n.ts";
 import { agendaHead, dayHead, timeRange, weekdayNames } from "./format.ts";
-import { allDayFit, fitColumns, itemsOfDay, layoutDay, type MoreRun, nowMinutes } from "./model.ts";
+import { allDayFit, clockOf, fitColumns, itemsOfDay, layoutDay, type MoreRun, nowMinutes } from "./model.ts";
 
 /** A altura de uma hora na grade, em px. */
 export const HOUR_PX = 48;
@@ -29,7 +29,14 @@ export const columnsThatFit = (px: number | null) => (px == null ? Infinity : Ma
 /** Quantos itens cabem num dia do Mês antes do "+n". */
 const MONTH_MAX = 3;
 
-export type DragMode = "move" | "resize";
+export type DragMode = "move" | "resize" | "resize-top";
+
+/** O rascunho do clique ou do arrastar no vazio (spec #34706, ponto 5): o dia e os minutos desde a meia-noite. */
+export interface Draft {
+  day: string;
+  from: number;
+  to: number;
+}
 
 /** O que as vistas avisam à tela. */
 export interface ItemHandlers {
@@ -37,6 +44,10 @@ export interface ItemHandlers {
   onLeave(): void;
   onPointerDown(e: ReactPointerEvent<HTMLElement>, item: CalendarItem, mode: DragMode): void;
   onOpen(item: CalendarItem, el: HTMLElement): void;
+  /** O botão apertado no vazio de uma coluna da grade, nos minutos desde a meia-noite. */
+  onSlotDown?(e: ReactPointerEvent<HTMLElement>, day: string, minute: number): void;
+  /** O clique no vazio de um dia do Mês. */
+  onEmptyDay?(day: string, el: HTMLElement): void;
 }
 
 export interface ItemState {
@@ -84,7 +95,11 @@ function ItemBox({ item, h, s, style, children, className = "" }: { item: Calend
 }
 
 /** A grade das horas: os dias em colunas, a faixa do dia todo em cima e a linha vermelha do agora. */
-export function TimeGrid({ days, items, today, now, h, s }: { days: string[]; items: CalendarItem[]; today: string; now: number; h: ItemHandlers; s: ItemState }) {
+/** Abaixo disto, a caixa tem uma linha só: o item curto e o rascunho curto (meia hora tem 21 px). */
+const SHORT_PX = 34;
+const draftHeight = (d: Draft) => Math.max(18, ((d.to - d.from) / 60) * HOUR_PX - 3);
+
+export function TimeGrid({ days, items, today, now, h, s, draft }: { days: string[]; items: CalendarItem[]; today: string; now: number; h: ItemHandlers; s: ItemState; draft?: Draft | null }) {
   const { t, locale } = useT();
   const scroller = useRef<HTMLDivElement>(null);
   const cols = { gridTemplateColumns: `52px repeat(${days.length}, minmax(0, 1fr))` };
@@ -167,8 +182,31 @@ export function TimeGrid({ days, items, today, now, h, s }: { days: string[]; it
             ))}
           </div>
           {days.map((d, di) => (
-            <div key={d} className="kn-cal-col" data-day={d} data-today={d === today ? "" : undefined}>
+            <div
+              key={d}
+              className="kn-cal-col"
+              data-day={d}
+              data-today={d === today ? "" : undefined}
+              onPointerDown={(e) => {
+                // Só o vazio da coluna: o item, as bordas e o rascunho têm o deles.
+                if (e.target !== e.currentTarget || !h.onSlotDown) return;
+                const top = e.currentTarget.getBoundingClientRect().top;
+                h.onSlotDown(e, d, ((e.clientY - top) / HOUR_PX) * 60);
+              }}
+            >
               <DayColumn day={d} items={items} fit={fit} last={di === days.length - 1} h={h} s={s} openMore={openMore} setOpenMore={setOpenMore} />
+              {draft && draft.day === d ? (
+                <div
+                  className={draftHeight(draft) < SHORT_PX ? "kn-cal-draft kn-cal-draft-short" : "kn-cal-draft"}
+                  style={{ top: (draft.from / 60) * HOUR_PX, height: draftHeight(draft) }}
+                  aria-hidden="true"
+                >
+                  <b>{t("calendar.draft")}</b>
+                  <span>
+                    {clockOf(draft.from)}–{clockOf(draft.to)}
+                  </span>
+                </div>
+              ) : null}
               {d === today && nowMin !== null ? <div className="kn-cal-now" style={{ top: (nowMin / 60) * HOUR_PX }} /> : null}
             </div>
           ))}
@@ -187,7 +225,7 @@ function DayColumn({ day, items, fit, last, h, s, openMore, setOpenMore }: { day
       {shown.map((p) => {
         const top = (p.top / 60) * HOUR_PX;
         const height = Math.max(18, ((p.bottom - p.top) / 60) * HOUR_PX - 3);
-        const short = height < 34;
+        const short = height < SHORT_PX;
         return (
           <ItemBox
             key={p.item.id}
@@ -199,6 +237,17 @@ function DayColumn({ day, items, fit, last, h, s, openMore, setOpenMore }: { day
           >
             <b>{p.item.title}</b>
             {short ? null : <span>{timeRange(p.item, t("calendar.allDay"), t("calendar.nextDay"))}{p.item.project ? ` · ${p.item.project}` : ""}</span>}
+            {/* No item curto (meia hora tem 21 px), o puxador de cima tomaria o lugar de arrastar: só a borda de baixo estica. */}
+            {p.item.readOnly || short ? null : (
+              <i
+                className="kn-cal-resize kn-cal-resize-top"
+                aria-label={t("calendar.resizeTop")}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  h.onPointerDown(e, p.item, "resize-top");
+                }}
+              />
+            )}
             {p.item.readOnly ? null : (
               <i
                 className="kn-cal-resize"
@@ -284,7 +333,7 @@ function MoreSlot({ run, open, last, h, s, onToggle }: { run: MoreRun; open: boo
 }
 
 /** O Mês: 6 semanas, de segunda a domingo, com até 3 itens por dia e o "+n". */
-export function MonthGrid({ days, anchor, items, today, h, s, onDay }: { days: string[]; anchor: string; items: CalendarItem[]; today: string; h: ItemHandlers; s: ItemState; onDay(day: string): void }) {
+export function MonthGrid({ days, anchor, items, today, h, s, onDay, draftDay }: { days: string[]; anchor: string; items: CalendarItem[]; today: string; h: ItemHandlers; s: ItemState; onDay(day: string): void; draftDay?: string | null }) {
   const { t, locale } = useT();
   const month = anchor.slice(0, 7);
   return (
@@ -298,7 +347,18 @@ export function MonthGrid({ days, anchor, items, today, h, s, onDay }: { days: s
         {days.map((d) => {
           const list = itemsOfDay(items, d);
           return (
-            <div key={d} className="kn-cal-cell" data-day={d} data-today={d === today ? "" : undefined} data-out={d.slice(0, 7) !== month ? "" : undefined}>
+            <div
+              key={d}
+              className="kn-cal-cell"
+              data-day={d}
+              data-today={d === today ? "" : undefined}
+              data-out={d.slice(0, 7) !== month ? "" : undefined}
+              data-drafting={draftDay === d ? "" : undefined}
+              onClick={(e) => {
+                // O vazio do dia cria nele (spec #34706, ponto 5); o número abre o Dia e o item abre o cartão.
+                if (e.target === e.currentTarget) h.onEmptyDay?.(d, e.currentTarget);
+              }}
+            >
               <button type="button" className="kn-cal-cell-n" onClick={() => onDay(d)}>
                 {Number(d.slice(8))}
               </button>
