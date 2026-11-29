@@ -6,7 +6,8 @@ import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type Poin
 
 import { type CalendarItem, dayCountOf } from "../../src/shared/calendar.ts";
 import { useT } from "../src/i18n.ts";
-import { agendaHead, dayHead, daysLater, timeRange, weekdayNames } from "./format.ts";
+import { hourLabel, timeText, useClock } from "./clock.ts";
+import { agendaHead, dayHead, daysLater, spokenItem, timeRange, weekdayNames } from "./format.ts";
 import { type BarPiece, barLanes, clockOf, fitColumns, isBar, itemsOfDay, layoutDay, type MoreRun, nowMinutes, stripFit } from "./model.ts";
 
 /** A altura de uma hora na grade, em px. */
@@ -79,7 +80,8 @@ function BarSlots({ pieces, h, s }: { pieces: readonly (BarPiece | null)[]; h: I
 }
 
 function ItemBox({ item, h, s, style, children, className = "", piece }: { item: CalendarItem; h: ItemHandlers; s: ItemState; style?: CSSProperties; children: ReactNode; className?: string; piece?: BarPiece }) {
-  const { t } = useT();
+  const { t, locale } = useT();
+  useClock();
   const line = item.source?.line;
   return (
     <div
@@ -99,7 +101,7 @@ function ItemBox({ item, h, s, style, children, className = "", piece }: { item:
       data-pulse={s.pulseId === item.id ? "" : undefined}
       data-done={item.done ? "" : undefined}
       data-readonly={item.readOnly ? "" : undefined}
-      aria-label={`${t(`calendar.kind.${item.kind}`)}: ${item.title}`}
+      aria-label={spokenItem(item, locale, t)}
       style={style}
       onMouseEnter={(e) => h.onEnter(item, e.currentTarget)}
       onMouseLeave={() => h.onLeave()}
@@ -210,7 +212,7 @@ export function TimeGrid({ days, items, today, now, h, s, draft }: { days: strin
           <div className="kn-cal-gutter">
             {Array.from({ length: 24 }, (_, hr) => (
               <span key={hr} className="kn-cal-hour" style={{ top: hr * HOUR_PX }}>
-                {hr ? `${String(hr).padStart(2, "0")}:00` : ""}
+                {hr ? hourLabel(hr, locale) : ""}
               </span>
             ))}
           </div>
@@ -406,7 +408,7 @@ export function MonthGrid({ days, anchor, items, today, h, s, onDay, draftDay }:
               {list.slice(0, room).map((i) => (
                 <ItemBox key={i.id} item={i} h={h} s={s} className="kn-cal-chip">
                   <b>{i.title}</b>
-                  {i.allDay ? null : <small>{i.start.slice(11, 16)}</small>}
+                  {i.allDay ? null : <small>{timeText(i.start.slice(11, 16), locale)}</small>}
                 </ItemBox>
               ))}
               {hidden ? (

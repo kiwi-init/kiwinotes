@@ -2,6 +2,7 @@
 // (com as sobreposições lado a lado), e a conta do arrastar e do esticar em passos de 15 min. A tela (Calendar.tsx)
 // só desenha o que sai daqui; os testes ficam em model.test.ts.
 
+import { clock } from "./clock.ts";
 import { addDays, CALENDAR_LIMITS, type CalendarItem, dayOf, dayTimeOf, lastDayOf, toMs } from "../../src/shared/calendar.ts";
 
 export const CALENDAR_VIEWS = ["day", "week", "month", "agenda"] as const;
@@ -24,19 +25,21 @@ export function weekday(day: string): number {
   return new Date(y, m - 1, d, 12).getDay();
 }
 
-/** A segunda-feira da semana do dia (a semana começa na segunda, como a da Início). */
-export const mondayOf = (day: string) => addDays(day, -((weekday(day) + 6) % 7));
+/** O 1º dia da semana do dia: a segunda, ou o que o sistema diz (`weekStart`, 0 é domingo; T34771, régua 7.3). */
+export const weekStartOf = (day: string, start = clock().weekStart) => addDays(day, -((weekday(day) - start + 7) % 7));
+/** A segunda-feira da semana do dia (a semana da Início, que não segue o sistema). */
+export const mondayOf = (day: string) => weekStartOf(day, 1);
 
 /** Os dias que uma vista mostra, do primeiro ao último, e o `to` (exclusivo) que vai ao `calendar.items`. */
 export function viewRange(view: CalendarView, anchor: string): { days: string[]; from: string; to: string } {
   let from: string;
   let n: number;
   if (view === "day") [from, n] = [anchor, 1];
-  else if (view === "week") [from, n] = [mondayOf(anchor), 7];
+  else if (view === "week") [from, n] = [weekStartOf(anchor), 7];
   else if (view === "agenda") [from, n] = [anchor, AGENDA_DAYS];
   else {
-    // O Mês: 6 semanas a partir da segunda que abre a semana do dia 1 (as bordas dos meses vizinhos aparecem).
-    from = mondayOf(`${anchor.slice(0, 7)}-01`);
+    // O Mês: 6 semanas a partir do dia que abre a semana do dia 1 (as bordas dos meses vizinhos aparecem).
+    from = weekStartOf(`${anchor.slice(0, 7)}-01`);
     n = 42;
   }
   const days = Array.from({ length: n }, (_, i) => addDays(from, i));

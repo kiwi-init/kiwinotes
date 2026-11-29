@@ -68,7 +68,7 @@ async function pieces(p: Page, scope: string, title: string) {
       return { id: e.dataset.id ?? "", x: r.x, y: r.y, w: r.width, first: "barFirst" in e.dataset, last: "barLast" in e.dataset, head: "barHead" in e.dataset, text: e.textContent ?? "", label: e.getAttribute("aria-label") ?? "" };
     }),
   );
-  return all.filter((b) => b.label.endsWith(title)).sort((a, b) => a.x - b.x);
+  return all.filter((b) => b.label.includes(`, ${title}, `)).sort((a, b) => a.x - b.x);
 }
 /** Os pedaços formam uma barra só: a mesma altura, encostados (no máximo a linha de 1 px entre os dias), o título só no 1º. */
 function oneBar(list: Awaited<ReturnType<typeof pieces>>, n: number, what: string) {
@@ -110,9 +110,13 @@ try {
       // numa linha; o show (22:00–02:00) fica na grade, nos dois dias.
       const strip = `${main} .kn-cal-allday`;
       oneBar(await pieces(p, strip, t.trip), 3, `${lang}: a viagem na Semana`);
+      // O nome lido da barra diz as duas pontas (T34771, régua 6.2).
+      const tripName = (await pieces(p, strip, t.trip))[0]!.label;
+      const ends = lang === "pt" ? [`, de terça-feira, 1 de dezembro a quinta-feira, 3 de dezembro, dia todo`] : [`, from Tuesday, December 1 to Thursday, December 3, all day`];
+      assert.ok(tripName.endsWith(ends[0]!), `${lang}: o nome lido da viagem: ${tripName}`);
       oneBar(await pieces(p, strip, t.shift), 3, `${lang}: o plantão na Semana`);
       // O gato do aviso aparece uma vez por barra, no pedaço do título, e não em cada dia.
-      assert.equal(await p.locator(`${strip} .kn-cal-bar[aria-label$="${t.trip}"] .kn-cal-kiwi-mark`).count(), 1, `${lang}: o gato do aviso só no 1º pedaço`);
+      assert.equal(await p.locator(`${strip} .kn-cal-bar[aria-label*=", ${t.trip}, "] .kn-cal-kiwi-mark`).count(), 1, `${lang}: o gato do aviso só no 1º pedaço`);
       const tripY = (await pieces(p, strip, t.trip))[0]!.y;
       const shiftY = (await pieces(p, strip, t.shift))[0]!.y;
       assert.notEqual(Math.round(tripY), Math.round(shiftY), `${lang}: as duas barras se cruzam no dia ${d(1)}, e cada uma tem a sua linha`);
@@ -124,7 +128,7 @@ try {
       );
       // Só o 1º pedaço entra no Tab.
       assert.deepEqual(
-        await p.locator(`${strip} .kn-cal-bar[aria-label$="${t.trip}"]`).evaluateAll((els) => els.map((e) => e.getAttribute("tabindex"))),
+        await p.locator(`${strip} .kn-cal-bar[aria-label*=", ${t.trip}, "]`).evaluateAll((els) => els.map((e) => e.getAttribute("tabindex"))),
         ["0", "-1", "-1"],
         `${lang}: só o 1º pedaço da viagem entra no Tab`,
       );
@@ -133,7 +137,7 @@ try {
       checks.push(`${lang}: na Semana, a viagem (3 dias) e o plantão (28 h) são barras de 3 pedaços encostados, cada uma na sua linha; o show de 22:00–02:00 fica na grade`);
 
       // O cartão diz o 1º e o último dia.
-      await p.locator(`${strip} .kn-cal-bar[aria-label$="${t.trip}"]`).first().hover();
+      await p.locator(`${strip} .kn-cal-bar[aria-label*=", ${t.trip}, "]`).first().hover();
       const card = p.locator(`${pane} .kn-cal-card .kn-cal-when`);
       await card.waitFor();
       assert.match((await card.textContent()) ?? "", lang === "pt" ? /Ter, 1 de dez – Qui, 3 de dez · dia todo/ : /Tue, Dec 1 – Thu, Dec 3 · all day/, `${lang}: o cartão diz os dias`);
@@ -169,7 +173,7 @@ try {
 
       // O "Até o dia" do editor estica a viagem até o domingo.
       await p.mouse.move(2, 2);
-      await p.locator(`${strip} .kn-cal-bar[aria-label$="${t.trip}"]`).first().hover();
+      await p.locator(`${strip} .kn-cal-bar[aria-label*=", ${t.trip}, "]`).first().hover();
       await p.locator(`${pane} .kn-cal-card .kn-cal-edit`).click();
       const toDay = `${pane} .kn-cal-card .kn-cal-editor input[name="toDay"]`;
       await p.waitForSelector(toDay);
@@ -177,15 +181,12 @@ try {
       await p.fill(toDay, d(4));
       await p.keyboard.press("Enter");
       await until(async () => (await lineOf(t.trip)).includes(`@ ${d(1)}..${d(4)}`), `${lang}: o Até o dia`);
-      // O editor fica aberto depois de gravar. O Esc num campo sai da edição, mas o cartão fica na tela até o ponteiro
-      // passar por ele e sair (o hideCard do Esc vê o foco ainda no campo; a correção é outra task): o ponteiro entra no
-      // cartão e sai, para ele não cobrir as barras dos próximos passos.
+      // O editor fica aberto depois de gravar. O Esc num campo fecha o cartão na hora (T35642), e ele não cobre as barras
+      // dos próximos passos.
       await p.locator(toDay).focus();
       await p.keyboard.press("Escape");
-      await p.waitForSelector(`${pane} .kn-cal-card[data-editing]`, { state: "detached", timeout: 5_000 });
-      await p.locator(`${pane} .kn-cal-card`).hover();
-      await p.mouse.move(2, 2);
       await p.waitForSelector(`${pane} .kn-cal-card`, { state: "detached", timeout: 5_000 });
+      await p.mouse.move(2, 2);
       await until(async () => (await pieces(p, strip, t.trip)).length === 4, `${lang}: a barra com 4 dias`);
       oneBar(await pieces(p, strip, t.trip), 4, `${lang}: a viagem esticada`);
       checks.push(`${lang}: o Até o dia do editor estica a viagem: ${(await lineOf(t.trip)).trim()}`);
@@ -246,7 +247,7 @@ try {
       await next.click();
       await next.click();
       await next.click();
-      const piece = p.locator(`${main} .kn-cal-allday-cell[data-day="${d(3)}"] .kn-cal-bar[aria-label$="${t.shift}"]`);
+      const piece = p.locator(`${main} .kn-cal-allday-cell[data-day="${d(3)}"] .kn-cal-bar[aria-label*=", ${t.shift}, "]`);
       await piece.waitFor();
       assert.equal((await piece.locator("b").first().textContent())?.trim(), t.shift, `${lang}: no Dia, o pedaço do plantão tem o título`);
       assert.equal(await p.locator(`${main} .kn-cal-col[data-day="${d(3)}"] .kn-cal-item:has-text("${t.shift}")`).count(), 0, `${lang}: no Dia, o plantão não está na grade`);

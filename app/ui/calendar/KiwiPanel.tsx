@@ -10,6 +10,7 @@ import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo
 import { type CalendarItem, type CalendarItems, type CalendarUpdate, notifyText } from "../../src/shared/calendar.ts";
 import { suggestion } from "../../src/shared/calendar-kiwi.ts";
 import { useT } from "../src/i18n.ts";
+import { timeText, useClock } from "./clock.ts";
 import { type CalendarFilter, NO_FILTER, passes } from "./filter.ts";
 import { answerYes, dismissedStore, dropStart, dropUpdate, panelRange, todayItems } from "./kiwi-panel.ts";
 import type { CalendarStore } from "./source.ts";
@@ -64,6 +65,7 @@ export function KiwiPanel({
   filter?: CalendarFilter;
 }) {
   const { t, locale } = useT();
+  useClock();
   const [data, setData] = useState<CalendarItems | null>(initial);
   const [dismissed] = useState(() => dismissedStore(given === undefined ? storage() : given));
   const [hidden, setHidden] = useState(() => dismissed.keys());
@@ -183,7 +185,7 @@ export function KiwiPanel({
           <ul>
             {day.map((i) => (
               <li key={i.id} data-kind={i.kind} data-id={i.id} data-done={i.done ? "" : undefined}>
-                <span className="kn-cal-kiwi-tm">{i.allDay ? t("calendar.allDay") : i.start.slice(11, 16)}</span>
+                <span className="kn-cal-kiwi-tm">{i.allDay ? t("calendar.allDay") : timeText(i.start.slice(11, 16), locale)}</span>
                 <i className="kn-cal-kiwi-dot" />
                 <span className="kn-cal-kiwi-name">
                   {i.title}

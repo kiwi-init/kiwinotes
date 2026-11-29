@@ -2,6 +2,8 @@
 
 import { CALENDAR_REPEATS, type CalendarItem, lastDayOf, type CalendarRepeat, type CalendarRepeatPreset, repeatRule } from "../../src/shared/calendar.ts";
 import type { Params, TextKey } from "../../src/shared/i18n/index.ts";
+import { appLocale } from "../src/i18n.ts";
+import { clock, timeText } from "./clock.ts";
 import type { CalendarView } from "./model.ts";
 
 type Locale = "pt" | "en";
@@ -35,11 +37,12 @@ export function dayHead(day: string, l: Locale): { weekday: string; n: number } 
   return { weekday: cap(clean(fmt(l, { weekday: "short" }).format(at(day)))), n: Number(day.slice(8)) };
 }
 
-/** Os nomes curtos dos dias, de segunda a domingo (a cabeça do Mês). */
-export const weekdayNames = (l: Locale) =>
-  ["2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-28", "2026-11-29"].map((d) => dayHead(d, l).weekday);
+/** Os nomes curtos dos dias, a partir do que abre a semana no sistema (a cabeça do Mês e os dias da repetição; T34771). */
+export const weekdayNames = (l: Locale, start = clock().weekStart) =>
+  Array.from({ length: 7 }, (_, i) => dayHead(`2026-11-${String(22 + ((start + i) % 7)).padStart(2, "0")}`, l).weekday);
 
-const hm = (v: string) => v.slice(11, 16);
+/** A hora de um `start`/`end`, como o sistema mostra (12 h ou 24 h; T34771, régua 7.2). */
+const hm = (v: string) => timeText(v.slice(11, 16), appLocale().locale);
 
 /** Quantos dias depois do começo o fim cai (0 no mesmo dia; 1 em 22:00–02:00 ou no item de 24 h, 11:00–11:00). */
 export const daysLater = (item: Pick<CalendarItem, "start" | "end">) =>
@@ -94,5 +97,31 @@ export function repeatLabel(rep: CalendarRepeat, l: Locale, t: (key: TextKey, pa
   if (r.days.length) parts.push(weekdayList(r.days, l, t("calendar.repeat.and")));
   if (r.until) parts.push(t("calendar.repeat.until", { date: shortDate(r.until, l) }));
   else if (r.count !== null) parts.push(t("calendar.repeat.times", { n: r.count }));
+  return parts.join(", ");
+}
+
+/**
+ * O nome que o VoiceOver lê de um item (T34771, régua 6.2): o tipo, o título, o dia e a hora, como o Google e o Mac:
+ * "Pendência, Revisar o orçamento, sábado, 28 de novembro, das 10:00 às 11:30". Sem o "·" e o "–", que o leitor de
+ * tela soletra.
+ */
+export function spokenItem(
+  item: Pick<CalendarItem, "kind" | "title" | "start" | "end" | "allDay" | "done">,
+  l: Locale,
+  t: (key: TextKey, params?: Params) => string,
+): string {
+  const long = (d: string) => fmt(l, { weekday: "long", day: "numeric", month: "long" }).format(at(d));
+  const first = item.start.slice(0, 10);
+  // Vários dias (T34781): o dia todo diz o primeiro e o último; o de hora, o dia de cada ponta.
+  const last = item.allDay ? lastDayOf(item) : (item.end?.slice(0, 10) ?? first);
+  const when = item.allDay
+    ? [last > first ? t("calendar.spoken.days", { from: long(first), to: long(last) }) : long(first), t("calendar.allDay")]
+    : !item.end
+      ? [long(first), t("calendar.spoken.at", { time: hm(item.start) })]
+      : last > first
+        ? [t("calendar.spoken.fromToDays", { from: hm(item.start), fromDay: long(first), to: hm(item.end), toDay: long(last) })]
+        : [long(first), t("calendar.spoken.fromTo", { from: hm(item.start), to: hm(item.end) })];
+  const parts = [t(`calendar.kind.${item.kind}`), item.title, ...when];
+  if (item.done) parts.push(t("calendar.spoken.done"));
   return parts.join(", ");
 }
