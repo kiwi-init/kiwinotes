@@ -81,6 +81,11 @@ jobs:
           echo "latest $latest, rehearsal $version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      # O release.ts exige a mesma versão no app e no package.json, como o release carimba a do tag (o 1º run caiu
+      # aqui: "the app says 2026.11.18-ensaio, package.json 2026.11.14", run 46280759679).
+      - name: Stamp the rehearsal version
+        run: bun scripts/update-rehearsal.ts stamp "${{ steps.version.outputs.version }}" package.json
+
       - name: Build
         env:
           KIWI_HELPER_CACHED: ${{ steps.helper.outputs.cache-hit == 'true' && '1' || '' }}
