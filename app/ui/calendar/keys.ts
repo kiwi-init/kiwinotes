@@ -11,6 +11,7 @@ export type CalendarKeyAction =
   | { type: "view"; view: CalendarView }
   | { type: "new" }
   | { type: "goto" }
+  | { type: "search" }
   | { type: "help" };
 
 /** Cada tecla e a vista dela. O `y` (o Ano) só vale quando a vista existir (T34785). */
@@ -44,6 +45,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: ["Y"], group: "calendar", label: "calendar.keys.year", view: "year" },
   { keys: ["C"], group: "calendar", label: "calendar.keys.new" },
   { keys: ["G"], group: "calendar", label: "calendar.keys.goto" },
+  { keys: ["/"], group: "calendar", label: "calendar.keys.search" },
   { keys: ["?"], group: "calendar", label: "calendar.keys.help" },
   { keys: ["⌘Z"], group: "calendar", label: "calendar.keys.undo" },
   { keys: ["⇧⌘Z", "⌘Y"], group: "calendar", label: "calendar.keys.redo" },
@@ -95,6 +97,8 @@ export function calendarKey(e: KeyLike): CalendarKeyAction | null {
   if (isTypingTarget(e.target)) return null;
   // O `?` sai com o Shift (no ABNT2 e no americano); as letras, só sem ele: o ⇧T não é o T.
   if (e.key === "?") return { type: "help" };
+  // O `/` da busca (T34778), como no Google Agenda: com ou sem o Shift, que muda de teclado para teclado.
+  if (e.key === "/") return { type: "search" };
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
     const t = e.target as Element | null;
     if (e.shiftKey || (t && typeof t.closest === "function" && t.closest(ARROW_OWNERS))) return null;

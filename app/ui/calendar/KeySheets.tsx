@@ -6,8 +6,8 @@ import { type KeyboardEvent as ReactKeyboardEvent, type RefObject, useEffect, us
 import { useT } from "../src/i18n.ts";
 import { shownShortcuts } from "./keys.ts";
 
-/** Fecha com o clique fora e devolve o foco para onde estava ao abrir. */
-function useSheet(box: RefObject<HTMLElement | null>, onClose: () => void) {
+/** Fecha com o clique fora e devolve o foco para onde estava ao abrir (também a busca, T34778). */
+export function useSheet(box: RefObject<HTMLElement | null>, onClose: () => void) {
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     const down = (e: PointerEvent) => {
