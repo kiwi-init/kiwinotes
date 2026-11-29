@@ -1336,6 +1336,4 @@ function ProjectPicker({ projects, filter, onChange }: { projects: readonly stri
   );
 }
 
-/** O fim do dia de hoje (o "+ Novo" sugere a próxima hora cheia). */
-export const nextHour = (now = new Date()) => `${String(Math.min(23, now.getHours() + 1)).padStart(2, "0")}:00`;
 export { addDays };

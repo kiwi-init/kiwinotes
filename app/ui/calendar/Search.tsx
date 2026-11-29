@@ -3,7 +3,6 @@
 // com ↑ e ↓, e o Enter ou o clique vão até o item e o abrem (quem abre é a tela, pelo `onPick`). Como as outras folhas,
 // leva o foco, fecha com o Esc e com o clique fora, e devolve o foco para onde estava.
 
-import { nowOf } from "./source.ts";
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useId, useRef, useState } from "react";
 
 import { CALENDAR_LIMITS, type CalendarItem, type CalendarSearchResult } from "../../src/shared/calendar.ts";
@@ -11,6 +10,7 @@ import { useT } from "../src/i18n.ts";
 import { NO_TEXT_ASSIST } from "../src/textAssist.ts";
 import { whenLine } from "./format.ts";
 import { useSheet } from "./KeySheets.tsx";
+import { nowOf } from "./source.ts";
 
 /** A espera depois da última tecla antes de buscar: cada letra não vira uma leitura de todas as notas. */
 export const SEARCH_WAIT_MS = 120;
