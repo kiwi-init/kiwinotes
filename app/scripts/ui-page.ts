@@ -65,6 +65,11 @@ export interface PageOptions {
    * relógios longos com `page.clock.fastForward` (o de 45 s + 15 s do balão, spec #32534).
    */
   clock?: boolean;
+  /**
+   * O relógio de verdade da página começa nesta hora (ms) e anda normal (T35893): para provar que um roteiro não depende
+   * do dia nem da hora em que roda, como num domingo ou às 23:59:50.
+   */
+  clockTime?: number;
 }
 
 export interface PageReport {
@@ -251,7 +256,7 @@ function engineShim(contract: { version: string; capabilities: string[] }) {
 }
 
 /** Os eventos do engine que vão à página (os `UiEvents` do contrato). */
-const PAGE_EVENTS = new Set(["notes.folderChanged", "notes.changed", "files.changed", "history.added", "history.changed", "settings.changed", "app.localeChanged", "meetings.live", "agent.status", "agent.turn", "agent.wrote", "agent.activityChanged", "projects.changed", "agent.questionChanged", "kiwicat.where", "agent.noticeChanged", "agent.usageChanged", "agent.voice", "agent.proposalsChanged", "agent.memoryChanged", "agent.routine", "hub.navigate", "agent.speech"]);
+const PAGE_EVENTS = new Set(["notes.folderChanged", "notes.changed", "files.changed", "history.added", "history.changed", "settings.changed", "app.localeChanged", "meetings.live", "agent.status", "agent.turn", "agent.wrote", "agent.activityChanged", "projects.changed", "agent.questionChanged", "kiwicat.where", "agent.noticeChanged", "agent.usageChanged", "agent.voice", "agent.proposalsChanged", "agent.memoryChanged", "agent.routine", "hub.navigate", "agent.speech", "calendar.changed"]);
 
 /**
  * Abre a janela: build, servidor, contexto (escala, tema, tamanho, movimento), a ponte ao engine e a espera pelo
@@ -315,7 +320,7 @@ export async function openWindow(browser: Browser, ctx: UiContext, opts: PageOpt
     });
     await context.addInitScript(engineShim, { version: UI_CONTRACT_VERSION, capabilities: [...UI_CAPABILITIES] });
     if (opts.init) await context.addInitScript(opts.init);
-    if (opts.clock) await context.clock.install();
+    if (opts.clock || opts.clockTime !== undefined) await context.clock.install(opts.clockTime !== undefined ? { time: opts.clockTime } : undefined);
 
     const p = await context.newPage();
     // Uma janela a mais (target=_blank que escapou do window.open) fecha na hora; o link fica no relatório.

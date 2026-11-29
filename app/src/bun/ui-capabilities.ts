@@ -9,7 +9,7 @@ import { isSpellingLanguage, isSpellingWord, NO_SPELLING, spellingResult, type S
 
 import type { AppAbout, DictionaryTerm, HistoryEntry, HistoryPage, HubSection, Snippet, UiAppearance, UiStatus, UpdatesView,
 } from "../shared/ui-contract.ts";
-import { CLIPBOARD_MAX_CHARS, UI_CAPABILITIES, type UiCapabilities, type UiCapability,
+import { AGENT_ASK_ORIGINS, type AgentAskOrigin, CLIPBOARD_MAX_CHARS, UI_CAPABILITIES, type UiCapabilities, type UiCapability,
 } from "../shared/ui-contract.ts";
 import { aliasWarnings, aliasWarningText } from "../store/aliasCheck.ts";
 import { MAX_TERMS, sanitizeTerms } from "../store/dictionary.ts";
@@ -33,8 +33,9 @@ import { isCustomRoutineId, isRoutineKind, isRoutineTime, ROUTINE_KINDS, routine
 import { type AppSettings, MAX_PINNED, type SettingsPatch,
 } from "../store/settings.ts";
 import { filePath, folderPath, notePath, VaultError } from "../notes/paths.ts";
-import type { CalendarCreate, CalendarUpdate } from "../shared/calendar.ts";
-import { CalendarError, calendarService, type CalendarVault } from "./calendar.ts";
+import type { CalendarCreate, CalendarDelete, CalendarDuplicate, CalendarUndo, CalendarUpdate } from "../shared/calendar.ts";
+import { DEFAULT_CLOCK, type SystemClock } from "../shared/system-clock.ts";
+import { CalendarError, calendarService, type CalendarToday, type CalendarVault } from "./calendar.ts";
 import { type AttachmentData, type Attachments, attachmentsFolder,
 } from "../notes/attachments.ts";
 import { openMode } from "../shared/attachments.ts";
@@ -153,6 +154,10 @@ export interface CapabilityDeps {
    * fica em português.
    */
   systemLanguages?(): readonly string[];
+  /** A hora e a semana do macOS (1.116.0, T34771). Sem isto (os testes), 24 h e a segunda. */
+  systemClock?(): SystemClock;
+  /** O "hoje" do Calendário, `AAAA-MM-DD`. Sem isto (o app), o relógio; o headless fixa com `KIWI_TODAY` (T35893). */
+  calendarToday?: CalendarToday;
   /** O idioma do app mudou (1.104.0): o `app.localeChanged` para todas as janelas. Sem isto (testes), nada. */
   localeChanged?(locale: AppLocale): void;
   /** "Salvar diagnóstico" (T5350). Sem isto (testes), o `diagnostics.save` dá E_NO_DIAGNOSTICS. */
@@ -186,6 +191,7 @@ export interface CapabilityDeps {
     | "onExternalMoves" | "existing" | "tags" | "templates" | "notesContaining" | "onOtherFiles" | "root"
     | "daily" | "createFromLink" | "unlinkedMentions" | "linkMentions" | "trashList" | "trashEmpty" | "locateFile" | "embed"
     | "getCanvas" | "saveCanvas" | "createCanvas" | "renameCanvas" | "readFile" | "saveFile" | "createFile" | "deleteFile" | "renameFile"
+    | "freeNotePath"
   > &
     // O inode de cada nota (spec #9874): sem ele (os vaults de mentira), o projeto só segue o que o watcher viu. Sem o
     // `folderList` (spec #12918), o `notes.folders` tira as pastas do `list()`. Sem o `saveFileBytes` (T21107), a planilha e o docx (T21152) não gravam.
@@ -415,7 +421,7 @@ export function uiCapabilities(deps: CapabilityDeps,
     const live = deps.meetings?.live() ?? NOT_RECORDING;
     const { locale } = appLocale((await deps.settings.load()).language, deps.systemLanguages?.() ?? []);
     return { notes, meetings: deps.meetingsVault ? await deps.meetingsVault() : notes, liveSession: live.recording ? live.session : null, locale };
-  });
+  }, deps.calendarToday);
   /** O erro do Calendário com o código dele, para a tela (E_CONFLICT: ler de novo). */
   const cal = async <T>(run: () => Promise<T>): Promise<T> => {
     try {
@@ -976,6 +982,10 @@ export function uiCapabilities(deps: CapabilityDeps,
     "app.locale": async (args) => {
       noArgs(args, "app.locale");
       return appLocale((await deps.settings.load()).language, deps.systemLanguages?.() ?? []);
+    },
+    "app.clock": (args) => {
+      noArgs(args, "app.clock");
+      return deps.systemClock?.() ?? DEFAULT_CLOCK;
     },
     "diagnostics.save": async (args) => {
       noArgs(args, "diagnostics.save");
@@ -1741,17 +1751,37 @@ export function uiCapabilities(deps: CapabilityDeps,
       const a = fields(args, "calendar.items", ["from", "to"]);
       return cal(() => calendar.items({ from: a.from as string, to: a.to as string }));
     },
+    "calendar.search": async (args) => {
+      const a = fields(args, "calendar.search", ["query"]);
+      return cal(() => calendar.search({ query: a.query as string }));
+    },
     "calendar.create": async (args) => {
-      const a = fields(args, "calendar.create", ["kind", "title", "project", "start", "end", "allDay", "notify", "repeat"]);
+      const a = fields(args, "calendar.create", ["kind", "title", "project", "start", "end", "allDay", "notify", "repeat", "undo"]);
       return cal(() => calendar.create(a as unknown as CalendarCreate));
     },
+    "calendar.freeName": async (args) => {
+      const a = fields(args, "calendar.freeName", ["project", "title"]);
+      return cal(() => calendar.freeName({ project: (a.project ?? null) as string | null, title: a.title as string }));
+    },
     "calendar.update": async (args) => {
-      const a = fields(args, "calendar.update", ["id", "title", "start", "end", "allDay", "done", "notify", "kind", "repeat", "only"]);
+      const a = fields(args, "calendar.update", ["id", "title", "start", "end", "allDay", "done", "notify", "kind", "repeat", "only", "project", "text", "undo"]);
       return cal(() => calendar.update(a as unknown as CalendarUpdate));
+    },
+    "calendar.duplicate": async (args) => {
+      const a = fields(args, "calendar.duplicate", ["id", "undo"]);
+      return cal(() => calendar.duplicate(a as unknown as CalendarDuplicate));
     },
     "calendar.source": async (args) => {
       const a = fields(args, "calendar.source", ["id"]);
       return cal(() => calendar.source(a.id));
+    },
+    "calendar.delete": async (args) => {
+      const a = fields(args, "calendar.delete", ["id", "only"]);
+      return cal(() => calendar.delete(a as unknown as CalendarDelete));
+    },
+    "calendar.restore": async (args) => {
+      const a = fields(args, "calendar.restore", ["id", "path", "at", "removed", "added", "prev", "gone"]);
+      return cal(() => calendar.restore(a as unknown as CalendarUndo));
     },
     "meetings.list": async (args) => {
       noArgs(args, "meetings.list");
@@ -1798,9 +1828,11 @@ export function uiCapabilities(deps: CapabilityDeps,
       return agentCall((agent) => agent.startDownload());
     },
     "agent.ask": (args) => {
-      const { text } = fields(args, "agent.ask", ["text"]);
+      const { text, origin } = fields(args, "agent.ask", ["text", "origin"]);
       if (typeof text !== "string") throw bad("agent.ask: text must be a string");
-      return agentCall((agent) => agent.ask(text));
+      // De onde veio (T35285): a barra do Calendário marca o dela, e a resposta fica só nela.
+      if (origin !== undefined && !AGENT_ASK_ORIGINS.includes(origin as AgentAskOrigin)) throw bad(`agent.ask: origin must be one of ${AGENT_ASK_ORIGINS.join(", ")}`);
+      return agentCall((agent) => agent.ask(text, origin === undefined ? {} : { origin: origin as AgentAskOrigin }));
     },
     "agent.cancel": (args) => {
       noArgs(args, "agent.cancel");

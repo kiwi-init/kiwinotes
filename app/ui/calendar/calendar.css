@@ -2,6 +2,9 @@
    (`lab/calendario-propostas/proto.html`): caixas arredondadas só com o fundo na cor do tipo, sem barra do lado. */
 
 .kn-cal {
+  /* As camadas do Calendário (o painel largo, os cartões, os menus) ficam dentro dele: o Kiwi e o balão do hub,
+     que vêm depois, sempre por cima (T34741). */
+  isolation: isolate;
   --cal-meeting: #6e9cf7;
   --cal-reminder: #fbbf24;
   --cal-task: #c084fc;
@@ -45,6 +48,17 @@
   gap: 6px;
   margin-bottom: 8px;
 }
+/*
+ * Sem lugar para a caixa do Kiwi na mesma linha (T35144, `toolFits` do model.ts), a barra quebra: o título, as setas e
+ * a caixa do Kiwi em cima, as vistas e o "+ Novo" embaixo, à direita. Nada fica por cima de nada nem cortado.
+ */
+.kn-cal-tool-break { display: none; }
+.kn-cal[data-tool-wrap] .kn-cal-tool { flex-wrap: wrap; row-gap: 8px; }
+.kn-cal[data-tool-wrap] .kn-cal-tool-break { display: block; flex-basis: 100%; height: 0; }
+.kn-cal[data-tool-wrap] .kn-cal-ask-slot { flex: 1 1 0; min-width: 220px; }
+.kn-cal[data-tool-wrap] .kn-cal-ask-slot .kn-cal-ask { flex: 1 1 auto; max-width: none; margin-right: 0; }
+.kn-cal[data-tool-wrap] .kn-cal-views { margin-left: auto; }
+.kn-cal[data-tool-wrap] .kn-cal-sp { display: none; }
 .kn-cal-title {
   font-size: 20px;
   font-weight: 650;
@@ -207,9 +221,70 @@
   transition: flex-basis var(--slow, 0.5s) var(--ease, ease);
 }
 .kn-cal-side:empty { display: none; }
-/* Com o painel largo aberto, a grade cede o lugar dele; na volta, tudo contrai ao mesmo tempo. */
+/*
+ * Com o painel largo aberto (T34741), o painel do Kiwi estica embaixo dele até a largura dele, e a grade vai até a
+ * folga de sempre (o gap) antes do painel, sem faixa vazia. Sem o painel do Kiwi, a grade cede o lugar pela margem.
+ * Na ida e na volta, a grade e o painel do Kiwi mudam no mesmo passo do painel largo.
+ */
 .kn-cal-main { transition: margin-right 0.55s cubic-bezier(.2,.8,.2,1); }
-.kn-cal[data-wide] .kn-cal-main { margin-right: min(540px, calc(100% - 40px)); }
+.kn-cal[data-panel] .kn-cal-side { transition: flex-basis 0.55s cubic-bezier(.2,.8,.2,1); }
+.kn-cal[data-wide] .kn-cal-side { flex-basis: min(540px, 100%); }
+.kn-cal[data-wide] .kn-cal-main { margin-right: calc(min(540px, 100%) + 14px); }
+.kn-cal[data-wide] .kn-cal-main:has(~ .kn-cal-side:not(:empty)) { margin-right: 0; }
+
+/*
+ * Na janela estreita (9.4, T34741, `kiwiSideFits` do model.ts), o painel do Kiwi recolhe e a grade fica com o corpo
+ * todo, como no Google Agenda e no Teams. O botão do Kiwi, na barra, o abre por cima da grade, à direita, abaixo do
+ * painel largo e dos cartões. Arrastando uma pendência dele, ele some do caminho para a grade receber o item.
+ */
+.kn-cal-legend > .kn-cal-kiwi-toggle {
+  margin-left: auto;
+  padding: 3px 10px 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+}
+.kn-cal-legend > .kn-cal-kiwi-toggle[aria-expanded="true"] {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+}
+.kn-cal[data-compact] .kn-cal-body { position: relative; }
+.kn-cal[data-compact] .kn-cal-side { display: none; }
+.kn-cal[data-compact][data-kiwi-open] .kn-cal-side {
+  display: block;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 15;
+  width: min(288px, 100%);
+  box-sizing: border-box;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--bg);
+  box-shadow: var(--shadow-float, 0 18px 50px rgb(0 0 0 / 0.35));
+  transition: opacity 0.15s ease;
+  animation: kn-cal-side-in 0.18s ease-out;
+}
+.kn-cal[data-compact][data-kiwi-open] .kn-cal-side:has(.kn-cal-kiwi[data-dragging]) { opacity: 0; pointer-events: none; }
+@keyframes kn-cal-side-in {
+  from { opacity: 0; transform: translateX(12px); }
+}
+/* Recolhido, o painel do Kiwi não guarda lugar: com o painel largo, a grade cede pela margem. */
+.kn-cal[data-compact][data-wide] .kn-cal-main,
+.kn-cal[data-compact][data-wide] .kn-cal-main:has(~ .kn-cal-side:not(:empty)) { margin-right: calc(min(540px, 100%) + 14px); }
+
+/*
+ * A janela estreita com o painel largo (T35144, `wideCoversGrid` do model.ts): ao lado dele, a grade ficaria com menos
+ * de 300 px e as cabeças dos dias umas sobre as outras. Então o painel largo vai por cima da grade, e ela não muda.
+ */
+.kn-cal[data-wide][data-wide-over] .kn-cal-main,
+.kn-cal[data-wide][data-wide-over] .kn-cal-main:has(~ .kn-cal-side:not(:empty)),
+.kn-cal[data-compact][data-wide][data-wide-over] .kn-cal-main,
+.kn-cal[data-compact][data-wide][data-wide-over] .kn-cal-main:has(~ .kn-cal-side:not(:empty)) { margin-right: 0; }
+.kn-cal[data-wide][data-wide-over] .kn-cal-side { flex-basis: var(--cal-side); }
 
 /* ---------------------------------------------------------------- os itens */
 .kn-cal-item {
@@ -278,11 +353,20 @@
 .kn-cal-allday-label { font-size: 10px; color: var(--text-3); padding: 6px 4px; text-align: right; }
 .kn-cal-allday-cell { display: flex; flex-direction: column; gap: 2px; padding: 3px; border-left: 1px solid var(--cal-line); }
 .kn-cal-chip { padding: 2px 7px; border-radius: 7px; font-size: 12px; }
+/* As barras de vários dias (T34781, régua 10.4): um pedaço por dia, na mesma linha em todos os dias da barra. O pedaço
+   que continua no dia do lado perde a curva daquele lado e encosta na borda do dia. */
+.kn-cal-bar:not([data-bar-first]) { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -4px; }
+.kn-cal-bar:not([data-bar-last]) { border-top-right-radius: 0; border-bottom-right-radius: 0; margin-right: -4px; }
+.kn-cal-allday-cell .kn-cal-bar:not([data-bar-first]) { margin-left: -3px; }
+.kn-cal-allday-cell .kn-cal-bar:not([data-bar-last]) { margin-right: -3px; }
+.kn-cal-bar-gap { visibility: hidden; box-sizing: border-box; flex: none; }
+.kn-cal-bar-gap b { display: block; font-weight: 600; }
 .kn-cal-scroll { flex: 1; overflow: auto; min-height: 0; }
 .kn-cal-hours {
   position: relative;
   background-image: linear-gradient(var(--cal-line) 1px, transparent 1px);
-  background-size: 100% 48px;
+  /* A altura da hora (T34768): a grade a põe no style, e a pinça e o ⌘+ e ⌘− a mudam. */
+  background-size: 100% var(--cal-hour, 48px);
 }
 .kn-cal-gutter { position: relative; }
 .kn-cal-hour {
@@ -296,9 +380,45 @@
 .kn-cal-col { position: relative; border-left: 1px solid var(--cal-line); }
 .kn-cal-col[data-today] { background: color-mix(in srgb, var(--accent) 4%, transparent); }
 .kn-cal-block { position: absolute; font-size: 12px; }
-/* A cascata: a caixa de cima ganha um contorno da cor do fundo, para a borda dela se ver sobre a de baixo. */
-.kn-cal-block[data-depth] { box-shadow: 0 0 0 1.5px var(--surface), var(--shadow-1, 0 1px 3px rgb(0 0 0 / 0.25)); }
-.kn-cal-block[data-depth]:hover { box-shadow: 0 0 0 1.5px var(--c); }
+/* O "+N" de um grupo que não cabe lado a lado (ponto 9, spec #34706): ocupa a última coluna e abre a lista dos outros. */
+.kn-cal-more { position: absolute; z-index: 2; }
+.kn-cal-more[data-open] { z-index: 6; }
+.kn-cal-more-btn {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  width: 100%;
+  height: 100%;
+  min-height: 18px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 3px 0;
+  border: 1px dashed var(--cal-line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text) 5%, var(--surface));
+  color: var(--text-2);
+  cursor: pointer;
+}
+.kn-cal-more-btn:hover,
+.kn-cal-more[data-open] .kn-cal-more-btn { color: var(--text); border-color: var(--text-3); }
+.kn-cal-more-list {
+  position: absolute;
+  top: 0;
+  left: calc(100% + 4px);
+  width: 220px;
+  max-height: 260px;
+  overflow: auto;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+.kn-cal-more-list[data-side="left"] { left: auto; right: calc(100% + 4px); }
+.kn-cal-more-item { display: block; padding: 5px 9px; margin-bottom: 4px; }
+.kn-cal-more-item:last-child { margin-bottom: 0; }
+.kn-cal-more-item small { display: block; }
 .kn-cal-short { padding-block: 1px; }
 .kn-cal-resize {
   position: absolute;
@@ -308,6 +428,32 @@
   height: 6px;
   cursor: ns-resize;
 }
+.kn-cal-resize-top { top: 0; bottom: auto; }
+/* O rascunho do clique ou do arrastar no vazio (spec #34706, ponto 5): a caixa do horário que o "+ Novo" vai criar. */
+.kn-cal-draft {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 3px 7px;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
+  border: 1.5px solid var(--accent);
+  border-radius: 8px;
+  box-shadow: var(--shadow-1, 0 1px 3px rgb(0 0 0 / 0.25));
+  pointer-events: none;
+}
+.kn-cal-draft span { color: var(--text-2); font-variant-numeric: tabular-nums; }
+/* O rascunho curto (meia hora): o título e a hora na mesma linha, e a hora nunca encolhe. */
+.kn-cal-draft-short { flex-direction: row; align-items: center; gap: 6px; padding-block: 0; white-space: nowrap; }
+.kn-cal-draft-short b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.kn-cal-draft-short span { flex-shrink: 0; }
+.kn-cal-cell[data-drafting] { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .kn-cal-now {
   position: absolute;
   left: -1px;
@@ -361,12 +507,65 @@
 .kn-cal-cell .kn-cal-chip { display: flex; gap: 6px; align-items: baseline; }
 .kn-cal-cell .kn-cal-chip b { flex: 1; min-width: 0; }
 
+/* ---------------------------------------------------------------- o Ano (T34785, régua 10.7) */
+.kn-cal-year {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 18px 18px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+  gap: 18px 26px;
+  align-content: start;
+}
+.kn-cal-ymonth h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+.kn-cal-ymonth-name {
+  font: inherit;
+  color: var(--text);
+  background: none;
+  border: 0;
+  padding: 2px 6px;
+  margin-left: -6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.kn-cal-ymonth[data-current] .kn-cal-ymonth-name { color: var(--accent-text, var(--accent)); }
+.kn-cal-ymonth-name:hover { background: var(--surface-hover); }
+.kn-cal-ygrid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
+.kn-cal-ywd { font-size: 10px; color: var(--text-2); text-align: center; padding-bottom: 2px; }
+.kn-cal-yday {
+  font: inherit;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  padding: 2px 0 1px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  cursor: pointer;
+}
+.kn-cal-yday:hover { background: var(--surface-hover); }
+.kn-cal-yday[data-kind] { background: color-mix(in srgb, var(--c) 16%, transparent); font-weight: 600; }
+.kn-cal-yday[data-kind]:hover { background: color-mix(in srgb, var(--c) 28%, transparent); }
+.kn-cal-yday:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.kn-cal-yday-n { min-width: 18px; line-height: 18px; border-radius: 999px; text-align: center; }
+.kn-cal-yday[data-today] .kn-cal-yday-n { background: var(--accent); color: var(--on-accent); }
+.kn-cal-ydots { display: flex; gap: 2px; height: 4px; }
+.kn-cal-ydots i { width: 4px; height: 4px; border-radius: 50%; background: var(--c); }
+
 /* ---------------------------------------------------------------- a Agenda */
 .kn-cal-agenda { overflow: auto; padding: 8px 14px; }
 .kn-cal-agenda-day h3 { font-size: 13px; color: var(--text-2); margin: 12px 0 6px; }
 .kn-cal-agenda-day[data-today] h3 { color: var(--accent-text, var(--accent)); }
 .kn-cal-row { display: flex; align-items: baseline; gap: 12px; margin-bottom: 4px; padding: 7px 12px; }
-.kn-cal-row-time { width: 92px; flex: none; font-variant-numeric: tabular-nums; }
+/* A hora numa linha só (T34781), e na mesma largura em todas as linhas, para os títulos ficarem numa coluna (T35825).
+   Com um item que passa da meia-noite, a lista inteira usa a coluna larga, que cabe o "22:00–02:00 (+61 dias)". */
+.kn-cal-row-time { width: 92px; flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.kn-cal-agenda[data-times="wide"] .kn-cal-row-time { width: 21ch; }
 .kn-cal-row b { flex: 1; min-width: 0; }
 
 /* ---------------------------------------------------------------- o cartão do hover e o painel largo */
@@ -454,7 +653,8 @@
   cursor: pointer;
 }
 .kn-cal-tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
-.kn-cal-tabpanel { flex: 1; min-height: 0; }
+/* A aba rola por dentro: o editor do item (T34745) é mais alto que o painel, e o aviso do Kiwi embaixo não pode cobri-lo. */
+.kn-cal-tabpanel { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .kn-cal-doc { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 .kn-cal-doc-head {
   display: flex;
@@ -537,12 +737,203 @@
   padding: 5px 8px;
 }
 .kn-cal-newrow { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; }
+/* O "Dia todo" (#531), e a hora vazia sem o "12:30" que o WebKit desenha nela: o campo fica em branco até receber o foco. */
+.kn-cal-newform .kn-cal-alldaybox { flex-direction: row; align-items: center; gap: 6px; color: var(--text); }
+.kn-cal-newform .kn-cal-alldaybox input { margin: 0; padding: 0; }
+/* #531: o WebKit pinta o "12:30" do campo vazio com a cor dele; só o text-fill do input apaga os números (o
+   ::-webkit-datetime-edit só apagava os dois-pontos). */
+.kn-cal-newform input[type="time"][data-empty]:not(:focus) { color: transparent; -webkit-text-fill-color: transparent; }
+.kn-cal-newform input:disabled { opacity: 0.45; cursor: not-allowed; }
+.kn-cal-newform label:has(> input:disabled) { color: var(--text-3, var(--text-2)); }
 .kn-cal-newform .kn-cal-acts { justify-content: flex-end; }
 
+/*
+ * A troca de período (13.2, T34768): a vista nova entra deslizando do lado para onde foi, em 200 ms. Cada passo troca o
+ * nome da animação (`0` e `1`), para dois passos seguidos animarem os dois.
+ */
+.kn-cal[data-slide="next0"] :is(.kn-cal-time, .kn-cal-month, .kn-cal-year, .kn-cal-agenda) { animation: kn-cal-next-0 0.2s cubic-bezier(.2,.8,.2,1); }
+.kn-cal[data-slide="next1"] :is(.kn-cal-time, .kn-cal-month, .kn-cal-year, .kn-cal-agenda) { animation: kn-cal-next-1 0.2s cubic-bezier(.2,.8,.2,1); }
+.kn-cal[data-slide="prev0"] :is(.kn-cal-time, .kn-cal-month, .kn-cal-year, .kn-cal-agenda) { animation: kn-cal-prev-0 0.2s cubic-bezier(.2,.8,.2,1); }
+.kn-cal[data-slide="prev1"] :is(.kn-cal-time, .kn-cal-month, .kn-cal-year, .kn-cal-agenda) { animation: kn-cal-prev-1 0.2s cubic-bezier(.2,.8,.2,1); }
+@keyframes kn-cal-next-0 { from { opacity: 0.3; transform: translateX(28px); } }
+@keyframes kn-cal-next-1 { from { opacity: 0.3; transform: translateX(28px); } }
+@keyframes kn-cal-prev-0 { from { opacity: 0.3; transform: translateX(-28px); } }
+@keyframes kn-cal-prev-1 { from { opacity: 0.3; transform: translateX(-28px); } }
+
 @media (prefers-reduced-motion: reduce) {
+  .kn-cal[data-slide] :is(.kn-cal-time, .kn-cal-month, .kn-cal-year, .kn-cal-agenda) { animation: none; }
   .kn-cal-main,
-  .kn-cal-side { transition: none; }
+  .kn-cal-side,
+  .kn-cal[data-panel] .kn-cal-side,
+  .kn-cal[data-compact][data-kiwi-open] .kn-cal-side { transition: none; animation: none; }
   .kn-cal-item[data-pulse],
   .kn-cal-card { animation: none; }
 }
 .kn-cal-title-problem { color: var(--danger); font-size: 12px; margin: -2px 0 6px; }
+
+/* ---------------------------------------------------------------- editar e apagar à mão (T34745) */
+.kn-cal-card[data-editing] { max-height: calc(100% - 16px); overflow-y: auto; }
+.kn-cal-editor { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.kn-cal-ed-row,
+.kn-cal-ed-when label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--text-2); }
+/* Duas colunas (T34781): o Dia e o Início em cima, o Até o dia e o Fim embaixo. */
+.kn-cal-ed-when { display: grid; grid-template-columns: 1.4fr 1fr; gap: 8px; align-items: end; margin: 0; padding: 0; border: 0; min-width: 0; }
+.kn-cal-ed-when .kn-cal-ed-check { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 6px; }
+.kn-cal-editor[data-compact] .kn-cal-ed-when { grid-template-columns: 1fr 1fr; }
+.kn-cal-editor input:not([type="checkbox"]),
+.kn-cal-editor select,
+.kn-cal-editor textarea {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 5px 8px;
+  min-width: 0;
+}
+.kn-cal-editor textarea { resize: vertical; line-height: 1.45; }
+.kn-cal-editor :is(input, select, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.kn-cal-editor :is(input, select, textarea):disabled { opacity: 0.6; }
+.kn-cal-editor input[aria-invalid="true"] { border-color: var(--danger); }
+.kn-cal-editor .kn-cal-title-problem { margin: -4px 0 0; }
+.kn-cal-btn.kn-cal-danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
+.kn-cal-btn.kn-cal-danger:hover { background: color-mix(in srgb, var(--danger) 12%, var(--surface)); }
+.kn-cal-ed-acts { justify-content: flex-start; }
+/* Numa vez de uma repetição: só esta vez ou a série (lead #35115). */
+.kn-cal-ed-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface-hover);
+  border: 1px solid var(--border);
+  font-size: 13px;
+}
+.kn-cal-ed-ask > span { flex-basis: 100%; }
+.kn-cal-notice[data-undo] .kn-cal-undo { margin-left: 8px; }
+/* A pergunta do arrastar e do ⌥ + seta numa vez da repetição (T34765): neutra, como a do editor, não é um erro. */
+/* O aviso que não é erro (T34767): o apagado com o Desfazer, o desfeito, o refeito e o duplicado. */
+.kn-cal-notice[data-tone="info"] { background: var(--surface-hover); border: 1px solid var(--border); }
+.kn-cal-notice.kn-cal-move-ask {
+  background: var(--surface-hover);
+  border: 1px solid var(--border);
+}
+/* A repetição no "+ Novo" (T34775): as prontas num seletor e o "Personalizar…" logo abaixo, numa caixa: "A cada [2]
+   [semanas]" numa linha, os dias em pílulas como os tipos, e cada fim numa linha. */
+.kn-cal-repeat { display: flex; flex-direction: column; gap: 6px; }
+/* No cartão, o "Repetir" tem o rótulo pequeno das outras linhas do editor. */
+.kn-cal-editor .kn-cal-repeat > label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--text-2); }
+.kn-cal-repeat-custom { border: 1px solid var(--border); border-radius: 10px; padding: 10px; margin: 0; display: flex; flex-direction: column; gap: 10px; font-size: 12px; color: var(--text-2); }
+.kn-cal-repeat-every { display: flex; align-items: center; gap: 6px; }
+:is(.kn-cal-newform, .kn-cal-editor) .kn-cal-repeat-every input { width: 4.5em; }
+:is(.kn-cal-newform, .kn-cal-editor) .kn-cal-repeat-every select { flex: 1; }
+.kn-cal-repeat-days { display: flex; flex-wrap: wrap; gap: 4px; }
+.kn-cal-repeat-days button {
+  font: inherit;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px 9px;
+  cursor: pointer;
+}
+.kn-cal-repeat-days button:hover { background: var(--surface-hover); }
+.kn-cal-repeat-days button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 25%, var(--surface)); border-color: var(--accent); }
+.kn-cal-repeat-ends { display: flex; flex-direction: column; gap: 6px; }
+:is(.kn-cal-newform, .kn-cal-editor) .kn-cal-repeat-ends label { display: flex; flex-direction: row; align-items: center; gap: 6px; min-height: 28px; color: var(--text); }
+:is(.kn-cal-newform, .kn-cal-editor) .kn-cal-repeat-ends input[type="radio"] { margin: 0; padding: 0; }
+:is(.kn-cal-newform, .kn-cal-editor) .kn-cal-repeat-ends input[type="number"] { width: 4.5em; }
+:is(.kn-cal-newform, .kn-cal-editor) .kn-cal-repeat-ends input:disabled { opacity: 0.5; }
+.kn-cal-repeat-says { margin: 0; }
+/* Com o "Personalizar…" aberto, o + Novo fica mais alto que a janela baixa: rola por dentro. */
+.kn-cal-newform { max-height: calc(100% - 74px); overflow-y: auto; box-sizing: border-box; }
+
+/* As folhas do teclado (T34762): a lista dos atalhos (`?`) e o "ir para uma data" (`G`), com o mesmo vidro do "+ Novo". */
+.kn-cal-sheet {
+  position: absolute;
+  z-index: 31;
+  top: 54px;
+  right: 20px;
+  padding: 14px 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-float, 0 18px 50px rgb(0 0 0 / 0.35));
+  color: var(--text);
+}
+.kn-cal-sheet:focus { outline: none; }
+.kn-cal-sheet:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.kn-cal-sheet h3 { margin: 0 0 10px; font-size: 15px; }
+/* As duas partes lado a lado, para a lista caber na janela baixa sem rolar. */
+.kn-cal-keys { width: max-content; max-width: calc(100% - 40px); max-height: calc(100% - 74px); overflow-y: auto; box-sizing: border-box; }
+.kn-cal-keys-cols { display: grid; grid-template-columns: auto auto; gap: 0 24px; }
+.kn-cal-keys dl { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; }
+.kn-cal-keys dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; align-items: center; }
+.kn-cal-keys dl > div { display: contents; }
+.kn-cal-keys dt { margin: 0; white-space: nowrap; }
+.kn-cal-keys dd { margin: 0; font-size: 13px; white-space: nowrap; }
+.kn-cal-keys kbd {
+  display: inline-block;
+  min-width: 22px;
+  padding: 1px 6px;
+  /* A fonte do sistema: a do Mac desenha o ⌫, o ⌘ e as setas como nas teclas; a mono trocava o ⌫ e juntava ←→ em ↔. */
+  font: 600 12px/18px system-ui, -apple-system, sans-serif;
+  text-align: center;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+}
+.kn-cal-keys > p { margin: 0; font-size: 12px; }
+.kn-cal-goto { width: 260px; }
+.kn-cal-goto form { display: flex; flex-direction: column; gap: 10px; }
+.kn-cal-goto input {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 5px 8px;
+}
+.kn-cal-goto .kn-cal-acts { justify-content: flex-end; }
+.kn-cal-keys section + section { padding-left: 24px; border-left: 1px solid var(--border); }
+/* Na janela estreita, uma parte embaixo da outra. */
+@media (max-width: 760px) { .kn-cal-keys-cols { grid-template-columns: 1fr; } .kn-cal-keys dd { white-space: normal; } .kn-cal-keys section + section { padding-left: 0; border-left: 0; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); } }
+.kn-cal-keys h4 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+
+/* A busca de itens (T34778, régua 1.11): o campo e a lista dos achados, por cima da grade, como as outras folhas. */
+.kn-cal-search { width: min(440px, calc(100% - 40px)); display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; }
+.kn-cal-search input {
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+.kn-cal-search input:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.kn-cal-search ul { list-style: none; margin: 0; padding: 0; max-height: min(380px, calc(100vh - 220px)); overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.kn-cal-search ul[hidden] { display: none; }
+.kn-cal-search li {
+  display: grid;
+  grid-template-columns: 10px 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 10px;
+  align-items: center;
+  padding: 6px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.kn-cal-search li[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
+.kn-cal-search-dot { grid-row: 1 / 3; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.kn-cal-search-title { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kn-cal-search li[data-done] .kn-cal-search-title { text-decoration: line-through; color: var(--text-2); }
+.kn-cal-search-when { font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kn-cal-search p { margin: 0; font-size: 12px; }
+.kn-cal-search p:empty { display: none; }
+.kn-cal-search-btn svg { display: block; }

@@ -24,6 +24,24 @@ export const toggleKind = (f: CalendarFilter, k: CalendarKind): CalendarFilter =
   kinds: f.kinds.includes(k) ? f.kinds.filter((x) => x !== k) : [...f.kinds, k],
 });
 
+/** Põe à mostra o tipo e o projeto de um item que o filtro escondia (o "Mostrar" do item recém-criado, régua 10.9). */
+export const reveal = (f: CalendarFilter, i: Pick<CalendarItem, "kind" | "project">): CalendarFilter => ({
+  kinds: f.kinds.filter((k) => k !== i.kind),
+  projects: f.projects.filter((p) => p !== i.project),
+});
+
+/** O aviso de um item que o filtro esconde: o recém-criado, ou o achado da busca que abriu no painel (T34758). */
+export interface HiddenNotice {
+  title: string;
+  kind: CalendarKind;
+  project: string | null;
+  why: "created" | "found";
+}
+
+/** O aviso do item, ou `null` quando o filtro o deixa à mostra. */
+export const hiddenNotice = (f: CalendarFilter, i: Pick<CalendarItem, "title" | "kind" | "project">, why: HiddenNotice["why"]): HiddenNotice | null =>
+  passes(f, i) ? null : { title: i.title, kind: i.kind, project: i.project, why };
+
 /** Mostra ou esconde um projeto. */
 export const toggleProject = (f: CalendarFilter, p: string): CalendarFilter => ({
   ...f,

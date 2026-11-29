@@ -7,13 +7,14 @@ import "./kiwi-panel.css";
 
 import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { type CalendarItem, type CalendarItems, type CalendarUpdate } from "../../src/shared/calendar.ts";
+import { type CalendarItem, type CalendarItems, type CalendarUpdate, notifyText } from "../../src/shared/calendar.ts";
 import { suggestion } from "../../src/shared/calendar-kiwi.ts";
 import { useT } from "../src/i18n.ts";
+import { timeText, useClock } from "./clock.ts";
 import { type CalendarFilter, NO_FILTER, passes } from "./filter.ts";
 import { answerYes, dismissedStore, dropStart, dropUpdate, panelRange, todayItems } from "./kiwi-panel.ts";
 import type { CalendarStore } from "./source.ts";
-import { HOUR_PX } from "./views.tsx";
+import { minuteAt } from "./views.tsx";
 
 const DRAG_START_PX = 4;
 
@@ -30,7 +31,7 @@ function dropAt(x: number, y: number): string | null {
   const day = el?.dataset.day;
   if (!el || !day || !el.closest(".kn-cal-main")) return null;
   if (!el.classList.contains("kn-cal-col")) return dropStart(day, null);
-  return dropStart(day, ((y - el.getBoundingClientRect().top) / HOUR_PX) * 60);
+  return dropStart(day, minuteAt(el, y));
 }
 
 const storage = () => {
@@ -56,7 +57,7 @@ export function KiwiPanel({
   now: number;
   face: string | null;
   /** O mesmo `save` da tela: grava pelo main, e o conflito vira o aviso de cima. */
-  save(u: CalendarUpdate): Promise<void>;
+  save(u: CalendarUpdate): Promise<boolean | void>;
   storage?: Pick<Storage, "getItem" | "setItem"> | null;
   /** Os itens já lidos (os testes desenhados e o print); sem eles, o painel lê sozinho. */
   initial?: CalendarItems | null;
@@ -64,6 +65,7 @@ export function KiwiPanel({
   filter?: CalendarFilter;
 }) {
   const { t, locale } = useT();
+  useClock();
   const [data, setData] = useState<CalendarItems | null>(initial);
   const [dismissed] = useState(() => dismissedStore(given === undefined ? storage() : given));
   const [hidden, setHidden] = useState(() => dismissed.keys());
@@ -83,9 +85,11 @@ export function KiwiPanel({
     return source.onChanged(reload);
   }, [reload, source]);
 
-  const items = data?.items ?? [];
+  // O filtro da tela vale no painel inteiro (T32408): no Hoje, no sem data e na sugestão, que não oferece mexer num item
+  // que a pessoa escondeu (T36281).
+  const items = useMemo(() => (data?.items ?? []).filter((i) => passes(filter, i)), [data, filter]);
   const sug = useMemo(() => (data ? suggestion(items, now, locale, hidden) : null), [data, items, now, locale, hidden]);
-  const day = useMemo(() => todayItems(items, today).filter((i) => passes(filter, i)), [items, today, filter]);
+  const day = useMemo(() => todayItems(items, today), [items, today]);
   const undated = useMemo(() => (data?.undated ?? []).filter((i) => passes(filter, i)), [data, filter]);
 
   const accept = async () => {
@@ -157,7 +161,7 @@ export function KiwiPanel({
   }, [target]);
 
   const notifyLine = (i: CalendarItem) =>
-    i.readOnly || i.notify === "none" ? (i.project ?? "") : t("calendarKiwi.panel.notify", { when: t(`calendar.notify.${i.notify}`) });
+    i.readOnly || i.notify === "none" ? (i.project ?? "") : t("calendarKiwi.panel.notify", { when: t(notifyText(i.notify).key, notifyText(i.notify).params) });
 
   return (
     <div className="kn-cal-kiwi" aria-label={t("calendarKiwi.panel.aria")} data-dragging={ghost ? "" : undefined}>
@@ -183,7 +187,7 @@ export function KiwiPanel({
           <ul>
             {day.map((i) => (
               <li key={i.id} data-kind={i.kind} data-id={i.id} data-done={i.done ? "" : undefined}>
-                <span className="kn-cal-kiwi-tm">{i.allDay ? t("calendar.allDay") : i.start.slice(11, 16)}</span>
+                <span className="kn-cal-kiwi-tm">{i.allDay ? t("calendar.allDay") : timeText(i.start.slice(11, 16), locale)}</span>
                 <i className="kn-cal-kiwi-dot" />
                 <span className="kn-cal-kiwi-name">
                   {i.title}

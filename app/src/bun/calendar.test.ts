@@ -6,10 +6,11 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { Vault } from "../notes/vault.ts";
-import { addDays, type CalendarItem, dayOf, notifyAt, parseWhen, rewriteWhen, titleProblem, toMs } from "../shared/calendar.ts";
+import { addDays, type CalendarItem, type CalendarUndo, dayCountOf, dayOf, foldText, isCalendarNotify, isCalendarRepeat, itemTextOf, lastDayOf, normalNotify, normalRepeat, notifyAt, notifyMinutes, notifyText, parseWhen, redoOf, repeatDays, repeatRule, rewriteWhen, searchHit, searchOrder, searchTerms, titleProblem, toMs, whenToken } from "../shared/calendar.ts";
+import { translate } from "../shared/i18n/index.ts";
 import { tempDir } from "../../test/tmp.ts";
 import { whereOf } from "../../ui/calendar/NewItem.tsx";
-import { alertsBetween, calendarService, occurrences, setFrontmatter } from "./calendar.ts";
+import { alertsBetween, calendarService, hitOf, occurrences, setFrontmatter } from "./calendar.ts";
 import { startMs, suggestion } from "../shared/calendar-kiwi.ts";
 import { answerYes } from "../../ui/calendar/kiwi-panel.ts";
 
@@ -279,7 +280,8 @@ describe("calendar.update", () => {
     expect(await code(cal.update({ id }))).toBe("E_BAD_ARGS");
     expect(await code(cal.update({ id, start: "amanhã" }))).toBe("E_BAD_ARGS");
     expect(await code(cal.update({ id, start: "2026-11-27T10:00", end: "2026-11-27T09:00" }))).toBe("E_BAD_ARGS");
-    expect(await code(cal.update({ id, notify: "1h" as never }))).toBe("E_BAD_ARGS");
+    expect(await code(cal.update({ id, notify: "31d" as never }))).toBe("E_BAD_ARGS");
+    expect(await code(cal.update({ id, notify: "1w" as never }))).toBe("E_BAD_ARGS");
     expect(await code(cal.update({ id, title: "Duas\nlinhas" }))).toBe("E_BAD_ARGS");
     expect(await code(cal.update({ id, title: "Com data @ 2026-11-30" }))).toBe("E_BAD_ARGS");
     expect(await code(cal.update({ id: "n:Nada.md#0:00000000", done: true }))).toBe("E_NOT_FOUND");
@@ -305,9 +307,9 @@ describe("calendar.update: a duração (#449)", () => {
     expect(read("Projeto X/Pendências.md")).toContain("@ 2026-12-02 23:30-00:30");
   });
 
-  test("um end a mais de 24 h do começo da linha é recusado, e não vira outro horário calado", async () => {
+  test("um end a mais de 62 dias do começo da linha é recusado, e não vira outro horário calado (T34781; antes, 24 h)", async () => {
     const { cal, read } = await open({ "Projeto X/Pendências.md": NOTA });
-    expect(await code(cal.update({ id: (await first(cal)).id, end: "2026-12-03T12:00" }))).toBe("E_BAD_ARGS");
+    expect(await code(cal.update({ id: (await first(cal)).id, end: "2027-02-10T12:00" }))).toBe("E_BAD_ARGS");
     expect(read("Projeto X/Pendências.md")).toBe(NOTA);
   });
 
@@ -349,15 +351,15 @@ describe("calendar.update numa nota com agenda: a duração (#484)", () => {
     expect(read("Ensaio da banda.md")).toContain('agenda: "2026-12-02 23:30-00:30"');
   });
 
-  test("um end antes do start da nota, igual a ele ou a mais de 24 h é recusado, e nada muda", async () => {
+  test("um end antes do start da nota, igual a ele ou a mais de 62 dias é recusado, e nada muda", async () => {
     const { cal, read } = await open({ "Ensaio da banda.md": ENSAIO });
-    for (const end of ["2026-12-02T09:00", "2026-12-02T10:00", "2026-12-03T12:00"]) expect(await code(cal.update({ id: ID, end }))).toBe("E_BAD_ARGS");
+    for (const end of ["2026-12-02T09:00", "2026-12-02T10:00", "2027-02-10T12:00"]) expect(await code(cal.update({ id: ID, end }))).toBe("E_BAD_ARGS");
     expect(read("Ensaio da banda.md")).toBe(ENSAIO);
   });
 
-  test("start e end juntos gravam os dois (o fim pedido, e não o da nota); a mais de 24 h, recusa", async () => {
+  test("start e end juntos gravam os dois (o fim pedido, e não o da nota); a mais de 62 dias, recusa", async () => {
     const { cal, read } = await open({ "Ensaio da banda.md": ENSAIO });
-    expect(await code(cal.update({ id: ID, start: "2026-12-03T15:00", end: "2026-12-04T16:00" }))).toBe("E_BAD_ARGS");
+    expect(await code(cal.update({ id: ID, start: "2026-12-03T15:00", end: "2027-02-10T16:00" }))).toBe("E_BAD_ARGS");
     expect(read("Ensaio da banda.md")).toBe(ENSAIO);
     expect(await cal.update({ id: ID, start: "2026-12-02T15:00", end: "2026-12-02T17:00" })).toMatchObject({ start: "2026-12-02T15:00", end: "2026-12-02T17:00" });
     expect(read("Ensaio da banda.md")).toContain('agenda: "2026-12-02 15:00-17:00"');
@@ -418,6 +420,26 @@ describe("calendar.create", () => {
     expect(whereOf("task", "", "")).toEqual({ key: "calendar.new.where", path: "Calendário.md" });
   });
 
+  test("o nome livre da Nota é o que o create escreve, com \" 2\" quando o nome já existe, e não cria nada (#517, T36556)", async () => {
+    const { cal, read } = await open({ "Projeto X/Plano.md": "# Plano\n", "Plano.md": "# Plano\n" });
+    expect(await cal.freeName({ project: "Projeto X", title: "  Plano  " })).toEqual({ path: "Projeto X/Plano 2.md" });
+    expect(await cal.freeName({ project: null, title: "Plano" })).toEqual({ path: "Plano 2.md" });
+    expect(await cal.freeName({ project: "Projeto X", title: "Ideia nova" })).toEqual({ path: "Projeto X/Ideia nova.md" });
+    // Não criou nada: o próximo create da Nota escreve no nome que ele disse.
+    expect(() => read("Projeto X/Plano 2.md")).toThrow();
+    const made = await cal.create({ kind: "note", title: "Plano", project: "Projeto X", start: "2026-12-02" });
+    expect(made.source?.path).toBe("Projeto X/Plano 2.md");
+    // E o seguinte já é o " 3".
+    expect(await cal.freeName({ project: "Projeto X", title: "Plano" })).toEqual({ path: "Projeto X/Plano 3.md" });
+    // O título pelo nome de arquivo, como no create (os dois-pontos e a barra saem).
+    expect(await cal.freeName({ project: null, title: "Plano: Q1/Q2" })).toEqual({ path: whereOf("note", "", "Plano: Q1/Q2").path! });
+    // Os argumentos que o create recusa, ele também.
+    expect(await code(cal.freeName({ project: "Projeto Z", title: "Plano" }))).toBe("E_NOT_FOUND");
+    expect(await code(cal.freeName({ project: "Projeto X/Sub", title: "Plano" }))).toBe("E_BAD_ARGS");
+    expect(await code(cal.freeName({ project: null, title: " " }))).toBe("E_BAD_ARGS");
+    expect(await code(cal.freeName({ project: null, title: "Plano @ 2026-12-02" }))).toBe("E_BAD_ARGS");
+  });
+
   test("os argumentos errados e o projeto que não existe", async () => {
     const { cal } = await open({ "Projeto X/a.md": "" });
     expect(await code(cal.create({ kind: "reminder", title: "x", project: "Projeto Z", start: "2026-11-30" }))).toBe("E_NOT_FOUND");
@@ -425,7 +447,7 @@ describe("calendar.create", () => {
     expect(await code(cal.create({ kind: "task", title: "", start: "2026-11-30" }))).toBe("E_BAD_ARGS");
     expect(await code(cal.create({ kind: "task", title: "x #lembrete", start: "2026-11-30" }))).toBe("E_BAD_ARGS");
     expect(await code(cal.create({ kind: "task", title: "x 🔔 10m", start: "2026-11-30" }))).toBe("E_BAD_ARGS");
-    expect(await code(cal.create({ kind: "task", title: "x", start: "2026-11-30T10:00", end: "2026-12-01T12:00" }))).toBe("E_BAD_ARGS");
+    expect(await code(cal.create({ kind: "task", title: "x", start: "2026-11-30T10:00", end: "2027-02-01T12:00" }))).toBe("E_BAD_ARGS");
     expect(await code(cal.create({ kind: "note", title: "x", start: "2026-11-30", repeat: "daily" }))).toBe("E_BAD_ARGS");
     expect(await code(cal.create({ kind: "task", title: "x", project: "a/b", start: "2026-11-30" }))).toBe("E_BAD_ARGS");
   });
@@ -768,5 +790,940 @@ describe("titleProblem: o pedaço que não pode ir no título (#493)", () => {
     const { cal, read } = await open({ "Projeto X/Pendências.md": PROJETO });
     expect(await code(cal.create({ kind: "task", title: "Revisar #foco do mês", project: "Projeto X", start: "2026-11-30" }))).toBe("E_BAD_ARGS");
     expect(read("Projeto X/Pendências.md")).toBe(PROJETO);
+  });
+});
+
+describe("o aviso livre (spec #34706, T34753)", () => {
+  test("normalNotify: os de antes, a antecedência livre na forma curta, e o que não vale", () => {
+    for (const n of ["none", "atTime", "10m", "30m", "dayBefore"]) expect(normalNotify(n)).toBe(n as never);
+    expect(normalNotify("50m")).toBe("50m");
+    expect(normalNotify("50 min")).toBe("50m");
+    expect(normalNotify("60m")).toBe("1h");
+    expect(normalNotify("90m")).toBe("90m");
+    expect(normalNotify("2 horas")).toBe("2h");
+    expect(normalNotify("24h")).toBe("dayBefore");
+    expect(normalNotify("1d")).toBe("dayBefore");
+    expect(normalNotify("3d")).toBe("3d");
+    expect(normalNotify("0m")).toBe("atTime");
+    expect(normalNotify(45)).toBe("45m");
+    expect(normalNotify("30d")).toBe("30d");
+    for (const bad of ["31d", "1w", "-5m", "dez", "", null, 1.5, "10x"]) expect(normalNotify(bad)).toBeNull();
+    expect(isCalendarNotify("2h")).toBe(true);
+    expect(isCalendarNotify("120m")).toBe(false); // a forma curta é 2h
+    expect(notifyMinutes("3d")).toBe(3 * 24 * 60);
+    expect(notifyMinutes("none")).toBeNull();
+  });
+
+  test("a linha lê e escreve 🔔 50m, 🔔 2h e 🔔 3d; os de antes seguem iguais", () => {
+    expect(parseWhen("Ligar para a Ana @ 2026-11-27 10:00 #lembrete 🔔 50m")).toMatchObject({ title: "Ligar para a Ana", start: "2026-11-27T10:00", notify: "50m" });
+    expect(parseWhen("Entrega @ 2026-11-27 🔔 3d")?.notify).toBe("3d");
+    expect(parseWhen("Entrega @ 2026-11-27 🔔 1d")?.notify).toBe("dayBefore");
+    expect(parseWhen("Entrega @ 2026-11-27 🔔 0")?.notify).toBe("atTime");
+    expect(parseWhen("Entrega @ 2026-11-27 🔔 120m")?.notify).toBe("2h");
+    // Mais de 30 dias: a linha não avisa por ele, e o título não fica com o 🔔.
+    expect(parseWhen("Entrega @ 2026-11-27 🔔 45d")).toMatchObject({ title: "Entrega", notify: null });
+    expect(rewriteWhen("Ligar para a Ana @ 2026-11-27 10:00 #lembrete 🔔 30m", { notify: "50m" }, "pt")).toBe("Ligar para a Ana @ 2026-11-27 10:00 #lembrete 🔔 50m");
+    expect(rewriteWhen("Ligar para a Ana @ 2026-11-27 10:00 🔔 50m", { notify: "dayBefore" }, "pt")).toBe("Ligar para a Ana @ 2026-11-27 10:00 🔔 1d");
+    expect(notifyAt({ start: "2026-11-27T10:00", allDay: false, notify: "50m" })).toBe(toMs("2026-11-27T09:10"));
+    expect(notifyAt({ start: "2026-11-27", allDay: true, notify: "2h" })).toBe(toMs("2026-11-27T07:00"));
+  });
+
+  test("criar e mudar com o aviso livre: a linha, o frontmatter da nota e o aviso na hora certa", async () => {
+    const { cal, read } = await open({});
+    const a = await cal.create({ kind: "reminder", title: "Ligar para a Ana", start: "2026-11-27T10:00", notify: "50 min" as never });
+    expect(a).toMatchObject({ start: "2026-11-27T10:00", end: null, notify: "50m" });
+    expect(read("Calendário.md")).toContain("- [ ] Ligar para a Ana @ 2026-11-27 10:00 #lembrete 🔔 50m");
+    const b = await cal.update({ id: a.id, notify: "120m" as never });
+    expect(b.notify).toBe("2h");
+    expect(read("Calendário.md")).toContain("🔔 2h");
+    const nota = await cal.create({ kind: "note", title: "Pauta", start: "2026-11-30T09:00", notify: "3d" });
+    expect(nota.notify).toBe("3d");
+    expect(read("Pauta.md")).toContain('aviso: "3d"');
+    expect((await cal.update({ id: nota.id, notify: "45m" })).notify).toBe("45m");
+    expect(read("Pauta.md")).toContain('aviso: "45m"');
+    const got = alertsBetween([b, { ...nota, notify: "45m" }], toMs("2026-11-27T00:00"), toMs("2026-12-01T00:00"));
+    expect(got.map((x) => [x.item.title, new Date(x.at).toTimeString().slice(0, 5)])).toEqual([
+      ["Ligar para a Ana", "08:00"],
+      ["Pauta", "08:15"],
+    ]);
+    expect(await code(cal.create({ kind: "reminder", title: "X", start: "2026-11-27T10:00", notify: "31d" as never }))).toBe("E_BAD_ARGS");
+  });
+
+  test("a frase do aviso na tela, em pt e em en", () => {
+    const say = (l: "pt" | "en", n: Parameters<typeof notifyText>[0]) => translate(l, notifyText(n).key, notifyText(n).params);
+    expect(["50m", "2h", "3d", "1d", "dayBefore", "10m", "atTime"].map((n) => say("pt", n as never))).toEqual(["50 min antes", "2 h antes", "3 dias antes", "na véspera", "na véspera", "10 min antes", "na hora"]);
+    expect(say("en", "3d")).toBe("3 days before");
+    expect(say("en", "90m")).toBe("90 min before");
+  });
+
+  test("a sugestão da reunião cedo vê o aviso livre: 15m ainda é pouco, 45m e 1h já bastam", () => {
+    const now = new Date(2026, 10, 26, 15, 0).getTime();
+    const meeting = (notify: string) => ({ id: "n:a.md#0:00000000", kind: "meeting" as const, title: "Revisão", start: "2026-11-27T08:30", allDay: false, notify: notify as never, source: { path: "a.md" } });
+    expect(suggestion([meeting("15m")], now, "pt")?.rule).toBe("meetingTomorrow");
+    expect(suggestion([meeting("45m")], now, "pt")).toBeNull();
+    expect(suggestion([meeting("1h")], now, "pt")).toBeNull();
+  });
+});
+
+describe("calendar.delete (T34753)", () => {
+  test("a linha sai e o resto da nota fica; numa repetição, a série", async () => {
+    const { cal, read } = await open({ "Projeto X/Plano.md": "# Plano\n\n- [ ] Revisar @ 2026-11-27 10:00\n- [ ] Ligar para a Ana @ 2026-11-27 14:00 #lembrete\n- [ ] Café @ 2026-11-27 08:00 🔁 dia\n\nTexto do fim.\n" });
+    const r = await cal.items({ from: "2026-11-27", to: "2026-11-29" });
+    const ana = r.items.find((i) => i.title === "Ligar para a Ana")!;
+    expect(await cal.delete({ id: ana.id })).toMatchObject({ id: ana.id, path: "Projeto X/Plano.md" });
+    expect(read("Projeto X/Plano.md")).toBe("# Plano\n\n- [ ] Revisar @ 2026-11-27 10:00\n- [ ] Café @ 2026-11-27 08:00 🔁 dia\n\nTexto do fim.\n");
+    const cafe = (await cal.items({ from: "2026-11-28", to: "2026-11-29" })).items.find((i) => i.title === "Café")!;
+    expect(cafe.id).toContain("~2026-11-28");
+    await cal.delete({ id: cafe.id });
+    expect(read("Projeto X/Plano.md")).toBe("# Plano\n\n- [ ] Revisar @ 2026-11-27 10:00\n\nTexto do fim.\n");
+    // O mesmo id de novo: a linha não está mais lá.
+    expect(await code(cal.delete({ id: ana.id }))).toBe("E_CONFLICT");
+  });
+
+  test("a nota com agenda: fica, sem o agenda: e o aviso:; a reunião gravada e o id estranho não", async () => {
+    const start = new Date(2026, 10, 27, 15, 0).toISOString();
+    const { cal, read } = await open(
+      { "Pauta.md": '---\ntags: [x]\nagenda: "2026-11-27 09:00"\naviso: "2h"\n---\n\n# Pauta\n\nOs números.\n' },
+      { meetings: { "Reuniões/Conversa.md": `---\ntype: meeting\nstart: ${start}\n---\n\nnada\n` } },
+    );
+    const r = await cal.items({ from: "2026-11-27", to: "2026-11-28" });
+    await cal.delete({ id: "f:Pauta.md" });
+    expect(read("Pauta.md")).toBe("---\ntags: [x]\n---\n\n# Pauta\n\nOs números.\n");
+    expect((await cal.items({ from: "2026-11-27", to: "2026-11-28" })).items.some((i) => i.id === "f:Pauta.md")).toBe(false);
+    expect(await code(cal.delete({ id: "f:Pauta.md" }))).toBe("E_CONFLICT");
+    expect(await code(cal.delete({ id: r.items.find((i) => i.id.startsWith("m:"))!.id }))).toBe("E_READONLY");
+    expect(await code(cal.delete({ id: "x:qualquer" }))).toBe("E_BAD_ARGS");
+    expect(await code(cal.delete({ id: "" }))).toBe("E_BAD_ARGS");
+  });
+});
+
+describe("o dia todo que ganha uma hora (#528)", () => {
+  test("na linha: o start com hora tira o dia todo, com e sem o fim; o allDay: false sozinho é recusado", async () => {
+    const { cal, read } = await open({});
+    const a = await cal.create({ kind: "reminder", title: "Pagar a conta", start: "2026-11-27" });
+    expect(a.allDay).toBe(true);
+    expect(await code(cal.update({ id: a.id, allDay: false }))).toBe("E_BAD_ARGS");
+    expect(await code(cal.update({ id: a.id, allDay: false, start: "2026-11-27" }))).toBe("E_BAD_ARGS");
+    expect(read("Calendário.md")).toContain("- [ ] Pagar a conta @ 2026-11-27 #lembrete\n");
+    const b = await cal.update({ id: a.id, start: "2026-11-27T10:00" });
+    expect(b).toMatchObject({ start: "2026-11-27T10:00", allDay: false });
+    expect(read("Calendário.md")).toContain("- [ ] Pagar a conta @ 2026-11-27 10:00 #lembrete");
+    const c = await cal.create({ kind: "task", title: "Revisar o exemplo", start: "2026-11-28" });
+    const d = await cal.update({ id: c.id, start: "2026-11-28T14:00", end: "2026-11-28T15:00" });
+    expect(d).toMatchObject({ start: "2026-11-28T14:00", end: "2026-11-28T15:00", allDay: false });
+    // O que já tinha hora segue como antes, e o allDay: true continua levando ao dia todo.
+    const e = await cal.update({ id: d.id, start: "2026-11-28T16:00" });
+    expect(e).toMatchObject({ start: "2026-11-28T16:00", end: "2026-11-28T17:00", allDay: false });
+    expect(await cal.update({ id: e.id, allDay: true })).toMatchObject({ start: "2026-11-28", allDay: true });
+  });
+
+  test("na nota com agenda: o mesmo", async () => {
+    const { cal, read } = await open({ "Pauta.md": '---\nagenda: "2026-11-27"\n---\n\n# Pauta\n' });
+    expect(await code(cal.update({ id: "f:Pauta.md", allDay: false }))).toBe("E_BAD_ARGS");
+    expect(await cal.update({ id: "f:Pauta.md", start: "2026-11-27T09:00" })).toMatchObject({ start: "2026-11-27T09:00", allDay: false });
+    expect(read("Pauta.md")).toContain('agenda: "2026-11-27 09:00"');
+  });
+});
+
+// ---------------------------------------------------------------- editar o projeto, apagar e desfazer (T34745)
+
+describe("calendar.update: o projeto (T34745)", () => {
+  test("a linha e o texto embaixo dela vão para a nota do outro projeto; a de onde saiu perde só elas", async () => {
+    const nota = "# Projeto X\n\n- [ ] Revisar o orçamento @ 2026-11-27 10:00\n  - ver a planilha da Ana\n- Café com a equipe @ 2026-11-28 09:00 #reuniao\n";
+    const { cal, read } = await open({ "Projeto X/Planejamento.md": nota, "Projeto Y/Ideias.md": "# Y\n" });
+    const it = (await cal.items({ from: "2026-11-27", to: "2026-11-28" })).items.find((i) => i.title === "Revisar o orçamento")!;
+    const moved = await cal.update({ id: it.id, project: "Projeto Y" });
+    expect(moved).toMatchObject({ title: "Revisar o orçamento", project: "Projeto Y", start: "2026-11-27T10:00" });
+    expect(moved.source?.path).toBe("Projeto Y/Pendências.md");
+    expect(read("Projeto Y/Pendências.md")).toBe("# Pendências\n\n- [ ] Revisar o orçamento @ 2026-11-27 10:00\n  - ver a planilha da Ana\n");
+    expect(read("Projeto X/Planejamento.md")).toBe("# Projeto X\n\n- Café com a equipe @ 2026-11-28 09:00 #reuniao\n");
+    // Sem projeto: vai para o Calendário.md da raiz, no fim, sem o recuo.
+    const back = await cal.update({ id: moved.id, project: null });
+    expect(back.source?.path).toBe("Calendário.md");
+    expect(read("Calendário.md")).toContain("- [ ] Revisar o orçamento @ 2026-11-27 10:00\n  - ver a planilha da Ana\n");
+    expect(read("Projeto Y/Pendências.md")).toBe("# Pendências\n\n");
+  });
+
+  test("projeto que não existe, junto de outro campo ou numa nota com agenda: é recusado, e nada muda", async () => {
+    const { cal, read } = await open({ "Projeto X/Planejamento.md": PROJETO, "Projeto X/Pauta.md": '---\nagenda: "2026-11-27 09:00"\n---\n\n# Pauta\n' });
+    const items = (await cal.items({ from: "2026-11-27", to: "2026-11-28" })).items;
+    const it = items.find((i) => i.title === "Revisar o orçamento")!;
+    expect(await code(cal.update({ id: it.id, project: "Projeto Z" }))).toBe("E_NOT_FOUND");
+    expect(await code(cal.update({ id: it.id, project: "Projeto X/sub" }))).toBe("E_BAD_ARGS");
+    expect(await code(cal.update({ id: it.id, project: null, title: "Outro" }))).toBe("E_BAD_ARGS");
+    const pauta = items.find((i) => i.id.startsWith("f:"))!;
+    expect(await code(cal.update({ id: pauta.id, project: null }))).toBe("E_BAD_ARGS");
+    expect(read("Projeto X/Planejamento.md")).toBe(PROJETO);
+  });
+});
+
+describe("calendar.delete e calendar.restore (T34745)", () => {
+  test("apaga a linha e o texto embaixo; o Desfazer põe tudo de volta, igual", async () => {
+    const nota = "# Projeto X\n\n- [ ] Revisar o orçamento @ 2026-11-27 10:00\n  - ver a planilha da Ana\n\n- Café com a equipe @ 2026-11-28 09:00 #reuniao\n";
+    const { cal, read } = await open({ "Projeto X/Planejamento.md": nota });
+    const it = (await cal.items({ from: "2026-11-27", to: "2026-11-28" })).items.find((i) => i.title === "Revisar o orçamento")!;
+    const undo = await cal.delete({ id: it.id });
+    expect(read("Projeto X/Planejamento.md")).toBe("# Projeto X\n\n\n- Café com a equipe @ 2026-11-28 09:00 #reuniao\n");
+    expect((await cal.items({ from: "2026-11-27", to: "2026-11-28" })).items.some((i) => i.title === "Revisar o orçamento")).toBe(false);
+    expect(await cal.restore(undo)).toBe(true);
+    expect(read("Projeto X/Planejamento.md")).toBe(nota);
+  });
+
+  test("o Desfazer acha o lugar quando a nota ganhou linhas em cima, e recusa quando o trecho mudou", async () => {
+    const { cal, read, write } = await open({ "Projeto X/Planejamento.md": PROJETO });
+    const it = (await cal.items({ from: "2026-11-28", to: "2026-11-29" })).items.find((i) => i.title === "Café com a equipe")!;
+    const undo = await cal.delete({ id: it.id });
+    const after = read("Projeto X/Planejamento.md");
+    await write("Projeto X/Planejamento.md", after.replace("# Projeto X\n", "# Projeto X\n\nUma linha nova.\nOutra.\n"));
+    await cal.restore(undo);
+    expect(read("Projeto X/Planejamento.md")).toBe(PROJETO.replace("# Projeto X\n", "# Projeto X\n\nUma linha nova.\nOutra.\n"));
+    // De novo, e agora a linha de cima do lugar mudou: E_CONFLICT, e a nota fica.
+    const it2 = (await cal.items({ from: "2026-11-28", to: "2026-11-29" })).items.find((i) => i.title === "Café com a equipe")!;
+    const undo2 = await cal.delete({ id: it2.id });
+    const mid = read("Projeto X/Planejamento.md").replace("- [x] Mandar o convite @ 2026-11-26", "- [x] Mandar o convite para a Ana @ 2026-11-26");
+    await write("Projeto X/Planejamento.md", mid);
+    expect(await code(cal.restore(undo2))).toBe("E_CONFLICT");
+    expect(read("Projeto X/Planejamento.md")).toBe(mid);
+  });
+
+  test("a linha em branco de cima não bate com o fim da nota: sem o lugar, E_CONFLICT, e a nota fica (T34758)", async () => {
+    const nota = "# Projeto X\n\n- [ ] Revisar o contrato @ 2026-12-03 10:00\n- [ ] Outra coisa @ 2026-12-04 10:00\n";
+    const { cal, read, write } = await open({ "Projeto X/Pendências.md": nota });
+    const it = (await cal.items({ from: "2026-12-03", to: "2026-12-04" })).items.find((i) => i.title === "Revisar o contrato")!;
+    const undo = await cal.delete({ id: it.id });
+    expect(undo.prev).toBe("");
+    // A linha em branco de cima virou texto: o único "" que sobra é o do fim do split.
+    const mid = "# Projeto X\nNotas do mês.\n- [ ] Outra coisa @ 2026-12-04 10:00\n";
+    await write("Projeto X/Pendências.md", mid);
+    expect(await code(cal.restore(undo))).toBe("E_CONFLICT");
+    expect(read("Projeto X/Pendências.md")).toBe(mid);
+    // Com a linha em branco no fim de verdade, o trecho volta depois dela, e o \n final fica.
+    await write("Projeto X/Pendências.md", mid + "\n");
+    await cal.restore(undo);
+    expect(read("Projeto X/Pendências.md")).toBe(mid + "\n- [ ] Revisar o contrato @ 2026-12-03 10:00\n");
+  });
+
+  test("uma vez da repetição: só ela ganha o ⏭; sem only, sai a série; Desfazer volta cada um", async () => {
+    const { cal, read } = await open({ "Projeto X/Planejamento.md": PROJETO });
+    const rep = (await cal.items({ from: "2026-12-01", to: "2026-12-02" })).items.find((i) => i.title === "Bloco de escrita")!;
+    expect(rep.id).toMatch(/~2026-12-01$/);
+    const undo = await cal.delete({ id: rep.id, only: true });
+    expect(read("Projeto X/Planejamento.md")).toContain("- [ ] Bloco de escrita @ 2026-11-24 08:00-09:00 #foco 🔁 semana ⏭ 2026-12-01\n");
+    expect((await cal.items({ from: "2026-12-01", to: "2026-12-02" })).items.some((i) => i.title === "Bloco de escrita")).toBe(false);
+    expect((await cal.items({ from: "2026-12-08", to: "2026-12-09" })).items.some((i) => i.title === "Bloco de escrita")).toBe(true);
+    await cal.restore(undo);
+    expect(read("Projeto X/Planejamento.md")).toBe(PROJETO);
+    const all = await cal.delete({ id: rep.id });
+    expect(read("Projeto X/Planejamento.md")).not.toContain("Bloco de escrita");
+    await cal.restore(all);
+    expect(read("Projeto X/Planejamento.md")).toBe(PROJETO);
+  });
+
+  test("a nota com agenda: perde só o agenda: e o aviso:, e o corpo fica; reunião gravada e only fora de repetição são recusados", async () => {
+    const pauta = '---\ntitulo: Pauta\nagenda: "2026-11-27 09:00-09:30"\naviso: "10m"\n---\n\n# Pauta do lançamento\n\nTrazer os números do mês.\n';
+    const { cal, read } = await open(
+      { "Projeto X/Pauta.md": pauta, "Projeto X/Planejamento.md": PROJETO },
+      { meetings: { "Reuniões/2026-11-27 Conversa.md": `---\ntype: meeting\nstart: ${new Date(2026, 10, 27, 15, 0).toISOString()}\nend: ${new Date(2026, 10, 27, 15, 30).toISOString()}\n---\n\n# Conversa\n` } },
+    );
+    const items = (await cal.items({ from: "2026-11-27", to: "2026-11-28" })).items;
+    const f = items.find((i) => i.id.startsWith("f:"))!;
+    const undo = await cal.delete({ id: f.id });
+    expect(read("Projeto X/Pauta.md")).toBe("---\ntitulo: Pauta\n---\n\n# Pauta do lançamento\n\nTrazer os números do mês.\n");
+    await cal.restore(undo);
+    expect(read("Projeto X/Pauta.md")).toBe(pauta);
+    const m = items.find((i) => i.id.startsWith("m:"))!;
+    expect(m).toBeDefined();
+    expect(await code(cal.delete({ id: m.id }))).toBe("E_READONLY");
+    const one = items.find((i) => i.title === "Revisar o orçamento")!;
+    expect(await code(cal.delete({ id: one.id, only: true }))).toBe("E_BAD_ARGS");
+    expect(await code(cal.delete({ id: "" }))).toBe("E_BAD_ARGS");
+    expect(await code(cal.restore({ id: "x", path: "Projeto X/Planejamento.md", at: -1, removed: [], added: [], prev: null }))).toBe("E_BAD_ARGS");
+    expect(read("Projeto X/Planejamento.md")).toBe(PROJETO);
+  });
+});
+
+describe("calendar.update: o texto do item (T34745)", () => {
+  test("numa linha, o texto vira as linhas embaixo dela, com recuo; as em branco saem; o resto da nota fica", async () => {
+    const nota = "# Projeto X\n\n- [ ] Revisar o orçamento @ 2026-11-27 10:00\n  - ver a planilha\n- Café com a equipe @ 2026-11-28 09:00 #reuniao\n";
+    const { cal, read } = await open({ "Projeto X/Planejamento.md": nota });
+    const it = (await cal.items({ from: "2026-11-27", to: "2026-11-28" })).items.find((i) => i.title === "Revisar o orçamento")!;
+    const src = (await cal.source(it.id))!;
+    expect(itemTextOf(src.text, src.line)).toBe("- ver a planilha");
+    const got = await cal.update({ id: it.id, text: "Levar os números do mês.\n\n- [ ] perguntar à Ana\n" });
+    expect(got).toMatchObject({ title: "Revisar o orçamento", start: "2026-11-27T10:00" });
+    expect(read("Projeto X/Planejamento.md")).toBe(
+      "# Projeto X\n\n- [ ] Revisar o orçamento @ 2026-11-27 10:00\n  Levar os números do mês.\n  - [ ] perguntar à Ana\n- Café com a equipe @ 2026-11-28 09:00 #reuniao\n",
+    );
+    const again = (await cal.source(got.id))!;
+    expect(itemTextOf(again.text, again.line)).toBe("Levar os números do mês.\n- [ ] perguntar à Ana");
+    // Texto vazio tira as linhas de baixo.
+    await cal.update({ id: got.id, text: "" });
+    expect(read("Projeto X/Planejamento.md")).toBe("# Projeto X\n\n- [ ] Revisar o orçamento @ 2026-11-27 10:00\n- Café com a equipe @ 2026-11-28 09:00 #reuniao\n");
+  });
+
+  test("numa nota com agenda:, troca o corpo e deixa o frontmatter; junto de outro campo é recusado", async () => {
+    const pauta = '---\nagenda: "2026-11-27 09:00-09:30"\n---\n\n# Pauta\n\nTrazer os números.\n';
+    const { cal, read } = await open({ "Projeto X/Pauta.md": pauta });
+    const f = (await cal.items({ from: "2026-11-27", to: "2026-11-28" })).items.find((i) => i.id.startsWith("f:"))!;
+    const src = (await cal.source(f.id))!;
+    expect(itemTextOf(src.text, src.line)).toBe("# Pauta\n\nTrazer os números.");
+    await cal.update({ id: f.id, text: "# Pauta\n\nTrazer os números e a lista da Ana." });
+    expect(read("Projeto X/Pauta.md")).toBe('---\nagenda: "2026-11-27 09:00-09:30"\n---\n\n# Pauta\n\nTrazer os números e a lista da Ana.\n');
+    expect(await code(cal.update({ id: f.id, text: "x", title: "y" }))).toBe("E_BAD_ARGS");
+    expect(await code(cal.update({ id: f.id, text: "x".repeat(20_001) }))).toBe("E_BAD_ARGS");
+  });
+});
+
+describe("calendar.update: o título e o tipo não estragam a linha (#527, #529)", () => {
+  test("o título novo troca só o começo; [[links]], outras tags e o texto depois da data ficam (#527)", () => {
+    const rest = "Regar @ 2026-11-02 #lembrete 🔁 dia ⏭ 2026-11-04 [[Plantas]] #casa";
+    expect(rewriteWhen(rest, { title: "Regar as plantas" }, "pt")).toBe("Regar as plantas @ 2026-11-02 #lembrete 🔁 dia ⏭ 2026-11-04 [[Plantas]] #casa");
+    // O cartão mostra o título inteiro (com o resto) e devolve o resto junto: não duplica.
+    expect(rewriteWhen(rest, { title: "Regar as plantas [[Plantas]] #casa" }, "pt")).toBe("Regar as plantas @ 2026-11-02 #lembrete 🔁 dia ⏭ 2026-11-04 [[Plantas]] #casa");
+    // O título com o link no meio fica onde está; sem data, o mesmo.
+    expect(rewriteWhen("Ler o [[Guia]] @ 2026-11-02 10:00 #foco", { title: "Reler o [[Guia]]" }, "en")).toBe("Reler o [[Guia]] @ 2026-11-02 10:00 #foco");
+    expect(rewriteWhen("Escolher o fornecedor #casa", { title: "Escolher a loja" }, "pt")).toBe("Escolher a loja #casa");
+    // O título com outra troca junto: as duas entram.
+    expect(rewriteWhen(rest, { title: "Regar", kind: "task" }, "pt")).toBe("Regar @ 2026-11-02 🔁 dia ⏭ 2026-11-04 [[Plantas]] #casa");
+    expect(rewriteWhen("Sem data [[Plantas]]", { title: "Ainda sem data", start: "2026-11-30" }, "pt")).toBe("Ainda sem data [[Plantas]] @ 2026-11-30");
+  });
+
+  test("pelo calendar.update, a nota guarda o resto da linha (#527)", async () => {
+    const { cal, read } = await open({ "Casa/Rotina.md": "# Rotina\n\n- [ ] Regar @ 2026-11-02 #lembrete 🔁 dia ⏭ 2026-11-04 [[Plantas]] #casa\n" });
+    const it = (await cal.items({ from: "2026-11-02", to: "2026-11-03" })).items[0]!;
+    await cal.update({ id: it.id.replace(/~.*$/, ""), title: "Regar as plantas" });
+    expect(read("Casa/Rotina.md")).toBe("# Rotina\n\n- [ ] Regar as plantas @ 2026-11-02 #lembrete 🔁 dia ⏭ 2026-11-04 [[Plantas]] #casa\n");
+  });
+
+  test("o tipo pendência ou lembrete põe a caixa; reunião e foco tiram (#529)", async () => {
+    const { cal, read } = await open({});
+    const made = await cal.create({ kind: "meeting", title: "Café com a Ana", start: "2026-11-27T10:00", end: "2026-11-27T11:00" });
+    const path = made.source!.path;
+    const line = () => read(path).split("\n").find((l) => l.includes("Café com a Ana"));
+    expect(line()).toBe("- Café com a Ana @ 2026-11-27 10:00-11:00 #reuniao");
+    const task = await cal.update({ id: made.id, kind: "task" });
+    expect(task).toMatchObject({ kind: "task", done: false });
+    expect(line()).toBe("- [ ] Café com a Ana @ 2026-11-27 10:00-11:00");
+    const focus = await cal.update({ id: task.id, kind: "focus" });
+    expect(focus.kind).toBe("focus");
+    expect(focus.done).toBeUndefined();
+    expect(line()).toBe("- Café com a Ana @ 2026-11-27 10:00-11:00 #foco");
+    const rem = await cal.update({ id: focus.id, kind: "reminder" });
+    expect(line()).toBe("- [ ] Café com a Ana @ 2026-11-27 10:00-11:00 #lembrete");
+    // O lembrete feito vira pendência feita: a caixa marcada fica.
+    const done = await cal.update({ id: rem.id, done: true });
+    await cal.update({ id: done.id, kind: "task" });
+    expect(line()).toBe("- [x] Café com a Ana @ 2026-11-27 10:00-11:00");
+  });
+});
+
+describe("a data e a hora de uma vez da repetição: só esta vez ou a série (T34745, lead #35115)", () => {
+  // O que o editor manda: o `whenPatch` inteiro (start, end e allDay), com ou sem o `only`.
+  const NOTA = "# Horta\n\n- [ ] Molhar a horta @ 2026-12-07 07:00 🔁 dia\n";
+  const starts = async (cal: Awaited<ReturnType<typeof open>>["cal"]) => (await cal.items({ from: "2026-12-07", to: "2026-12-11" })).items.map((i) => i.start);
+
+  test("só esta vez: a 3ª vez muda, e a 1ª e a 2ª ficam onde estavam", async () => {
+    const { cal, read } = await open({ "Horta.md": NOTA });
+    const terceira = (await cal.items({ from: "2026-12-09", to: "2026-12-10" })).items[0]!;
+    expect(terceira.id).toContain("~2026-12-09");
+    const item = await cal.update({ id: terceira.id, start: "2026-12-09T09:30", end: null, allDay: false, only: true });
+    expect(item).toMatchObject({ start: "2026-12-09T09:30", allDay: false });
+    expect(item.repeat).toBeUndefined();
+    expect(read("Horta.md")).toBe("# Horta\n\n- [ ] Molhar a horta @ 2026-12-07 07:00 🔁 dia ⏭ 2026-12-09\n- [ ] Molhar a horta @ 2026-12-09 09:30\n");
+    expect(await starts(cal)).toEqual(["2026-12-07T07:00", "2026-12-08T07:00", "2026-12-09T09:30", "2026-12-10T07:00"]);
+  });
+
+  test("a série: a 3ª vez muda, e todas as vezes andam junto", async () => {
+    const { cal, read } = await open({ "Horta.md": NOTA });
+    const terceira = (await cal.items({ from: "2026-12-09", to: "2026-12-10" })).items[0]!;
+    await cal.update({ id: terceira.id, start: "2026-12-09T09:30", end: null, allDay: false });
+    expect(read("Horta.md")).toBe("# Horta\n\n- [ ] Molhar a horta @ 2026-12-07 09:30 🔁 dia\n");
+    expect(await starts(cal)).toEqual(["2026-12-07T09:30", "2026-12-08T09:30", "2026-12-09T09:30", "2026-12-10T09:30"]);
+  });
+});
+
+describe("arrastar uma vez da repetição entre o dia todo e as horas (T34765, lead #35123)", () => {
+  // O que a tela manda ao soltar na outra faixa: o `movePatch` (start, end e allDay), com ou sem o `only`.
+  const NOTA = "# Horta\n\n- [ ] Molhar a horta @ 2026-12-07 07:00 🔁 dia\n";
+  const DIA_TODO = "# Horta\n\n- [ ] Regar o canteiro @ 2026-12-07 🔁 dia\n";
+  const vezes = async (cal: Awaited<ReturnType<typeof open>>["cal"]) =>
+    (await cal.items({ from: "2026-12-07", to: "2026-12-10" })).items.map((i) => `${i.start}${i.allDay ? " (dia todo)" : ""}`);
+  const terceira = async (cal: Awaited<ReturnType<typeof open>>["cal"]) => (await cal.items({ from: "2026-12-09", to: "2026-12-10" })).items[0]!;
+
+  test("só esta vez para o dia todo: a 3ª vira de dia todo, e as outras ficam com a hora", async () => {
+    const { cal, read } = await open({ "Horta.md": NOTA });
+    await cal.update({ id: (await terceira(cal)).id, start: "2026-12-09", end: null, allDay: true, only: true });
+    expect(read("Horta.md")).toBe("# Horta\n\n- [ ] Molhar a horta @ 2026-12-07 07:00 🔁 dia ⏭ 2026-12-09\n- [ ] Molhar a horta @ 2026-12-09\n");
+    expect(await vezes(cal)).toEqual(["2026-12-07T07:00", "2026-12-08T07:00", "2026-12-09 (dia todo)"]);
+  });
+
+  test("a série para o dia todo: todas viram de dia todo", async () => {
+    const { cal, read } = await open({ "Horta.md": NOTA });
+    await cal.update({ id: (await terceira(cal)).id, start: "2026-12-09", end: null, allDay: true });
+    expect(read("Horta.md")).toBe("# Horta\n\n- [ ] Molhar a horta @ 2026-12-07 🔁 dia\n");
+    expect(await vezes(cal)).toEqual(["2026-12-07 (dia todo)", "2026-12-08 (dia todo)", "2026-12-09 (dia todo)"]);
+  });
+
+  test("do dia todo para as horas: só esta vez ganha a hora; a série, todas", async () => {
+    const um = await open({ "Horta.md": DIA_TODO });
+    await um.cal.update({ id: (await terceira(um.cal)).id, start: "2026-12-09T14:30", end: "2026-12-09T15:30", allDay: false, only: true });
+    expect(um.read("Horta.md")).toBe("# Horta\n\n- [ ] Regar o canteiro @ 2026-12-07 🔁 dia ⏭ 2026-12-09\n- [ ] Regar o canteiro @ 2026-12-09 14:30-15:30\n");
+    const todas = await open({ "Horta.md": DIA_TODO });
+    await todas.cal.update({ id: (await terceira(todas.cal)).id, start: "2026-12-09T14:30", end: "2026-12-09T15:30", allDay: false });
+    expect(todas.read("Horta.md")).toBe("# Horta\n\n- [ ] Regar o canteiro @ 2026-12-07 14:30-15:30 🔁 dia\n");
+    expect(await vezes(todas.cal)).toEqual(["2026-12-07T14:30", "2026-12-08T14:30", "2026-12-09T14:30"]);
+    // O fim antes do começo não passa, nem na série que ganha hora.
+    const errado = await open({ "Horta.md": DIA_TODO });
+    await expect(errado.cal.update({ id: (await terceira(errado.cal)).id, start: "2026-12-09T14:30", end: "2026-12-09T13:00", allDay: false })).rejects.toMatchObject({ code: "E_BAD_ARGS" });
+  });
+});
+
+describe("as repetições novas (spec #34706, T34775)", () => {
+  // 2026-12-07 é uma segunda.
+  const rule = (v: string) => repeatRule(v)!;
+  const days = (v: string, first: string, from: string, to: string) => repeatDays(rule(v), first, from, to);
+
+  test("a forma curta: as prontas, as palavras da linha, a regra montada; o que não vale é null", () => {
+    expect(["daily", "weekly", "monthly", "yearly", "weekdays"].map(normalRepeat)).toEqual(["daily", "weekly", "monthly", "yearly", "weekdays"]);
+    expect(["1d", "1W", "mês", "ano", "úteis", "1w:fr,mo,tu,we,th", " 2w : we, mo "].map(normalRepeat)).toEqual(["daily", "weekly", "monthly", "yearly", "weekdays", "weekdays", "2w:mo,we"]);
+    expect(["1d/10x", "1m/2026-12-31", "3d", "2w:mo,mo,su"].map(normalRepeat)).toEqual(["1d/10x", "1m/2026-12-31", "3d", "2w:mo,su"]);
+    for (const no of ["0d", "100d", "1m:mo", "1w:xx", "1d/0x", "1d/1000x", "1d/2026-02-30", "2 semanas", "hourly", 7, null]) expect([no, normalRepeat(no)]).toEqual([no, null]);
+    expect(isCalendarRepeat("2w:mo,we")).toBe(true);
+    expect(isCalendarRepeat("1d")).toBe(false); // a forma curta é "daily"
+  });
+
+  test("os dias: a cada N, os dias da semana, o mês sem o dia, o 29 de fevereiro, o fim por dia e por vezes", () => {
+    expect(days("3d", "2026-12-07", "2026-12-07", "2026-12-17")).toEqual(["2026-12-07", "2026-12-10", "2026-12-13", "2026-12-16"]);
+    expect(days("weekdays", "2026-12-07", "2026-12-10", "2026-12-17")).toEqual(["2026-12-10", "2026-12-11", "2026-12-14", "2026-12-15", "2026-12-16"]);
+    // A cada 2 semanas, segunda e quarta, começando numa quarta: a segunda da 1ª semana fica de fora.
+    expect(days("2w:mo,we", "2026-12-09", "2026-12-01", "2027-01-01")).toEqual(["2026-12-09", "2026-12-21", "2026-12-23"]);
+    expect(days("monthly", "2027-01-31", "2027-01-01", "2027-06-01")).toEqual(["2027-01-31", "2027-03-31", "2027-05-31"]);
+    expect(days("yearly", "2028-02-29", "2028-01-01", "2037-01-01")).toEqual(["2028-02-29", "2032-02-29", "2036-02-29"]);
+    expect(days("1w/3x", "2026-12-07", "2026-12-01", "2027-03-01")).toEqual(["2026-12-07", "2026-12-14", "2026-12-21"]);
+    expect(days("1d/2026-12-09", "2026-12-07", "2026-12-01", "2027-01-01")).toEqual(["2026-12-07", "2026-12-08", "2026-12-09"]);
+    // O número de vezes conta da 1ª, mesmo olhando depois: só a 3ª cai a partir de 21/12.
+    expect(days("1w/3x", "2026-12-07", "2026-12-20", "2027-03-01")).toEqual(["2026-12-21"]);
+    expect(days("1w:mo,we/3x", "2026-12-09", "2026-12-01", "2027-01-01")).toEqual(["2026-12-09", "2026-12-14", "2026-12-16"]);
+    expect(days("1m/2x", "2027-01-31", "2027-01-01", "2027-12-01")).toEqual(["2027-01-31", "2027-03-31"]);
+    // Anos à frente sem andar dia a dia.
+    expect(days("daily", "2020-01-01", "2026-12-07", "2026-12-09")).toEqual(["2026-12-07", "2026-12-08"]);
+  });
+
+  test("a linha: lê e escreve cada uma, em pt e en; um 🔁 que não é repetição fica no título", () => {
+    for (const [tok, rep] of [["mês", "monthly"], ["monthly", "monthly"], ["ano", "yearly"], ["úteis", "weekdays"], ["uteis", "weekdays"], ["weekdays", "weekdays"], ["2w:mo,we", "2w:mo,we"], ["1m/2026-12-31", "1m/2026-12-31"], ["3d/10x", "3d/10x"]] as const)
+      expect([tok, parseWhen(`Pagar a conta @ 2026-12-10 #lembrete 🔁 ${tok}`)]).toMatchObject([tok, { title: "Pagar a conta", repeat: rep }]);
+    expect(parseWhen("Pagar a conta @ 2026-12-10 🔁 talvez")).toMatchObject({ title: "Pagar a conta 🔁 talvez", repeat: null });
+    expect(rewriteWhen("Pagar a conta @ 2026-12-10", { repeat: "monthly" }, "pt")).toBe("Pagar a conta @ 2026-12-10 🔁 mês");
+    expect(rewriteWhen("Pagar a conta @ 2026-12-10", { repeat: "weekdays" }, "en")).toBe("Pagar a conta @ 2026-12-10 🔁 weekdays");
+    expect(rewriteWhen("Pagar a conta @ 2026-12-10 🔁 semana", { repeat: "2w:mo,we/10x" }, "pt")).toBe("Pagar a conta @ 2026-12-10 🔁 2w:mo,we/10x");
+  });
+
+  test("criar e ler: a regra vai na linha, e o calendar.items abre as vezes; a repetição que não vale volta E_BAD_ARGS", async () => {
+    const { cal, read } = await open({});
+    await cal.create({ kind: "reminder", title: "Pagar a conta", start: "2027-01-31T09:00", repeat: "monthly" });
+    await cal.create({ kind: "focus", title: "Escrever", start: "2026-12-09T08:00", end: "2026-12-09T09:00", repeat: "2w:mo,we" });
+    await cal.create({ kind: "task", title: "Alongar", start: "2026-12-07", repeat: "weekdays" });
+    expect(read("Calendário.md")).toContain("- [ ] Pagar a conta @ 2027-01-31 09:00 #lembrete 🔁 mês");
+    expect(read("Calendário.md")).toContain("Escrever @ 2026-12-09 08:00-09:00 #foco 🔁 2w:mo,we");
+    expect(read("Calendário.md")).toContain("- [ ] Alongar @ 2026-12-07 🔁 úteis");
+    const its = (await cal.items({ from: "2026-12-07", to: "2026-12-26" })).items;
+    expect(its.filter((i) => i.title === "Escrever").map((i) => i.start)).toEqual(["2026-12-09T08:00", "2026-12-21T08:00", "2026-12-23T08:00"]);
+    expect(its.filter((i) => i.title === "Alongar")).toHaveLength(15); // 7 a 25/12: três semanas úteis
+    const mar = (await cal.items({ from: "2027-02-01", to: "2027-04-01" })).items.filter((i) => i.title === "Pagar a conta");
+    expect(mar.map((i) => i.start)).toEqual(["2027-03-31T09:00"]);
+    for (const bad of ["2 semanas", "1d", "0w", "1m:mo"]) expect([bad, await code(cal.create({ kind: "task", title: "X", start: "2026-12-07", repeat: bad as never }))]).toEqual([bad, "E_BAD_ARGS"]);
+  });
+
+  test("os avisos saem em cada vez da regra montada", async () => {
+    const { cal } = await open({ "Calendário.md": "- [ ] Tomar o remédio @ 2026-12-07 08:00 #lembrete 🔔 10m 🔁 1w:mo,fr\n" });
+    const its = (await cal.items({ from: "2026-12-07", to: "2026-12-14" })).items;
+    const al = alertsBetween(its, toMs("2026-12-07T00:00"), toMs("2026-12-14T00:00"));
+    expect(al.map((a) => a.item.start)).toEqual(["2026-12-07T08:00", "2026-12-11T08:00"]);
+    expect(al[0]!.at).toBe(toMs("2026-12-07T07:50"));
+  });
+
+  test("o Feito anda a série pela regra; com N vezes, a conta desce; na última vez, a série acaba e a caixa marca", async () => {
+    const { cal, read } = await open({ "Calendário.md": "- [ ] Regar @ 2026-12-09 08:00 🔁 1w:mo,we/3x\n" });
+    const done1 = async () => cal.update({ id: (await cal.items({ from: "2026-12-01", to: "2027-01-01" })).items[0]!.id, done: true });
+    await done1();
+    expect(read("Calendário.md")).toBe("- [ ] Regar @ 2026-12-14 08:00 🔁 1w:mo,we/2x\n");
+    await done1();
+    expect(read("Calendário.md")).toBe("- [ ] Regar @ 2026-12-16 08:00 🔁 1w:mo,we/1x\n");
+    await done1();
+    expect(read("Calendário.md")).toBe("- [x] Regar @ 2026-12-16 08:00 🔁 1w:mo,we/1x\n");
+    expect((await cal.items({ from: "2026-12-17", to: "2027-01-01" })).items).toEqual([]);
+  });
+
+  test("o Feito na última vez antes do 'até' também acaba a série; o mês sem o dia é pulado", async () => {
+    const { cal, read } = await open({ "Calendário.md": "- [ ] Fechar o mês @ 2027-01-31 🔁 1m/2027-04-01\n" });
+    const first = async (from: string, to: string) => (await cal.items({ from, to })).items[0]!;
+    await cal.update({ id: (await first("2027-01-01", "2027-02-01")).id, done: true });
+    expect(read("Calendário.md")).toBe("- [ ] Fechar o mês @ 2027-03-31 🔁 1m/2027-04-01\n");
+    await cal.update({ id: (await first("2027-03-01", "2027-04-01")).id, done: true });
+    expect(read("Calendário.md")).toBe("- [x] Fechar o mês @ 2027-03-31 🔁 1m/2027-04-01\n");
+  });
+
+  test("mover uma vez move a série, e os dias escolhidos andam junto", async () => {
+    const { cal, read } = await open({ "Calendário.md": "- [ ] Escrever @ 2026-12-07 08:00 #foco 🔁 1w:mo,we\n" });
+    const seg = (await cal.items({ from: "2026-12-07", to: "2026-12-08" })).items[0]!;
+    await cal.update({ id: seg.id, start: "2026-12-08T08:00" });
+    expect(read("Calendário.md")).toBe("- [ ] Escrever @ 2026-12-08 08:00 #foco 🔁 1w:tu,th\n");
+  });
+});
+
+describe("as repetições novas: o começo e o 🔁 da pessoa (revisão #35473, T34775)", () => {
+  const days = (v: string, first: string, from: string, to: string) => repeatDays(repeatRule(v)!, first, from, to);
+
+  test("o começo é sempre a 1ª vez, mesmo num dia fora da regra, e conta no número de vezes", () => {
+    // 2026-12-01 é uma terça; 2026-12-05, um sábado.
+    expect(days("1w:mo,we", "2026-12-01", "2026-12-01", "2026-12-10")).toEqual(["2026-12-01", "2026-12-02", "2026-12-07", "2026-12-09"]);
+    expect(days("weekdays", "2026-12-05", "2026-12-01", "2026-12-10")).toEqual(["2026-12-05", "2026-12-07", "2026-12-08", "2026-12-09"]);
+    expect(days("1w:mo,we/3x", "2026-12-01", "2026-12-01", "2027-01-01")).toEqual(["2026-12-01", "2026-12-02", "2026-12-07"]);
+    expect(days("2w:mo,we", "2026-12-01", "2026-12-08", "2026-12-20")).toEqual(["2026-12-14", "2026-12-16"]);
+    // Olhando depois do começo, ele não volta.
+    expect(days("1w:mo,we", "2026-12-01", "2026-12-03", "2026-12-10")).toEqual(["2026-12-07", "2026-12-09"]);
+  });
+
+  test("pelo calendar.items, a terça do item aparece; o Feito nela anda para a quarta", async () => {
+    const { cal, read } = await open({ "Calendário.md": "- [ ] Nadar @ 2026-12-01 08:00 🔁 1w:mo,we/3x\n" });
+    const its = (await cal.items({ from: "2026-12-01", to: "2026-12-15" })).items;
+    expect(its.map((i) => i.start)).toEqual(["2026-12-01T08:00", "2026-12-02T08:00", "2026-12-07T08:00"]);
+    await cal.update({ id: its[0]!.id, done: true });
+    expect(read("Calendário.md")).toBe("- [ ] Nadar @ 2026-12-02 08:00 🔁 1w:mo,we/2x\n");
+  });
+
+  test("um 🔁 que não é repetição, antes ou depois, fica no texto; o da repetição é lido e trocado sozinho", () => {
+    expect(parseWhen("Ver o filme 🔁 talvez @ 2026-12-02 🔁 semana")).toMatchObject({ title: "Ver o filme 🔁 talvez", repeat: "weekly" });
+    expect(parseWhen("Ver o filme @ 2026-12-02 🔁 mês 🔁 talvez")).toMatchObject({ title: "Ver o filme 🔁 talvez", repeat: "monthly" });
+    expect(rewriteWhen("Ver o filme 🔁 talvez @ 2026-12-02", { repeat: "weekly" }, "pt")).toBe("Ver o filme 🔁 talvez @ 2026-12-02 🔁 semana");
+    expect(rewriteWhen("Ver o filme 🔁 talvez @ 2026-12-02 🔁 semana", { repeat: "monthly" }, "pt")).toBe("Ver o filme 🔁 talvez @ 2026-12-02 🔁 mês");
+    expect(rewriteWhen("Ver o filme 🔁 talvez @ 2026-12-02 🔁 semana", { repeat: null }, "pt")).toBe("Ver o filme 🔁 talvez @ 2026-12-02");
+  });
+});
+
+describe("desfazer, refazer e duplicar (T34767, régua 1.12 e 11.6)", () => {
+  const undoAll = async (cal: Awaited<ReturnType<typeof open>>["cal"], undo: CalendarUndo[]) => {
+    for (const u of [...undo].reverse()) await cal.restore(u);
+  };
+  const redoAll = async (cal: Awaited<ReturnType<typeof open>>["cal"], undo: CalendarUndo[]) => {
+    for (const u of undo) await cal.restore(redoOf(u));
+  };
+  const find = async (cal: Awaited<ReturnType<typeof open>>["cal"], day: string, title: string) =>
+    (await cal.items({ from: day, to: addDays(day, 1) })).items.find((i) => i.title === title)!;
+
+  test("mover, esticar e editar: o Desfazer volta a nota igual, e o Refazer refaz igual", async () => {
+    const { cal, read } = await open({ "Projeto X/Planejamento.md": PROJETO });
+    const P = "Projeto X/Planejamento.md";
+    const it = await find(cal, "2026-11-27", "Ligar para a Ana");
+    const cases = [
+      { id: it.id, start: "2026-11-28T09:00", end: "2026-11-28T09:30", undo: true },
+      { id: it.id, end: "2026-11-27T16:00", undo: true },
+      { id: it.id, title: "Ligar para o Bruno", undo: true },
+      { id: it.id, text: "levar a pauta\nconferir o horário", undo: true },
+      { id: it.id, done: true, notify: "1h" as const, undo: true },
+    ];
+    for (const u of cases) {
+      const moved = await cal.update(u);
+      const after = read(P);
+      expect(after).not.toBe(PROJETO);
+      expect(moved.undo?.length).toBe(1);
+      expect(moved.undo![0]!.path).toBe(P);
+      await undoAll(cal, moved.undo!);
+      expect(read(P)).toBe(PROJETO);
+      await redoAll(cal, moved.undo!);
+      expect(read(P)).toBe(after);
+      await undoAll(cal, moved.undo!);
+      expect(read(P)).toBe(PROJETO);
+    }
+  });
+
+  test("sem undo, o update volta só o item, como antes; undo que não é true ou false é recusado", async () => {
+    const { cal } = await open({ "Projeto X/Planejamento.md": PROJETO });
+    const it = await find(cal, "2026-11-27", "Ligar para a Ana");
+    const r = await cal.update({ id: it.id, end: "2026-11-27T15:00" });
+    expect("undo" in r).toBe(false);
+    expect(await code(cal.update({ id: r.id, end: "2026-11-27T15:30", undo: "sim" as unknown as boolean }))).toBe("E_BAD_ARGS");
+  });
+
+  test("criar (T36278): o Desfazer tira a linha nova e não mexe no resto; o Refazer a põe de volta", async () => {
+    const { cal, read } = await open({ "Projeto X/Pendências.md": PROJETO });
+    const P = "Projeto X/Pendências.md";
+    const made = await cal.create({ kind: "task", title: "Mandar a proposta", project: "Projeto X", start: "2026-11-30T10:00", undo: true });
+    const after = read(P);
+    expect(after).toBe(`${PROJETO}- [ ] Mandar a proposta @ 2026-11-30 10:00\n`);
+    expect(made.undo?.length).toBe(1);
+    expect(made.undo![0]!).toMatchObject({ id: made.id, path: P });
+    await undoAll(cal, made.undo!);
+    expect(read(P)).toBe(PROJETO);
+    expect(await find(cal, "2026-11-30", "Mandar a proposta")).toBeUndefined();
+    await redoAll(cal, made.undo!);
+    expect(read(P)).toBe(after);
+    expect((await find(cal, "2026-11-30", "Mandar a proposta")).id).toBe(made.id);
+  });
+
+  test("criar numa nota que ainda não existe, e a nota com agenda: o Desfazer a leva à lixeira, e o Refazer a traz (T36278)", async () => {
+    const { cal, read } = await open({ "Casa/Rotina.md": "# Rotina\n" });
+    const has = (rel: string) => {
+      try {
+        read(rel);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    for (const c of [
+      { kind: "reminder" as const, title: "Regar as plantas", project: "Casa", start: "2026-11-30T08:00", note: "Casa/Pendências.md" },
+      { kind: "task" as const, title: "Devolver o livro", project: null, start: "2026-11-30", note: "Calendário.md" },
+      { kind: "note" as const, title: "Pauta da reunião", project: "Casa", start: "2026-11-30T15:00", note: "Casa/Pauta da reunião.md" },
+    ]) {
+      const { note, ...args } = c;
+      const made = await cal.create({ ...args, undo: true });
+      const after = read(note);
+      expect(made.undo).toEqual([expect.objectContaining({ id: made.id, path: note, gone: "removed" })]);
+      await undoAll(cal, made.undo!);
+      expect(has(note)).toBe(false);
+      expect(await find(cal, "2026-11-30", c.title)).toBeUndefined();
+      await redoAll(cal, made.undo!);
+      expect(read(note)).toBe(after);
+      expect(await find(cal, "2026-11-30", c.title)).toBeDefined();
+    }
+    expect(read("Casa/Rotina.md")).toBe("# Rotina\n");
+  });
+
+  test("sem undo, o create volta só o item; undo que não é true ou false é recusado (T36278)", async () => {
+    const { cal } = await open({ "Projeto X/Pendências.md": PROJETO });
+    const r = await cal.create({ kind: "task", title: "Mandar a proposta", project: "Projeto X", start: "2026-11-30T10:00" });
+    expect("undo" in r).toBe(false);
+    expect("undo" in (await cal.create({ kind: "task", title: "Outra", start: "2026-11-30T11:00", undo: false }))).toBe(false);
+    expect(await code(cal.create({ kind: "task", title: "Mais uma", start: "2026-11-30T12:00", undo: "sim" as unknown as boolean }))).toBe("E_BAD_ARGS");
+  });
+
+  test("mudar de projeto grava duas notas: o Desfazer volta as duas, do fim ao começo, e o Refazer refaz as duas", async () => {
+    const { cal, read } = await open({ "Projeto X/Planejamento.md": PROJETO, "Projeto Y/Pendências.md": "# Projeto Y\n" });
+    const it = await find(cal, "2026-11-27", "Revisar o orçamento");
+    const moved = await cal.update({ id: it.id, project: "Projeto Y", undo: true });
+    expect(moved.undo!.map((u) => u.path).sort()).toEqual(["Projeto X/Planejamento.md", "Projeto Y/Pendências.md"]);
+    const x = read("Projeto X/Planejamento.md");
+    const y = read("Projeto Y/Pendências.md");
+    expect(y).toContain("Revisar o orçamento");
+    await undoAll(cal, moved.undo!);
+    expect(read("Projeto X/Planejamento.md")).toBe(PROJETO);
+    expect(read("Projeto Y/Pendências.md")).toBe("# Projeto Y\n");
+    await redoAll(cal, moved.undo!);
+    expect(read("Projeto X/Planejamento.md")).toBe(x);
+    expect(read("Projeto Y/Pendências.md")).toBe(y);
+  });
+
+  test("o projeto sem Pendências.md: o Desfazer apaga a nota que a mudança criou, e o Refazer a cria de novo", async () => {
+    const { cal, read, vault } = await open({ "Projeto X/Planejamento.md": PROJETO, "Projeto Y/Ideias.md": "# Ideias\n" });
+    const it = await find(cal, "2026-11-27", "Revisar o orçamento");
+    const moved = await cal.update({ id: it.id, project: "Projeto Y", undo: true });
+    const made = read("Projeto Y/Pendências.md");
+    expect(made).toContain("Revisar o orçamento");
+    expect(moved.undo!.find((u) => u.path === "Projeto Y/Pendências.md" && u.gone === "removed")).toBeDefined();
+    await undoAll(cal, moved.undo!);
+    expect(read("Projeto X/Planejamento.md")).toBe(PROJETO);
+    expect(vault.list({ lazy: true }).notes.map((n) => n.path)).not.toContain("Projeto Y/Pendências.md");
+    expect(await vault.get("Projeto Y/Pendências.md").catch(() => null)).toBeNull();
+    await redoAll(cal, moved.undo!);
+    expect(read("Projeto Y/Pendências.md")).toBe(made);
+    expect(read("Projeto X/Planejamento.md")).not.toContain("Revisar o orçamento");
+    // Se a nota criada mudou depois, o Desfazer não a apaga.
+    const again = await cal.update({ id: (await find(cal, "2026-11-27", "Revisar o orçamento")).id, project: "Projeto X", undo: true });
+    await undoAll(cal, again.undo!);
+    const ped = await vault.get("Projeto Y/Pendências.md");
+    await vault.save("Projeto Y/Pendências.md", `${ped.content}\nUma linha da pessoa.\n`, ped.version);
+    const back = moved.undo!.filter((u) => u.path === "Projeto Y/Pendências.md").reverse();
+    let failed = "";
+    for (const u of back) failed = (await code(cal.restore(u))) === "ok" ? failed : "E_CONFLICT";
+    expect(failed).toBe("E_CONFLICT");
+    expect(read("Projeto Y/Pendências.md")).toContain("Uma linha da pessoa.");
+  });
+
+  test("só esta vez de uma repetição: o Desfazer tira a vez avulsa e o ⏭ juntos", async () => {
+    const { cal, read } = await open({ "Projeto X/Planejamento.md": PROJETO });
+    const rep = await find(cal, "2026-12-01", "Bloco de escrita");
+    const r = await cal.update({ id: rep.id, start: "2026-12-01T10:00", only: true, undo: true });
+    expect(read("Projeto X/Planejamento.md")).toContain("⏭ 2026-12-01");
+    await undoAll(cal, r.undo!);
+    expect(read("Projeto X/Planejamento.md")).toBe(PROJETO);
+  });
+
+  test("o Desfazer de duas ações ao mesmo tempo: cada uma leva só o que gravou", async () => {
+    const { cal, read } = await open({ "Projeto X/Planejamento.md": PROJETO, "Projeto Y/Ideias.md": "# Ideias\n\n- [ ] Rascunho do texto @ 2026-11-27 16:00\n" });
+    const a = await find(cal, "2026-11-27", "Ligar para a Ana");
+    const b = await find(cal, "2026-11-27", "Rascunho do texto");
+    const [ra, rb] = await Promise.all([cal.update({ id: a.id, title: "Ligar para a Bia", undo: true }), cal.update({ id: b.id, title: "Rascunho final", undo: true })]);
+    expect(ra.undo!.map((u) => u.path)).toEqual(["Projeto X/Planejamento.md"]);
+    expect(rb.undo!.map((u) => u.path)).toEqual(["Projeto Y/Ideias.md"]);
+    await undoAll(cal, rb.undo!);
+    expect(read("Projeto Y/Ideias.md")).toBe("# Ideias\n\n- [ ] Rascunho do texto @ 2026-11-27 16:00\n");
+    expect(read("Projeto X/Planejamento.md")).toContain("Ligar para a Bia");
+  });
+
+  test("o Desfazer recusa quando a linha mudou depois, e a nota fica", async () => {
+    const { cal, read, write } = await open({ "Projeto X/Planejamento.md": PROJETO });
+    const it = await find(cal, "2026-11-27", "Ligar para a Ana");
+    const r = await cal.update({ id: it.id, title: "Ligar para a Bia", undo: true });
+    const mid = read("Projeto X/Planejamento.md").replace("Ligar para a Bia", "Ligar para a Bia e o Caio");
+    await write("Projeto X/Planejamento.md", mid);
+    expect(await code(cal.restore(r.undo![0]!))).toBe("E_CONFLICT");
+    expect(read("Projeto X/Planejamento.md")).toBe(mid);
+  });
+
+  test("duplicar: a linha e o texto logo abaixo, com a caixa em aberto; o Desfazer tira a cópia", async () => {
+    const nota = "# Projeto X\n\n- [x] Revisar o orçamento @ 2026-11-27 10:00-11:00 #lembrete 🔔 30m\n  - ver a planilha da Ana\n- Café com a equipe @ 2026-11-28 09:00 #reuniao\n";
+    const { cal, read } = await open({ "Projeto X/Planejamento.md": nota });
+    const it = await find(cal, "2026-11-27", "Revisar o orçamento");
+    const copy = await cal.duplicate({ id: it.id, undo: true });
+    expect(read("Projeto X/Planejamento.md")).toBe(
+      "# Projeto X\n\n- [x] Revisar o orçamento @ 2026-11-27 10:00-11:00 #lembrete 🔔 30m\n  - ver a planilha da Ana\n- [ ] Revisar o orçamento @ 2026-11-27 10:00-11:00 #lembrete 🔔 30m\n  - ver a planilha da Ana\n- Café com a equipe @ 2026-11-28 09:00 #reuniao\n",
+    );
+    expect(copy.id).not.toBe(it.id);
+    expect(copy).toMatchObject({ title: "Revisar o orçamento", kind: it.kind, start: it.start, end: it.end, notify: it.notify, project: "Projeto X", done: false });
+    const both = (await cal.items({ from: "2026-11-27", to: "2026-11-28" })).items.filter((i) => i.title === "Revisar o orçamento");
+    expect(both.length).toBe(2);
+    await undoAll(cal, copy.undo!);
+    expect(read("Projeto X/Planejamento.md")).toBe(nota);
+    await redoAll(cal, copy.undo!);
+    expect((await cal.items({ from: "2026-11-27", to: "2026-11-28" })).items.filter((i) => i.title === "Revisar o orçamento").length).toBe(2);
+  });
+
+  test("duplicar uma vez de uma repetição dá um item avulso naquela vez, e a série fica", async () => {
+    const { cal, read } = await open({ "Projeto X/Planejamento.md": PROJETO });
+    const rep = await find(cal, "2026-12-01", "Bloco de escrita");
+    const copy = await cal.duplicate({ id: rep.id });
+    expect({ start: copy.start, end: copy.end, repeat: copy.repeat ?? null }).toEqual({ start: "2026-12-01T08:00", end: "2026-12-01T09:00", repeat: null });
+    expect(read("Projeto X/Planejamento.md")).toContain("- [ ] Bloco de escrita @ 2026-11-24 08:00-09:00 #foco 🔁 semana\n- [ ] Bloco de escrita @ 2026-12-01 08:00-09:00 #foco\n");
+    expect((await cal.items({ from: "2026-12-01", to: "2026-12-02" })).items.filter((i) => i.title === "Bloco de escrita").length).toBe(2);
+    expect((await cal.items({ from: "2026-12-08", to: "2026-12-09" })).items.filter((i) => i.title === "Bloco de escrita").length).toBe(1);
+  });
+
+  test("duplicar recusa a reunião gravada, a nota com agenda:, o id que não existe e os argumentos errados", async () => {
+    const pauta = '---\nagenda: "2026-11-27 09:00-09:30"\n---\n\n# Pauta\n';
+    const { cal, read } = await open(
+      { "Projeto X/Pauta.md": pauta, "Projeto X/Planejamento.md": PROJETO },
+      { meetings: { "Reuniões/2026-11-27 Conversa.md": `---\ntype: meeting\nstart: ${new Date(2026, 10, 27, 15, 0).toISOString()}\nend: ${new Date(2026, 10, 27, 15, 30).toISOString()}\n---\n\n# Conversa\n` } },
+    );
+    const items = (await cal.items({ from: "2026-11-27", to: "2026-11-28" })).items;
+    expect(await code(cal.duplicate({ id: items.find((i) => i.id.startsWith("m:"))!.id }))).toBe("E_READONLY");
+    expect(await code(cal.duplicate({ id: items.find((i) => i.id.startsWith("f:"))!.id }))).toBe("E_BAD_ARGS");
+    // Um id velho (a linha mudou) é E_CONFLICT, como no update; um id sem forma é E_BAD_ARGS.
+    expect(await code(cal.duplicate({ id: "n:Projeto X/Planejamento.md#2:00000000" }))).toBe("E_CONFLICT");
+    expect(await code(cal.duplicate({ id: "n:sem forma" }))).toBe("E_BAD_ARGS");
+    expect(await code(cal.duplicate({ id: "" }))).toBe("E_BAD_ARGS");
+    expect(await code(cal.duplicate({ id: items[0]!.id, undo: 1 as unknown as boolean }))).toBe("E_BAD_ARGS");
+    expect(read("Projeto X/Planejamento.md")).toBe(PROJETO);
+    expect(read("Projeto X/Pauta.md")).toBe(pauta);
+  });
+});
+
+describe("a busca (T34778, régua 1.11)", () => {
+  const BUSCA = {
+    "Projeto X/Pendências.md": `# Pendências
+
+- [ ] Revisar o orçamento @ 2026-12-04 10:00
+  Levar a planilha de custos
+- [x] Mandar o convite à Ana @ 2026-11-20
+- [ ] Revisão do contrato @ 2028-05-10
+- [ ] Escrever o roteiro
+- [ ] Ginástica @ 2026-11-02 07:00-08:00 #foco 🔁 semana ⏭ 2026-12-07
+- [ ] Aula de violão @ 2026-10-05 19:00 #lembrete 🔁 1w/2026-10-20
+`,
+    "Projeto Y/Conversa com a Bia.md": `---
+agenda: 2026-12-03 15:00-16:00
+---
+# Conversa com a Bia
+
+Falar sobre o lançamento.
+`,
+  };
+  const HOJE = { day: "2026-12-01" };
+  const titles = (r: { items: CalendarItem[] }) => r.items.map((i) => i.title);
+
+  test("acha pelo título sem acento nem maiúscula, cada palavra em qualquer ordem", async () => {
+    const { cal } = await open(BUSCA, { today: HOJE });
+    expect(titles(await cal.search({ query: "orcamento" }))).toEqual(["Revisar o orçamento"]);
+    expect(titles(await cal.search({ query: "ORÇAMENTO revisar" }))).toEqual(["Revisar o orçamento"]);
+    // "revis" está nos dois títulos: o de 2026 vem antes do de 2028.
+    expect(titles(await cal.search({ query: "  revis  " }))).toEqual(["Revisar o orçamento", "Revisão do contrato"]);
+    expect(titles(await cal.search({ query: "orçamento contrato" }))).toEqual([]);
+  });
+
+  test("acha pelo projeto e pelo texto do item: as linhas recuadas embaixo dele, ou o corpo da nota com agenda:", async () => {
+    const { cal } = await open(BUSCA, { today: HOJE });
+    expect(titles(await cal.search({ query: "planilha" }))).toEqual(["Revisar o orçamento"]);
+    expect(titles(await cal.search({ query: "lancamento" }))).toEqual(["Conversa com a Bia"]);
+    expect(titles(await cal.search({ query: "projeto y" }))).toEqual(["Conversa com a Bia"]);
+    // O texto da linha de outro item não conta: a "planilha" é só do orçamento.
+    expect(titles(await cal.search({ query: "planilha convite" }))).toEqual([]);
+  });
+
+  test("em todo o período, além dos 62 dias do calendar.items, e sem as pendências sem data", async () => {
+    const { cal } = await open(BUSCA, { today: HOJE });
+    const r = await cal.search({ query: "contrato" });
+    expect(r.items.map((i) => i.start)).toEqual(["2028-05-10"]);
+    expect(titles(await cal.search({ query: "roteiro" }))).toEqual([]);
+  });
+
+  test("a ordem: de hoje em diante, do mais perto; depois os passados, do mais novo", async () => {
+    const { cal } = await open(BUSCA, { today: HOJE });
+    const r = await cal.search({ query: "projeto x" });
+    expect(r.items.map((i) => `${i.title} ${i.start.slice(0, 10)}`)).toEqual([
+      "Revisar o orçamento 2026-12-04",
+      "Ginástica 2026-12-14",
+      "Revisão do contrato 2028-05-10",
+      "Mandar o convite à Ana 2026-11-20",
+      "Aula de violão 2026-10-05",
+    ]);
+    expect(r.total).toBe(5);
+  });
+
+  test("numa repetição, a próxima vez a partir de hoje, pulando a feita (⏭), com o id que a grade mostra", async () => {
+    const { cal } = await open(BUSCA, { today: HOJE });
+    const [hit] = (await cal.search({ query: "ginastica" })).items;
+    // A segunda 2026-12-07 está no ⏭: a próxima é a 2026-12-14, com a mesma hora e a mesma duração.
+    expect(hit!.start).toBe("2026-12-14T07:00");
+    expect(hit!.end).toBe("2026-12-14T08:00");
+    expect(hit!.id).toMatch(/~2026-12-14$/);
+    const week = await cal.items({ from: "2026-12-14", to: "2026-12-21" });
+    expect(week.items.map((i) => i.id)).toContain(hit!.id);
+    // A série que acabou (até 2026-10-20) mostra a primeira vez, também com o id da grade.
+    const [ended] = (await cal.search({ query: "violao" })).items;
+    expect(ended!.start).toBe("2026-10-05T19:00");
+    const oct = await cal.items({ from: "2026-10-05", to: "2026-10-12" });
+    expect(oct.items.map((i) => i.id)).toContain(ended!.id);
+  });
+
+  test("o pedido vazio não acha nada; o que não é texto é E_BAD_ARGS; até 30 achados, com o total", async () => {
+    const lines = Array.from({ length: 35 }, (_, k) => `- [ ] Tarefa exemplo ${k + 1} @ ${addDays("2026-12-02", k)}`);
+    const { cal } = await open({ ...BUSCA, "Projeto Z/Muitas.md": `# Muitas\n\n${lines.join("\n")}\n` }, { today: HOJE });
+    expect(await cal.search({ query: "   " })).toEqual({ items: [], total: 0 });
+    expect(await code(cal.search({ query: 42 as unknown as string }))).toBe("E_BAD_ARGS");
+    const r = await cal.search({ query: "tarefa exemplo" });
+    expect(r.items.length).toBe(30);
+    expect(r.total).toBe(35);
+    expect(r.items[0]!.title).toBe("Tarefa exemplo 1");
+  });
+});
+
+describe("a busca, as peças (T34778)", () => {
+  test("foldText tira o acento e a maiúscula; searchTerms divide e corta em 200 caracteres", () => {
+    expect(foldText("Reunião ÁGIL Ção")).toBe("reuniao agil cao");
+    expect(searchTerms("  Orçamento   Ana ")).toEqual(["orcamento", "ana"]);
+    expect(searchTerms("a".repeat(250))).toEqual(["a".repeat(200)]);
+    expect(searchTerms("")).toEqual([]);
+  });
+  test("searchHit: no título, no projeto, no texto ou em quem estava; sem palavras, nada", () => {
+    const it = { title: "Retrospectiva", project: "Projeto X", people: ["Ana Souza"] };
+    expect(searchHit(["ana"], it)).toBe(true);
+    expect(searchHit(["projeto", "retro"], it)).toBe(true);
+    expect(searchHit(["pauta"], it, "A pauta do mês")).toBe(true);
+    expect(searchHit(["pauta"], it)).toBe(false);
+    expect(searchHit([], it)).toBe(false);
+  });
+  test("pelo começo de cada palavra (T35736): \"ana\" acha Ana e análise, não semana nem banana", () => {
+    const of = (title: string, text = "") => searchHit(searchTerms("ana"), { title, project: null }, text);
+    expect(of("Ligar para a Ana")).toBe(true);
+    expect(of("Análise de custos")).toBe(true);
+    expect(of("Revisão da semana")).toBe(false);
+    expect(of("Comprar banana")).toBe(false);
+    // Depois de pontuação ou de outra linha também é começo; no meio de uma palavra do texto, não.
+    expect(of("Café", "(Ana) confirmou")).toBe(true);
+    expect(of("Café", "Fala com a Mariana")).toBe(false);
+    // Cada palavra pelo começo, em qualquer ordem; um pedaço do começo basta.
+    expect(searchHit(searchTerms("orc rev"), { title: "Revisar o orçamento", project: null })).toBe(true);
+    expect(searchHit(searchTerms("visar"), { title: "Revisar o orçamento", project: null })).toBe(false);
+    expect(searchHit(searchTerms("x"), { title: "Café", project: "Projeto X" })).toBe(true);
+  });
+  test("searchOrder e hitOf sem repetição", () => {
+    const mk = (title: string, start: string): CalendarItem => ({ id: `n:a#0:${title}`, kind: "task", title, project: null, start, end: null, allDay: true, notify: "none", readOnly: false, source: null });
+    const out = searchOrder([mk("b", "2026-11-30"), mk("c", "2026-12-05"), mk("a", "2026-12-01"), mk("d", "2026-11-02")], "2026-12-01");
+    expect(out.map((i) => i.title)).toEqual(["a", "c", "b", "d"]);
+    const one = mk("x", "2026-12-09");
+    expect(hitOf(one, "2026-12-01")).toBe(one);
+  });
+});
+
+describe("itens de vários dias (T34781, régua 10.4)", () => {
+  test("trocar entre dia todo e com hora deixa cair o fim do outro tipo", () => {
+    expect(rewriteWhen("Viagem @ 2026-12-01..2026-12-03", { allDay: false, start: "2026-12-01T10:00" }, "pt")).toBe("Viagem @ 2026-12-01 10:00");
+    expect(rewriteWhen("Plantão @ 2026-12-01 22:00..2026-12-03 02:00", { allDay: true, start: "2026-12-01" }, "pt")).toBe("Plantão @ 2026-12-01");
+  });
+
+  test("a viagem de 3 dias que se repete toda semana aparece no Dia do meio dela, mesmo começando antes", () => {
+    const it = parseWhen("Viagem @ 2026-12-01..2026-12-03 🔁 semana")!;
+    const item = { ...it, id: "n:Oficina/Dias.md#1:x", path: "Oficina/Dias.md", line: 1 } as unknown as CalendarItem;
+    expect(occurrences(item, "2026-12-10", "2026-12-11").map((o) => [o.start, o.end])).toEqual([["2026-12-08", "2026-12-10"]]);
+    expect(occurrences(item, "2026-12-11", "2026-12-12")).toEqual([]);
+  });
+
+  test("a linha lê @ D..D2 (dia todo) e @ D HH:MM..D2 HH:MM, e escreve igual; o -HH:MM de sempre fica", () => {
+    expect(parseWhen("Viagem @ 2026-12-01..2026-12-03")).toMatchObject({ title: "Viagem", start: "2026-12-01", end: "2026-12-03", allDay: true });
+    expect(parseWhen("Plantão @ 2026-12-01 22:00..2026-12-03 02:00 #foco")).toMatchObject({ title: "Plantão", start: "2026-12-01T22:00", end: "2026-12-03T02:00", allDay: false, kind: "focus" });
+    expect(parseWhen("Show @ 2026-12-01 22:00-02:00")).toMatchObject({ end: "2026-12-02T02:00" });
+    // O fim antes do começo cai, e o item fica no começo; o fim sem hora no item com hora, ou com hora no dia todo, não é data.
+    expect(parseWhen("Viagem @ 2026-12-03..2026-12-01")).toMatchObject({ start: "2026-12-03", end: null, allDay: true });
+    expect(parseWhen("Plantão @ 2026-12-01 22:00..2026-12-03")).toBeNull();
+    expect(parseWhen("Viagem @ 2026-12-01..2026-12-03 10:00")).toBeNull();
+    expect(parseWhen("Show @ 2026-12-01 22:00-02:00..2026-12-03")).toBeNull();
+    expect(whenToken("2026-12-01", "2026-12-03", true)).toBe("@ 2026-12-01..2026-12-03");
+    expect(whenToken("2026-12-01", null, true)).toBe("@ 2026-12-01");
+    expect(whenToken("2026-12-01T22:00", "2026-12-03T02:00", false)).toBe("@ 2026-12-01 22:00..2026-12-03 02:00");
+    expect(whenToken("2026-12-01T22:00", "2026-12-02T02:00", false)).toBe("@ 2026-12-01 22:00-02:00");
+    expect(whenToken("2026-12-01T11:00", "2026-12-02T11:00", false)).toBe("@ 2026-12-01 11:00-11:00");
+    expect(whenToken("2026-12-01T11:00", "2026-12-02T12:00", false)).toBe("@ 2026-12-01 11:00..2026-12-02 12:00");
+    for (const t of ["@ 2026-12-01..2026-12-03", "@ 2026-12-01 22:00..2026-12-03 02:00", "@ 2026-12-01 11:00..2026-12-02 12:00"]) {
+      const w = parseWhen(`x ${t}`)!;
+      expect(whenToken(w.start, w.end, w.allDay)).toBe(t);
+    }
+  });
+
+  test("o último dia e o dia N de M", () => {
+    expect(lastDayOf({ start: "2026-12-01", end: "2026-12-03", allDay: true })).toBe("2026-12-03");
+    expect(lastDayOf({ start: "2026-12-01T22:00", end: "2026-12-03T00:00", allDay: false })).toBe("2026-12-02");
+    expect(dayCountOf({ start: "2026-12-01", end: "2026-12-03", allDay: true }, "2026-12-02")).toEqual({ n: 2, of: 3 });
+    expect(dayCountOf({ start: "2026-12-01T10:00", end: null, allDay: false }, "2026-12-01")).toEqual({ n: 1, of: 1 });
+  });
+
+  test("a viagem de três dias entra em cada dia; arrastar leva o último dia; o fim pelo update; o fim antes do começo, recusa", async () => {
+    const nota = "# Viagens\n\n- [ ] Viagem à serra @ 2026-12-01..2026-12-03 #lembrete\n";
+    const { cal, read } = await open({ "Projeto X/Viagens.md": nota });
+    const dayItems = async (d: string) => (await cal.items({ from: d, to: addDays(d, 1) })).items.filter((i) => i.title === "Viagem à serra");
+    for (const d of ["2026-12-01", "2026-12-02", "2026-12-03"]) expect((await dayItems(d)).length).toBe(1);
+    expect((await dayItems("2026-12-04")).length).toBe(0);
+    const it = (await dayItems("2026-12-02"))[0]!;
+    expect(it).toMatchObject({ start: "2026-12-01", end: "2026-12-03", allDay: true });
+    const moved = await cal.update({ id: it.id, start: "2026-12-08" });
+    expect(moved).toMatchObject({ start: "2026-12-08", end: "2026-12-10", allDay: true });
+    expect(read("Projeto X/Viagens.md")).toContain("- [ ] Viagem à serra @ 2026-12-08..2026-12-10 #lembrete\n");
+    const longer = await cal.update({ id: moved.id, end: "2026-12-12" });
+    expect(read("Projeto X/Viagens.md")).toContain("@ 2026-12-08..2026-12-12");
+    expect(await code(cal.update({ id: longer.id, end: "2026-12-07" }))).toBe("E_BAD_ARGS");
+    // O mesmo dia volta a um dia só pelo end null.
+    await cal.update({ id: longer.id, end: null });
+    expect(read("Projeto X/Viagens.md")).toContain("- [ ] Viagem à serra @ 2026-12-08 #lembrete\n");
+  });
+
+  test("criar com hora por mais de 24 h, e o dia todo de vários dias; a nota com agenda: de vários dias", async () => {
+    const { cal, read } = await open({ "Projeto X/Pendências.md": "# Projeto X\n" });
+    await cal.create({ kind: "focus", title: "Plantão", project: "Projeto X", start: "2026-12-01T22:00", end: "2026-12-03T02:00" });
+    await cal.create({ kind: "reminder", title: "Feira de livros", project: "Projeto X", start: "2026-12-05", end: "2026-12-07", allDay: true });
+    const txt = read("Projeto X/Pendências.md");
+    expect(txt).toContain("Plantão @ 2026-12-01 22:00..2026-12-03 02:00 #foco");
+    expect(txt).toContain("Feira de livros @ 2026-12-05..2026-12-07 #lembrete");
+    const note = await cal.create({ kind: "note", title: "Congresso", project: "Projeto X", start: "2026-12-10", end: "2026-12-12", allDay: true });
+    expect(note).toMatchObject({ start: "2026-12-10", end: "2026-12-12", allDay: true });
+    expect(read("Projeto X/Congresso.md")).toContain('agenda: "2026-12-10..2026-12-12"');
+    const moved = await cal.update({ id: note.id, start: "2026-12-11" });
+    expect(moved).toMatchObject({ start: "2026-12-11", end: "2026-12-13" });
+    // O fim de dia num item com hora, e um fim com hora num início de dia, são recusados.
+    expect(await code(cal.create({ kind: "task", title: "x", start: "2026-12-01T10:00", end: "2026-12-03" }))).toBe("E_BAD_ARGS");
+  });
+
+  test("a repetição semanal de dois dias: cada vez tem os dois dias", async () => {
+    const { cal } = await open({ "Projeto X/Rotina.md": "- Retiro @ 2026-12-05..2026-12-06 #foco 🔁 semana\n" });
+    const got = (await cal.items({ from: "2026-12-05", to: "2026-12-20" })).items.filter((i) => i.title === "Retiro");
+    expect(got.map((i) => `${i.start}..${i.end}`)).toEqual(["2026-12-05..2026-12-06", "2026-12-12..2026-12-13", "2026-12-19..2026-12-20"]);
   });
 });

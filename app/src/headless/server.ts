@@ -26,6 +26,8 @@ import { assertNotRealData } from "./guard.ts";
 import { readerFromCapabilities } from "../agent/tools/reader.ts";
 import { readNoteModel } from "../agent/note-model.ts";
 import { writerFromCapabilities } from "../agent/tools/writer.ts";
+import { envSystemClock } from "../bun/system-clock.ts";
+import { DEFAULT_CLOCK } from "../shared/system-clock.ts";
 import { calendarFromCapabilities } from "../agent/tools/calendar-tools.ts";
 import { undoNotesFromCapabilities } from "../agent/undo.ts";
 import { HomeChanges } from "../bun/home.ts";
@@ -262,6 +264,10 @@ export async function startHeadless(o: HeadlessOptions): Promise<{ stop(): Promi
     },
     // O headless não lê o Mac: o Automático segue o KIWI_SYSTEM_LANG (`en-US`), ou fica em português.
     systemLanguages: () => envSystemLanguages() ?? [],
+    // Nem a hora do Mac: o KIWI_SYSTEM_CLOCK (`12h,0`), ou 24 h e a segunda (T34771).
+    systemClock: () => envSystemClock() ?? DEFAULT_CLOCK,
+    // Os roteiros do Calendário fixam o "hoje" (T35893): o KIWI_TODAY, `AAAA-MM-DD`. Sem ele, o relógio.
+    ...(/^\d{4}-\d{2}-\d{2}$/.test(process.env.KIWI_TODAY ?? "") ? { calendarToday: () => process.env.KIWI_TODAY! } : {}),
     localeChanged: (locale) => {
       // O main também (T28192): o rótulo do menu e o helper seguem a língua.
       mainLocale.set(locale.locale);

@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { CalendarItem, CalendarItems } from "../../src/shared/calendar.ts";
 import { suggestion } from "../../src/shared/calendar-kiwi.ts";
 import { setAppLocale } from "../src/i18n.ts";
-import { DISMISS_KEEP_MS, DISMISS_STORAGE_KEY, dismissedStore, dropStart, dropUpdate, panelRange, todayItems } from "./kiwi-panel.ts";
+import { answerYes, DISMISS_KEEP_MS, DISMISS_STORAGE_KEY, dismissedStore, dropStart, dropUpdate, panelRange, todayItems, trySave } from "./kiwi-panel.ts";
 import { KiwiPanel } from "./KiwiPanel.tsx";
 import { isAskShortcut, KiwiAskBox } from "./KiwiAsk.tsx";
 import { openKiwiAsk, provideKiwiAsk } from "../hub/kiwi-ask.ts";
@@ -118,6 +118,21 @@ describe("o painel desenhado", () => {
     expect(byKind).toContain("Revisão do Projeto X");
   });
 
+  test("a sugestão também segue o filtro: o item escondido não vira sugestão, e volta ao mostrar (T36281)", () => {
+    const draw = (filter: { kinds: CalendarItem["kind"][]; projects: string[] }) =>
+      renderToStaticMarkup(<KiwiPanel source={memorySource([])} today={TODAY} now={NOW} face={null} save={async () => {}} storage={memory()} initial={data} filter={filter} />);
+    // Sem filtro, a sugestão é a da "Entrega do relatório", do Projeto X.
+    expect(draw({ kinds: [], projects: [] })).toMatch(/kn-cal-kiwi-sug" data-rule="deadline" data-item="n:a#3:3"/);
+    // O Projeto X escondido: a entrega não vira sugestão, e nenhuma outra regra tem motivo.
+    const noProject = draw({ kinds: [], projects: ["Projeto X"] });
+    expect(noProject).not.toContain('data-item="n:a#3:3"');
+    expect(noProject).not.toContain("Entrega do relatório");
+    // As pendências escondidas pelo tipo: o mesmo.
+    expect(draw({ kinds: ["task"], projects: [] })).not.toContain("Entrega do relatório");
+    // Outro projeto escondido não muda nada.
+    expect(draw({ kinds: [], projects: ["Casa"] })).toMatch(/data-item="n:a#3:3"/);
+  });
+
   test("em inglês, sem sobra de português", () => {
     setAppLocale({ setting: "en", locale: "en", system: "en" });
     const html = render();
@@ -161,5 +176,54 @@ describe("a busca do Kiwi (⌘K)", () => {
     expect(renderToStaticMarkup(<KiwiAskBox active face={null} available={false} />)).toBe("");
     setAppLocale({ setting: "en", locale: "en", system: "en" });
     expect(renderToStaticMarkup(<KiwiAskBox active face={null} available />)).toContain("Ask Kiwi");
+  });
+
+  test("a barra é um campo; pensando, os pontos e o Parar; no fim, a resposta debaixo dela e o × (T34755)", () => {
+    const idle = renderToStaticMarkup(<KiwiAskBox active face={null} available />);
+    expect(idle).toMatch(/<input[^>]*class="kn-cal-ask-input"[^>]*placeholder="Peça ao Kiwi/);
+    expect(idle).toContain('aria-label="Pedido ao Kiwi"');
+    expect(idle).toContain('data-phase="idle"');
+    expect(idle).not.toContain("kn-cal-ask-answer");
+    const base = { id: "r1", sure: true, asked: "o que tenho amanhã?", answer: "", speech: null };
+    const thinking = renderToStaticMarkup(<KiwiAskBox active face={null} available initial={{ ...base, phase: "thinking" }} />);
+    expect(thinking).toContain('class="kn-cal-ask-dots"');
+    expect(thinking).not.toContain("<kbd>");
+    expect(thinking).toMatch(/role="status"[^>]*>Pensando…</);
+    expect(thinking).toContain(">Parar<");
+    const answering = renderToStaticMarkup(<KiwiAskBox active face={null} available initial={{ ...base, phase: "answering", answer: "Amanhã você" }} />);
+    expect(answering).toContain('class="kn-cal-ask-answer" data-phase="answering"');
+    expect(answering).toMatch(/role="status"[^>]*>Amanhã você</);
+    const done = renderToStaticMarkup(<KiwiAskBox active face={null} available initial={{ ...base, phase: "done", answer: "Amanhã você tem a feira." }} />);
+    expect(done).toContain("o que tenho amanhã?");
+    expect(done).toMatch(/role="status"[^>]*>Amanhã você tem a feira\.</);
+    expect(done).toContain('aria-label="Fechar a resposta"');
+    expect(done).toContain("<kbd>⌘K</kbd>");
+    const error = renderToStaticMarkup(<KiwiAskBox active face={null} available initial={{ ...base, phase: "error" }} />);
+    expect(error).toContain("Não deu para pedir agora.");
+    setAppLocale({ setting: "en", locale: "en", system: "en" });
+    expect(renderToStaticMarkup(<KiwiAskBox active face={null} available initial={{ ...base, phase: "thinking" }} />)).toMatch(/Thinking…[\s\S]*>Stop</);
+  });
+});
+
+describe("o Sim que não grava (#534)", () => {
+  const sug = { itemId: "n:Casa.md#2:abcdef12", key: "overdue:Casa.md:Pagar a conta", accept: { patch: { start: "2026-11-27T09:00" } } };
+
+  test("um E_CONFLICT: o aviso sai, e a sugestão não fica guardada como respondida", async () => {
+    const answered = new Set<string>();
+    const failed: string[] = [];
+    // Como o `save` da tela: o update rejeita, o trySave avisa e devolve false.
+    const save = (u: { id: string }) => trySave(async () => Promise.reject(Object.assign(new Error("changed"), { code: "E_CONFLICT", id: u.id })), (e) => failed.push((e as { code: string }).code));
+    expect(await answerYes(sug as never, save, answered)).toBe(false);
+    expect(failed).toEqual(["E_CONFLICT"]);
+    expect([...answered]).toEqual([]);
+  });
+
+  test("gravou: a sugestão fica respondida; um save que não diz nada (os de antes) também conta como gravado", async () => {
+    const answered = new Set<string>();
+    expect(await answerYes(sug as never, (u) => trySave(async () => u, () => {}), answered)).toBe(true);
+    expect([...answered]).toEqual([sug.key]);
+    const other = new Set<string>();
+    expect(await answerYes(sug as never, async () => {}, other)).toBe(true);
+    expect([...other]).toEqual([sug.key]);
   });
 });

@@ -62,6 +62,22 @@ describe("o gato no overlay", () => {
     expect(take()).toEqual([{ type: "catOverlay.unload" }]);
   });
 
+  test("o pedido da barra do Calendário não aparece no gato da área de trabalho; o do gato, sim (T35285)", () => {
+    const { cat, take, where, advance } = rig();
+    cat.configure(true);
+    take();
+    const bar = (e: AgentTurnEvent) => ({ ...e, origin: "calendar" }) as AgentTurnEvent;
+    cat.turn(bar(started()));
+    cat.turn(bar(status("thinking")));
+    cat.turn(bar({ type: "done", id: "r1", stopReason: "end_turn", text: "Boa tarde." } as AgentTurnEvent));
+    advance(5000);
+    expect(take()).toEqual([]);
+    expect(where).toEqual([]);
+    cat.turn(started("r2"));
+    advance(400);
+    expect(take().length).toBeGreaterThan(0);
+  });
+
   test("com o interruptor desligado, nada é carregado nem mostrado", () => {
     const { cat, sent, where } = rig();
     cat.turn(started());

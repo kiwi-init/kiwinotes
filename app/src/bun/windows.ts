@@ -50,6 +50,7 @@ import { vozDoKiwi } from "./cat-voice-provider.ts";
 import { elevenLabsKey } from "./keychain.ts";
 import { CatVoicePreview, createCatVoicePreview } from "./cat-voice-preview.ts";
 import { hubFrame, type IntroLayout, introWindow, parseHubFrame, type Rect } from "../shared/intro-layout.ts";
+import { systemClock } from "./system-clock.ts";
 import { systemLanguages } from "./system-language.ts";
 import { mainLocale } from "./locale.ts";
 
@@ -242,6 +243,8 @@ const capabilities = uiCapabilities({
   },
   // O idioma do app (spec #28171): a língua do macOS para o Automático, e a troca vai a todas as janelas.
   systemLanguages,
+  // A hora e a semana do macOS para o Calendário (T34771).
+  systemClock,
   localeChanged: (locale) => {
     // O main também (T28192): o menu, a bandeja, as notificações e o helper seguem a língua.
     mainLocale.set(locale.locale);

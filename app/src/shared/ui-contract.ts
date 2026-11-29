@@ -24,7 +24,8 @@ import type { OpenTarget } from "./file-view.ts";
 import type { AliasWarning } from "../store/aliasCheck.ts";
 import type { DictionaryTerm } from "../store/dictionary.ts";
 import type { HistoryEntry, HistoryPage } from "../store/history.ts";
-import type { CalendarCreate, CalendarItem, CalendarItems, CalendarSource, CalendarUpdate } from "./calendar.ts";
+import type { SystemClock } from "./system-clock.ts";
+import type { CalendarCreate, CalendarDelete, CalendarDuplicate, CalendarItems, CalendarSearchResult, CalendarSource, CalendarUndo, CalendarUpdate, CalendarUpdated } from "./calendar.ts";
 import type { HomePending, HomeToday, HomeWeek } from "./home.ts";
 import type { AgentMeetingSettings, AppSettings } from "../store/settings.ts";
 import type { Snippet } from "../store/snippets.ts";
@@ -346,7 +347,34 @@ export type { NoteModel };
 //   novo, em vez de sumir calado. Só acréscimo.
 // 1.109.0 (T34336, #485): o `only` do `calendar.update`. Numa vez de uma repetição, ele leva só aquela vez para o
 //   `start` novo (um `⏭` na série e uma linha avulsa abaixo), sem mudar a hora da série. Só acréscimo.
-export const UI_CONTRACT_VERSION = "1.109.0";
+// 1.110.0 (T34753, spec #34706): o aviso livre e o `calendar.delete`. O `notify` aceita qualquer antecedência, além dos
+//   de antes: `50m`, `2h`, `3d` (até 30 dias), e o item volta com a forma curta (`60m` vira `1h`, `24h` vira
+//   `dayBefore`). O `calendar.delete` apaga a linha do item na nota (a série inteira, numa repetição), ou tira o
+//   `agenda:` de uma nota com data, sem apagar a nota. E_READONLY numa reunião gravada.
+// 1.111.0 (T34745, spec #34706): editar e apagar à mão. O `calendar.update` ganha o `project` (sozinho, leva a linha e
+//   o texto para a nota de outro projeto) e o `text` (as linhas recuadas embaixo do item, ou o corpo da nota com
+//   `agenda:`). O `calendar.delete` leva também o texto recuado, ganha o `only` (numa vez de uma repetição, só ela sai,
+//   com um `⏭`) e devolve o Desfazer: o `id` e o `path` de antes, mais o trecho que mudou, que o `calendar.restore`
+//   novo põe de volta. Só acréscimo para quem lia o `id` e o `path`.
+// 1.112.0 (T34775, spec #34706): as repetições novas. O `repeat` aceita, além de `daily` e `weekly`, `monthly`, `yearly`,
+//   `weekdays` e a regra montada: `2w:mo,we` (a cada 2 semanas, seg e qua), `3d/10x` (10 vezes), `1m/2026-12-31` (até o
+//   dia). O item volta com a forma curta (`1d` vira `daily`). O Feito na última vez da regra marca a caixa. Só acréscimo.
+// 1.113.0 (T34767, spec #34706): desfazer, refazer e duplicar. O `calendar.update` ganha o `undo`: com `true`, o item
+//   volta com o trecho de cada nota que mudou, para o `calendar.restore` (que desfaz qualquer um, não só o do
+//   apagar). O `calendar.duplicate` novo copia a linha e o texto dela logo abaixo. Só acréscimo.
+// 1.114.0 (T34778, spec #34706): a busca. O `calendar.search` novo acha os itens de todas as notas, sem limite de
+//   período, pelo título, pelo projeto, pelo texto e por quem estava na reunião (sem acento nem maiúscula, cada
+//   palavra), e devolve até 30, os de hoje em diante primeiro. Só acréscimo.
+// 1.115.0 (T35285, spec #34706, ponto 7): de onde veio o pedido. O `agent.ask` aceita o `origin` ("calendar": a barra
+//   "Peça ao Kiwi" do Calendário), e cada `agent.turn` daquele pedido sai com ele. A resposta de um pedido da barra fica
+//   só na barra: o balão do canto, o gato e o gato da área de trabalho não a repetem. Só acréscimo.
+// 1.116.0 (T34771, spec #34706): o `app.clock` novo diz a hora (12 h ou 24 h) e o dia que abre a semana do macOS, para o
+//   Calendário seguir o sistema. Só acréscimo.
+// 1.117.0 (T36278, spec #34706): desfazer o criar. O `calendar.create` ganha o `undo`: com `true`, o item volta com o
+//   Desfazer, como no `calendar.update` (a linha nova sai; a nota que nasceu na ação vai para a lixeira). Só acréscimo.
+// 1.118.0 (T36556, #517): o `calendar.freeName` novo diz o arquivo que o tipo Nota do `calendar.create` escreveria
+//   agora (`Plano 2.md` quando a `Plano.md` já existe), para o rodapé do "+ Novo". Não cria nada. Só acréscimo.
+export const UI_CONTRACT_VERSION = "1.118.0";
 
 /** A voz do Kiwi pelo ElevenLabs nos Ajustes (T31628): só se há chave, nunca ela. */
 export interface ElevenLabsStatus {
@@ -449,6 +477,11 @@ export interface UiCapabilities {
    * (a do macOS, lida uma vez ao abrir). Para trocar: `settings.set {language}`.
    */
   "app.locale": { args: Record<string, never>; result: AppLocale };
+  /**
+   * A hora e a semana do macOS (1.116.0, T34771): `hour12` (12 h ou 24 h) e `weekStart` (0 é domingo… 6 é sábado). O
+   * ajuste da pessoa ganha; sem ele, vale a região. Lido uma vez por processo, só com `defaults read`.
+   */
+  "app.clock": { args: Record<string, never>; result: SystemClock };
   /**
    * "Salvar diagnóstico" (1.25.0, T5350): um .txt com versões, permissões (só o estado), STT, quedas e o fim do log, sem
    * texto nem áudio. No app vai para ~/Downloads e aparece no Finder; no headless, para <dados>/diagnostics.
@@ -770,17 +803,45 @@ export interface UiCapabilities {
    */
   "calendar.items": { args: { from: string; to: string }; result: CalendarItems };
   /**
+   * Busca itens (1.114.0, T34778) em todas as notas, sem limite de período: cada palavra de `query` (até 200 caracteres)
+   * no título, no projeto, no texto do item ou em quem estava, sem acento nem maiúscula, pelo começo de uma palavra
+   * ("ana" acha "Ana" e "análise", não "semana"; T35736). Até 30 achados, os de hoje em
+   * diante primeiro (do mais perto) e depois os passados (do mais novo), com o `total`. Numa repetição, a próxima vez.
+   * Sem as pendências sem data. Tudo local.
+   */
+  "calendar.search": { args: { query: string }; result: CalendarSearchResult };
+  /**
    * Cria um item: uma linha em `<projeto>/Pendências.md` (ou `Calendário.md` na raiz), ou uma nota com `agenda:` no
    * tipo `note`. E_NOT_FOUND num projeto que não existe.
    */
-  "calendar.create": { args: CalendarCreate; result: CalendarItem };
+  "calendar.create": { args: CalendarCreate; result: CalendarUpdated };
+  /**
+   * O arquivo que o tipo `note` do `calendar.create` escreveria agora (1.118.0, T36556): `<projeto>/<título>.md`, ou
+   * com " 2", " 3"… quando o nome já existe. Não cria nada. E_NOT_FOUND num projeto que não existe; E_BAD_ARGS num título
+   * que o `create` recusa.
+   */
+  "calendar.freeName": { args: { project: string | null; title: string }; result: { path: string } };
   /**
    * Muda um item: só a linha dele na nota, pela versão. A linha que mudou de lugar é achada pelo texto; a que sumiu ou
    * mudou dá E_CONFLICT (leia de novo). E_READONLY numa reunião gravada.
    */
-  "calendar.update": { args: CalendarUpdate; result: CalendarItem };
+  "calendar.update": { args: CalendarUpdate; result: CalendarUpdated };
+  /**
+   * Duplica um item (1.113.0, T34767): a linha e o texto recuado, logo abaixo na mesma nota, com a caixa em aberto; uma
+   * vez de uma repetição vira avulsa. Devolve a cópia (com `undo`, se pedido). E_READONLY numa reunião gravada, E_BAD_ARGS
+   * numa nota com `agenda:`.
+   */
+  "calendar.duplicate": { args: CalendarDuplicate; result: CalendarUpdated };
   /** O texto da nota de onde o item veio e a linha dele (0-based), também da pasta interna das reuniões. */
   "calendar.source": { args: { id: string }; result: CalendarSource };
+  /**
+   * Apaga um item (1.110.0, T34753; 1.111.0, T34745): a linha e o texto recuado embaixo dela, pela versão (a série
+   * inteira numa repetição; com `only`, só aquela vez, um `⏭`); numa nota com `agenda:`, saem o `agenda:` e o `aviso:` e
+   * a nota fica. Devolve o Desfazer, com o `id` e o `path`. E_CONFLICT como no update, E_READONLY numa reunião gravada.
+   */
+  "calendar.delete": { args: CalendarDelete; result: CalendarUndo };
+  /** O Desfazer de um `calendar.delete` ou de um `undo` (1.113.0): o trecho volta. E_CONFLICT se a nota mudou ali. */
+  "calendar.restore": { args: CalendarUndo; result: true };
   // ---------------------------------------------------------------- reuniões (1.21.0, T4947)
   /**
    * As notas de reunião (`type: meeting` no frontmatter, do R4), em qualquer pasta, a mais nova primeiro. Uma nota sem
@@ -808,7 +869,7 @@ export interface UiCapabilities {
    * Manda um pedido e volta logo, com o id; a resposta chega ao vivo no evento `agent.turn`. Abre o programa do agente
    * no primeiro pedido. E_AGENT_DISABLED, E_ADAPTER_MISSING ou E_AGENT_BUSY antes de começar.
    */
-  "agent.ask": { args: { text: string }; result: { id: string } };
+  "agent.ask": { args: { text: string; origin?: AgentAskOrigin }; result: { id: string } };
   /** Cancela o que estiver andando: o pedido ou o download. Sem nada andando, não faz nada. */
   "agent.cancel": { args: Record<string, never>; result: AgentStatus };
   /** Apaga o adaptador baixado (e fecha o programa). O agente continua ligado ou desligado como estava. */
@@ -1322,7 +1383,18 @@ export interface AgentModelChoice {
  */
 export type BubbleLink = { text: string; from: number; to: number; path: string; kind: "note" | "file" };
 
-export type AgentTurnEvent = { id: string } & (
+/**
+ * De onde veio um pedido ao agente (1.115.0, T35285). Sem ele, o pedido é do gato, do atalho ou da voz, e a resposta vai
+ * ao balão do canto. `calendar`: a barra "Peça ao Kiwi" do Calendário, que mostra a resposta só nela.
+ */
+export type AgentAskOrigin = "calendar";
+export const AGENT_ASK_ORIGINS: readonly AgentAskOrigin[] = ["calendar"];
+
+/** O balão do canto, o gato e o gato da área de trabalho mostram este pedido? Os da barra do Calendário, não (T35285). */
+export const turnInCorner = (e: { origin?: AgentAskOrigin }): boolean => e.origin === undefined;
+
+/** `origin` (1.115.0): o de onde veio do `agent.ask`, em todo evento daquele pedido. */
+export type AgentTurnEvent = { id: string; origin?: AgentAskOrigin } & (
   | { type: "started" }
   | { type: "status"; status: "opening" | "thinking" }
   /** O pedido espera a pessoa responder a dúvida (1.50.0, spec #9873); `target` é a nota do trecho. */
@@ -1373,6 +1445,7 @@ export const UI_CAPABILITIES = [
   "setup.done",
   "app.about",
   "app.locale",
+  "app.clock",
   "diagnostics.save",
   "diagnostics.slowFrame",
   "updates.check",
@@ -1456,9 +1529,14 @@ export const UI_CAPABILITIES = [
   "home.pending",
   "home.week",
   "calendar.items",
+  "calendar.search",
   "calendar.create",
+  "calendar.freeName",
   "calendar.update",
+  "calendar.duplicate",
+  "calendar.delete",
   "calendar.source",
+  "calendar.restore",
   "meetings.list",
   "meetings.live",
   "meetings.stop",

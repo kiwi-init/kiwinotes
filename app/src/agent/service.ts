@@ -57,6 +57,7 @@ import type {
   RoutineEventWho,
   AgentProposalView,
   AgentStatus,
+  AgentAskOrigin,
   AgentTurnEvent,
   AgentUndoResult,
   AgentTrailsView,
@@ -78,6 +79,7 @@ import { PREFIX_RESEND_EVERY, prefixParts } from "./fixed-prefix.ts";
 import { buildIndex, type FaroIndex, type FaroResult, sniff } from "./faro.ts";
 import { buildPackage } from "./pacote.ts";
 import { cardsBlock, cardsFor } from "./tools/kiwi-tool.ts";
+import { calendarHint } from "../shared/calendar-pedido.ts";
 import {
   buildCapsule,
   CAPSULE_TURNS,
@@ -414,6 +416,8 @@ export class AgentService {
   private readonly noticeListeners = new Set<(s: NoticeState) => void>();
   /** O último pedido: uma ferramenta que chega sem pedido em andamento entra nele. */
   private lastTurn: string | null = null;
+  /** De onde veio o último pedido (T35285): `emitTurn` o põe em cada evento dele. */
+  private turnOrigin: { id: string; origin: AgentAskOrigin } | null = null;
   /** O `/usage` em segundo plano depois de um pedido (ADR 0013), e quando foi o último. */
   private limitProbe: Promise<void> | null = null;
   /**
@@ -1151,7 +1155,11 @@ export class AgentService {
   }
 
   private emitTurn(e: AgentTurnEvent): void {
-    for (const fn of this.turnListeners) fn(e);
+    // O de onde veio (T35285) vai em todo evento do pedido, para o balão do canto saber que não é dele. Um pedido por vez:
+    // basta o do último.
+    const origin = this.turnOrigin?.id === e.id ? this.turnOrigin.origin : undefined;
+    const ev = origin ? { ...e, origin } : e;
+    for (const fn of this.turnListeners) fn(ev);
   }
 
   /** O medidor não derruba o pedido: um erro ao gravar o gasto vai para o log. */
@@ -2062,18 +2070,21 @@ export class AgentService {
   }
 
   /** Manda um pedido e volta logo, com o id. A resposta chega pelo `agent.turn`. */
-  /** Um pedido. `voz`: ele veio pela fala (o atalho do Control), e o gato pode falar a resposta (T26709). */
-  async ask(text: string, opts: { voz?: boolean } = {}): Promise<{ id: string }> {
+  /**
+   * Um pedido. `voz`: ele veio pela fala (o atalho do Control), e o gato pode falar a resposta (T26709). `origin`: de onde
+   * veio (T35285); a barra do Calendário marca o dela, e a resposta fica só nela.
+   */
+  async ask(text: string, opts: { voz?: boolean; origin?: AgentAskOrigin } = {}): Promise<{ id: string }> {
     // Marcado antes do 1º `await`: o `/usage` do pedido anterior não começa até este ter o turno (ou falhar).
     this.askStarting++;
     try {
-      return await this.startAsk(text, opts.voz === true);
+      return await this.startAsk(text, opts.voz === true, opts.origin);
     } finally {
       this.askStarting--;
     }
   }
 
-  private async startAsk(text: string, voz = false): Promise<{ id: string }> {
+  private async startAsk(text: string, voz = false, origin?: AgentAskOrigin): Promise<{ id: string }> {
     // O `/usage` de depois do pedido anterior ainda rodando (são milissegundos): ele é cancelado, e o pedido não espera
     // a resposta dele. O agente responde um prompt por vez.
     if (this.limitProbe) {
@@ -2092,6 +2103,7 @@ export class AgentService {
     const turn: AskTurn = { id: crypto.randomUUID(), cancelled: false, fala: voz && s.catSpeaks === true, falou: false };
     this.turn = turn;
     this.lastTurn = turn.id;
+    this.turnOrigin = origin ? { id: turn.id, origin } : null;
     // O pedido de uma rotina (spec #12150): o fim dele vira o evento `agent.routine`.
     if (this.nextRoutine) this.routineTurns.set(turn.id, this.nextRoutine);
     this.nextRoutine = null;
@@ -2195,7 +2207,10 @@ export class AgentService {
       // O cartão de instrução (ADR 0013 peça 6, T14563): o jeito longo de gerar um arquivo, propor uma reunião, um resumo
       // ou uma rotina saiu da lista fixa e vai aqui, só no pedido que precisa dele.
       // A rotina que roda já diz o que fazer, ação por ação: o "Rotina" dela não pede o cartão de propor uma.
-      const cards = isRoutinePrompt(text) ? "" : cardsBlock(cardsFor(text));
+      const cardList = isRoutinePrompt(text) ? [] : cardsFor(text);
+      // O pedido de agenda (T34753): a hora, o dia e o aviso que o Kiwi leu do texto vão junto do cartão do agendar.
+      const hint = cardList.some((a) => a.tool === "calendar_create") ? calendarHint(text, new Date((this.d.now ?? Date.now)())) : "";
+      const cards = cardsBlock(cardList, hint);
       // O pedido por voz com "O gato fala" (T26709) leva uma linha: a definição da ferramenta fica igual (o cache).
       const voz = turn.fala ? `${FALA_PEDIDO}\n\n` : "";
       const prompt =

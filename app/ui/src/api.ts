@@ -2,7 +2,7 @@
 // `window.engine.invoke(cap, args)`, que o preload da janela põe na página. Fora do app (Vite no navegador) não há
 // `window.engine`: as chamadas falham e as telas mostram o estado vazio.
 
-import type { CustomRoutineInput, HistoryEntry, UiCapabilities, UiCapability, UiEvents } from "../../src/shared/ui-contract.ts";
+import type { AgentAskOrigin, CustomRoutineInput, HistoryEntry, UiCapabilities, UiCapability, UiEvents } from "../../src/shared/ui-contract.ts";
 import type { CatVoiceId } from "../../src/shared/cat-voices.ts";
 
 export type { DictionaryTerm, HistoryEntry, HistoryPage, NoteMeta, SearchHit, Snippet } from "../../src/shared/ui-contract.ts";
@@ -179,7 +179,8 @@ export const api = {
     enable: (consent = false) => invoke("agent.enable", consent ? { consent: true } : {}),
     disable: () => invoke("agent.disable", {}),
     download: () => invoke("agent.download", {}),
-    ask: (text: string) => invoke("agent.ask", { text }),
+    /** `origin` (T35285): a barra do Calendário marca o pedido dela, e o balão do canto não o mostra. */
+    ask: (text: string, origin?: AgentAskOrigin) => invoke("agent.ask", origin ? { text, origin } : { text }),
     cancel: () => invoke("agent.cancel", {}),
     remove: () => invoke("agent.remove", {}),
     configure: (o: UiCapabilities["agent.configure"]["args"]) => invoke("agent.configure", o),
@@ -274,9 +275,14 @@ export const api = {
   /** O Calendário (1.107.0, T32154): os itens de um período, criar, mudar e a nota de onde veio; `onChanged` quando muda. */
   calendar: {
     items: (from: string, to: string) => invoke("calendar.items", { from, to }),
+    search: (query: string) => invoke("calendar.search", { query }),
     create: (args: UiCapabilities["calendar.create"]["args"]) => invoke("calendar.create", args),
+    freeName: (project: string | null, title: string) => invoke("calendar.freeName", { project, title }),
     update: (args: UiCapabilities["calendar.update"]["args"]) => invoke("calendar.update", args),
+    duplicate: (args: UiCapabilities["calendar.duplicate"]["args"]) => invoke("calendar.duplicate", args),
     source: (id: string) => invoke("calendar.source", { id }),
+    delete: (args: UiCapabilities["calendar.delete"]["args"]) => invoke("calendar.delete", args),
+    restore: (undo: UiCapabilities["calendar.restore"]["args"]) => invoke("calendar.restore", undo),
     onChanged: (fn: () => void) => on("calendar.changed", fn),
   },
   /** A aba Reuniões do hub (1.21.0, T4947): as notas de reunião e a gravação ao vivo. */

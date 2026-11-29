@@ -25,6 +25,7 @@ export const ptCalendarKiwi = {
   "calendarKiwi.day.yesterday": "ontem",
   // A sugestão do painel ("quer que eu te lembre?"), uma por regra, e os botões.
   "calendarKiwi.suggest.overdue": "“{title}” ficou para trás desde {day}. Quer que eu passe para amanhã, {time}?",
+  "calendarKiwi.suggest.overdueAllDay": "“{title}” ficou para trás desde {day}. Quer que eu passe para amanhã?",
   "calendarKiwi.suggest.overdueToday": "“{title}” era hoje, {at}, e ficou para trás. Quer que eu passe para amanhã, {time}?",
   "calendarKiwi.suggest.deadline": "“{title}” é {day}, {time}. Quer que eu te lembre?",
   "calendarKiwi.suggest.deadlineDay": "“{title}” é {day}. Quer que eu te lembre?",
@@ -44,4 +45,9 @@ export const ptCalendarKiwi = {
   "calendarKiwi.panel.notify": "o Kiwi avisa {when}",
   // A busca do Kiwi (⌘K) na barra do Calendário.
   "calendarKiwi.ask.placeholder": "Peça ao Kiwi: “me lembra da entrega amanhã às 9h”",
+  "calendarKiwi.ask.label": "Pedido ao Kiwi",
+  "calendarKiwi.ask.thinking": "Pensando…",
+  "calendarKiwi.ask.failed": "Não deu para pedir agora. Tente de novo daqui a pouco.",
+  "calendarKiwi.ask.stop": "Parar",
+  "calendarKiwi.ask.close": "Fechar a resposta",
 } as const;

@@ -5,10 +5,12 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { CALENDAR_NOTIFY, type CalendarItem, type CalendarNotify } from "../../src/shared/calendar.ts";
+import { type CalendarItem, type CalendarNotify, notifyText } from "../../src/shared/calendar.ts";
 import { useT } from "../src/i18n.ts";
-import { whenLine } from "./format.ts";
-import { noteLine } from "./model.ts";
+import { editable } from "./edit.ts";
+import { type EditorActions, ItemEditor, NotifyChips } from "./Editor.tsx";
+import { repeatLabel, whenLine } from "./format.ts";
+import { noteLine, sameNote } from "./model.ts";
 import type { CalendarSource } from "../../src/shared/calendar.ts";
 import type { CalendarStore } from "./source.ts";
 
@@ -41,12 +43,18 @@ export function rectIn(el: Element, root: Element): Rect {
 
 const px = (r: Rect) => ({ left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
 
-/** O que o cartão e o painel podem fazer com o item. */
-export interface DetailActions {
+/** O que o cartão e o painel podem fazer com o item; editar e apagar à mão são do T34745. */
+export interface DetailActions extends EditorActions {
   openNote(item: CalendarItem): void;
   snooze(item: CalendarItem): void;
   toggleDone(item: CalendarItem): void;
   setNotify(item: CalendarItem, n: CalendarNotify): void;
+}
+
+/** Os projetos e a fonte, para o editor (a lista do seletor e o texto do item). */
+export interface EditCtx {
+  projects: readonly string[];
+  source: CalendarStore;
 }
 
 function KindTags({ item }: { item: CalendarItem }) {
@@ -76,14 +84,27 @@ function NotifyLine({ item, face }: { item: CalendarItem; face: string | null })
   return (
     <div className="kn-cal-kw">
       {face ? <img src={face} alt="" /> : null}
-      <span>{item.notify === "none" ? t("calendar.notify.off") : t("calendar.notify.says", { when: t(`calendar.notify.${item.notify}`) })}</span>
+      <span>{item.notify === "none" ? t("calendar.notify.off") : t("calendar.notify.says", { when: t(notifyText(item.notify).key, notifyText(item.notify).params) })}</span>
     </div>
   );
 }
 
 /** O corpo do cartão: os mesmos dados na ida e no começo da animação (a camada que some enquanto o painel cresce). */
-function CardBody({ item, a, face, onExpand }: { item: CalendarItem; a: DetailActions; face: string | null; onExpand?(): void }) {
+function CardBody({ item, a, face, onExpand, edit, onEdit }: { item: CalendarItem; a: DetailActions; face: string | null; onExpand?(): void; edit?: EditCtx | null; onEdit?(): void }) {
   const { t, locale } = useT();
+  if (edit) {
+    return (
+      <>
+        <button type="button" className="kn-cal-expand" title={t("calendar.expand")} aria-label={t("calendar.expand")} onClick={onExpand} tabIndex={onExpand ? 0 : -1}>
+          ⤢
+        </button>
+        <div className="kn-cal-tags">
+          <KindTags item={item} />
+        </div>
+        <ItemEditor item={item} projects={edit.projects} source={edit.source} a={a} compact />
+      </>
+    );
+  }
   return (
     <>
       <button type="button" className="kn-cal-expand" title={t("calendar.expand")} aria-label={t("calendar.expand")} onClick={onExpand} tabIndex={onExpand ? 0 : -1}>
@@ -93,7 +114,7 @@ function CardBody({ item, a, face, onExpand }: { item: CalendarItem; a: DetailAc
         <KindTags item={item} />
       </div>
       <h3>{item.title}</h3>
-      <div className="kn-cal-when">{whenLine(item, locale, t("calendar.allDay"), t("calendar.nextDay"))}</div>
+      <div className="kn-cal-when">{whenLine(item, locale, t("calendar.allDay"), t("calendar.nextDay"), (n) => t("calendar.nextDays", { n }))}</div>
       {item.detail ? (
         <div className="kn-cal-row-kv">
           <i>{t(item.kind === "meeting" ? "calendar.row.agenda" : "calendar.row.detail")}</i>
@@ -119,6 +140,16 @@ function CardBody({ item, a, face, onExpand }: { item: CalendarItem; a: DetailAc
             {t("calendar.openNote")}
           </button>
         ) : null}
+        {onEdit && editable(item).any ? (
+          <button type="button" className="kn-cal-btn kn-cal-edit" onClick={onEdit}>
+            {t("calendar.edit.open")}
+          </button>
+        ) : null}
+        {onEdit && editable(item).line ? (
+          <button type="button" className="kn-cal-btn" data-duplicate="" title={t("calendar.edit.duplicateKey")} onClick={() => a.duplicate(item)}>
+            {t("calendar.edit.duplicate")}
+          </button>
+        ) : null}
         {item.readOnly ? null : (
           <button type="button" className="kn-cal-btn" onClick={() => a.snooze(item)}>
             {t("calendar.snooze")}
@@ -135,8 +166,13 @@ function CardBody({ item, a, face, onExpand }: { item: CalendarItem; a: DetailAc
 }
 
 /** O cartão do hover, do lado do item que tem espaço; um só ⤢, no canto de cima (spec #32129). */
-export function HoverCard({ item, at, face, a, onExpand, onEnter, onLeave }: { item: CalendarItem; at: Rect; face: string | null; a: DetailActions; onExpand(card: HTMLElement): void; onEnter(): void; onLeave(): void }) {
+export function HoverCard({ item, at, face, a, ctx, onExpand, onEnter, onLeave, onClose }: { item: CalendarItem; at: Rect; face: string | null; a: DetailActions; ctx: EditCtx; onExpand(card: HTMLElement): void; onEnter(): void; onLeave(): void; onClose(): void }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [editing, setEditing] = useState(false);
+  // O "Editar" leva o foco para o título: dali, Tab passa pelos campos.
+  useEffect(() => {
+    if (editing) ref.current?.querySelector<HTMLInputElement>(".kn-cal-editor input:not([disabled]), .kn-cal-editor input")?.focus();
+  }, [editing]);
   return (
     <div
       ref={ref}
@@ -144,11 +180,30 @@ export function HoverCard({ item, at, face, a, onExpand, onEnter, onLeave }: { i
       role="dialog"
       aria-label={item.title}
       data-id={item.id}
+      data-editing={editing ? "" : undefined}
       style={{ left: at.left, top: at.top }}
       onMouseEnter={onEnter}
-      onMouseLeave={onLeave}
+      // O foco que entra no cartão (Tab, um campo) desliga o timer de esconder.
+      onFocus={onEnter}
+      onMouseLeave={() => {
+        // Editando, o cartão fica até o foco sair dele (Tab para fora ou um clique fora).
+        if (!ref.current?.contains(document.activeElement)) onLeave();
+      }}
+      onBlur={(e) => {
+        if (editing && !e.currentTarget.contains(e.relatedTarget as Node | null)) onLeave();
+      }}
+      onKeyDown={(e) => {
+        // O Esc que ninguém dentro tratou (o campo mudado e a pergunta da repetição o seguram) fecha o cartão na hora,
+        // editando ou não (T35642, #35627). Antes, o `onLeave` via o foco ainda no campo e não escondia; o cartão
+        // encolhia sob o ponteiro, sem `mouseleave`, e ficava na tela.
+        if (e.key !== "Escape" || e.defaultPrevented) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setEditing(false);
+        onClose();
+      }}
     >
-      <CardBody item={item} a={a} face={face} onExpand={() => ref.current && onExpand(ref.current)} />
+      <CardBody item={item} a={a} face={face} onExpand={() => ref.current && onExpand(ref.current)} edit={editing ? ctx : null} onEdit={() => setEditing(true)} />
     </div>
   );
 }
@@ -217,11 +272,7 @@ function useLinks(item: CalendarItem, text: CalendarSource | null | "loading", i
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [body, source]);
-  const same = item.source
-    ? items
-        .filter((i) => i.id !== item.id && i.source?.path === item.source!.path)
-        .map((i): LinkRow => ({ key: `i:${i.id}`, label: i.title, hint: t("calendar.linkSameNote"), kind: i.kind, open: () => openItem(i) }))
-    : [];
+  const same = sameNote(item, items).map((i): LinkRow => ({ key: `i:${i.id}`, label: i.title, hint: t("calendar.linkSameNote"), kind: i.kind, open: () => openItem(i) }));
   return [...same, ...wiki];
 }
 
@@ -238,6 +289,7 @@ export function WidePanel(props: {
   face: string | null;
   a: DetailActions;
   items: CalendarItem[];
+  projects: readonly string[];
   source: CalendarStore;
   openPath(path: string, internal: boolean, line?: number): void;
   openItem(i: CalendarItem): void;
@@ -361,7 +413,7 @@ export function WidePanel(props: {
         <div>
           <h2 className="kn-cal-wide-title">{item.title}</h2>
           <div className="kn-cal-when">
-            {whenLine(item, locale, t("calendar.allDay"), t("calendar.nextDay"))}
+            {whenLine(item, locale, t("calendar.allDay"), t("calendar.nextDay"), (n) => t("calendar.nextDays", { n }))}
             {item.people?.length ? ` · ${item.people.join(", ")}` : ""}
           </div>
         </div>
@@ -373,7 +425,33 @@ export function WidePanel(props: {
           ))}
         </div>
         <div className="kn-cal-tabpanel" role="tabpanel" data-tab={tab}>
-          {tab === "item" ? (
+          {tab === "item" && editable(item).any ? (
+            <div className="kn-cal-fields">
+              <ItemEditor item={item} projects={props.projects} source={props.source} a={a} />
+              {item.people?.length ? (
+                <div className="kn-cal-row-kv">
+                  <i>{t("calendar.row.people")}</i>
+                  <span>{item.people.join(", ")}</span>
+                </div>
+              ) : null}
+              {item.source ? (
+                <div className="kn-cal-row-kv">
+                  <i>{t("calendar.row.note")}</i>
+                  <NoteLink item={item} onOpen={() => a.openNote(item)} />
+                </div>
+              ) : null}
+              <div className="kn-cal-acts">
+                <button type="button" className="kn-cal-btn" onClick={() => a.snooze(item)}>
+                  {t("calendar.snooze")}
+                </button>
+                {item.kind === "task" ? (
+                  <button type="button" className="kn-cal-btn" onClick={() => a.toggleDone(item)}>
+                    {t(item.done ? "calendar.undone" : "calendar.done")}
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          ) : tab === "item" ? (
             <div className="kn-cal-fields">
               <div className="kn-cal-row-kv">
                 <i>{t("calendar.row.kind")}</i>
@@ -385,12 +463,12 @@ export function WidePanel(props: {
               </div>
               <div className="kn-cal-row-kv">
                 <i>{t("calendar.row.when")}</i>
-                <span>{whenLine(item, locale, t("calendar.allDay"), t("calendar.nextDay"))}</span>
+                <span>{whenLine(item, locale, t("calendar.allDay"), t("calendar.nextDay"), (n) => t("calendar.nextDays", { n }))}</span>
               </div>
               {item.repeat ? (
                 <div className="kn-cal-row-kv">
                   <i>{t("calendar.row.repeat")}</i>
-                  <span>{t(`calendar.repeat.${item.repeat}`)}</span>
+                  <span>{repeatLabel(item.repeat, locale, t)}</span>
                 </div>
               ) : null}
               {item.detail ? (
@@ -439,13 +517,7 @@ export function WidePanel(props: {
             {face ? <img src={face} alt="" /> : null}
             {t("calendar.notify.title")}
           </h4>
-          <div className="kn-cal-chips" role="radiogroup" aria-label={t("calendar.notify.title")}>
-            {CALENDAR_NOTIFY.map((n) => (
-              <button type="button" role="radio" key={n} data-notify={n} aria-checked={item.notify === n} disabled={item.readOnly} onClick={() => a.setNotify(item, n)}>
-                {t(`calendar.notify.${n}`)}
-              </button>
-            ))}
-          </div>
+          <NotifyChips item={item} set={(n) => a.setNotify(item, n)} disabled={item.readOnly} />
         </div>
       </div>
     </div>
