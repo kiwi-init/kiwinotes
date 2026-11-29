@@ -160,7 +160,6 @@ export function memorySource(seed: CalendarItem[], texts: Record<string, string>
   };
 }
 
-/** O main (T32154): as capacidades `calendar.*` e o `notes.resolve` para os `[[links]]`. */
 /**
  * Os itens de um período de qualquer tamanho (o Ano, T34785): o `calendar.items` aceita até `CALENDAR_LIMITS.rangeDays`
  * dias, então o período vai em pedaços, todos ao mesmo tempo, e as listas se juntam. Um item que cruza a borda de dois
@@ -180,6 +179,7 @@ export async function itemsOver(store: Pick<CalendarStore, "items">, from: strin
   return { items, undated: parts[0]!.undated, projects: parts[0]!.projects };
 }
 
+/** O main (T32154): as capacidades `calendar.*` e o `notes.resolve` para os `[[links]]`. */
 export function apiStore(): CalendarStore {
   return {
     items: (from, to) => api.calendar.items(from, to),

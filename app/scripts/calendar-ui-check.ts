@@ -664,7 +664,12 @@ try {
         await p.mouse.move(a0.x, a0.y);
         await p.mouse.down();
         await p.mouse.move(a0.x, a0.y + (75 / 60) * 48, { steps: 8 });
-        assert.equal((await draft.innerText()).replace(/\s+/g, " ").trim().slice(-11), "07:00–08:30", `${lang}: o rascunho acompanha o arrastar`);
+        // O rascunho se redesenha no quadro seguinte ao último move: ler na hora pegava às vezes o 08:15 do passo anterior
+        // (T36297). Espera o texto, até 3 s.
+        const span = () => draft.innerText().then((t) => t.replace(/\s+/g, " ").trim().slice(-11));
+        await p
+          .waitForFunction((sel) => (document.querySelector<HTMLElement>(sel)?.innerText ?? "").replace(/\s+/g, " ").trim().endsWith("07:00–08:30"), `${pane} .kn-cal-draft`, { timeout: 3_000 })
+          .catch(async () => assert.fail(`${lang}: o rascunho acompanha o arrastar: ${await span()}`));
         await p.mouse.up();
         await p.waitForSelector(form);
         assert.deepEqual([await p.inputValue(`${form} input[name="time"]`), await p.inputValue(`${form} input[name="end"]`)], ["07:00", "08:30"], `${lang}: arrastar das 7:05 às 8:20 marca 7:00–8:30`);
