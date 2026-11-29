@@ -90,6 +90,7 @@ describe("catálogo", () => {
     "calendar.view.agenda": "palavra igual nas duas",
     "calendar.keys.agenda": "palavra igual nas duas (a tecla A, T34762)",
     "calendar.tab.item": "palavra igual nas duas",
+    "calendar.year.day": "o singular (\"1 item\") é igual nas duas; o plural muda (T34785)",
     "calendar.more": "só o parâmetro",
     "calendar.notify.otherHint": "exemplos de antecedência, com as unidades que valem nas duas (m, h, d)",
     "calendarKiwi.alert.title": "só o molde, as palavras vêm traduzidas",
