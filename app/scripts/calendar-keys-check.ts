@@ -160,6 +160,9 @@ try {
         const hb = await help.boundingBox();
         assert.ok(hb && hb.y + hb.height <= 800, `${tag}: a lista cabe na janela: ${JSON.stringify(hb)}`);
         assert.ok(await help.evaluate((el) => el.scrollHeight <= el.clientHeight + 1), `${tag}: a lista não rola na janela de 1300 × 800`);
+        // Cada texto numa linha só (a coluna do item tem as teclas mais largas).
+        const tall = await help.locator("dd").evaluateAll((els) => els.filter((e) => e.getClientRects().length > 1 || e.getBoundingClientRect().height > 24).map((e) => e.textContent));
+        assert.deepEqual(tall, [], `${tag}: textos da lista em duas linhas`);
         const head = await help.locator("h3").innerText();
         assert.equal(head, lang === "pt" ? "Atalhos do teclado" : "Keyboard shortcuts");
         // Com a lista aberta, as teclas não mexem na vista.
