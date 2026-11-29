@@ -2,7 +2,7 @@
 // o "Personalizar…", que monta a regra: a cada N dias/semanas/meses/anos, nos dias da semana escolhidos, até um dia ou
 // N vezes. O "+ Novo" e o editor do cartão usam. O valor é o `repeat` do contrato, na forma curta.
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { CALENDAR_REPEATS, type CalendarRepeat, type CalendarRepeatPreset, isDay, REPEAT_LIMITS, type RepeatRule, repeatOfRule, repeatRule } from "../../src/shared/calendar.ts";
 import { useT } from "../src/i18n.ts";
@@ -31,6 +31,16 @@ export const ruleFor = (r: CalendarRepeat | null): RepeatRule => repeatRule(r ??
 
 /** Na semana sem dias escolhidos, a regra quer dizer "o dia do começo": a tela mostra esse dia marcado (#35473). */
 export const withStartDay = (rule: RepeatRule, day: string): RepeatRule => (rule.unit === "w" && !rule.days.length ? { ...rule, days: [weekdayOf(day)] } : rule);
+
+/**
+ * O Dia mudou (T35521, #35519): na semana, se o único dia marcado era o dia da semana do começo antigo, ele passa para o
+ * do começo novo, porque a regra gravada (sem dias) segue o começo. Os dias que a pessoa escolheu ficam. `null`: nada muda.
+ */
+export function followDay(rule: RepeatRule, was: string, day: string): RepeatRule | null {
+  if (was === day || rule.unit !== "w" || rule.days.length !== 1 || rule.days[0] !== weekdayOf(was)) return null;
+  const now = weekdayOf(day);
+  return now === rule.days[0] ? null : { ...rule, days: [now] };
+}
 
 /** O modo do seletor para uma repetição: a pronta, ou "custom". */
 export const modeOf = (r: CalendarRepeat | null): Mode => (!r ? "" : (CALENDAR_REPEATS as readonly string[]).includes(r) ? (r as CalendarRepeatPreset) : "custom");
@@ -91,6 +101,18 @@ export function RepeatField({ value, onChange, day }: { /** `null`: não repete;
     setS({ ...next, mode: "custom" });
     send(repeatOfForm(next.rule, next.ends, next.until, next.count, day) ?? undefined);
   };
+  // O dia marcado do começo segue o Dia novo, e o "Personalizar…" em uso manda a regra de novo (T35521): o que a tela
+  // mostra é o que se grava.
+  const lastDay = useRef(day);
+  useEffect(() => {
+    const was = lastDay.current;
+    lastDay.current = day;
+    const rule = followDay(s.rule, was, day);
+    if (!rule) return;
+    if (s.mode === "custom") push({ ...s, rule });
+    else setS({ ...s, rule });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [day]);
   return (
     <div className="kn-cal-repeat">
       <label>
