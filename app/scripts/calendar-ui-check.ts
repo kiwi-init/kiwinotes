@@ -85,6 +85,26 @@ const wide = (p: Page, state: "open" | "gone") =>
 const show = (p: Page, title: string) =>
   p.locator(item(title)).first().evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
 
+/**
+ * A caixa de `sel` quando ela para: a mesma em dois quadros seguidos. Logo depois de uma gravação, a grade ainda se
+ * redesenha quando a nota volta do main (o `calendar.changed`); a caixa lida no meio disso pode não ser onde o bloco
+ * fica (T36553, a mesma corrida do 5b).
+ */
+async function settledBox(p: Page, sel: string, what: string) {
+  let last: Awaited<ReturnType<ReturnType<Page["locator"]>["boundingBox"]>> = null;
+  for (let n = 0; n < 40; n++) {
+    const b = await p.locator(sel).first().boundingBox();
+    if (b && last && b.x === last.x && b.y === last.y && b.width === last.width && b.height === last.height) return b;
+    last = b;
+    await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  }
+  return assert.fail(`${what}: a caixa de ${sel} não parou: ${JSON.stringify(last)}`);
+}
+
+/** O que está sob o ponteiro em (x, y): a classe e o texto do item, para a mensagem de um arrastar que não pegou. */
+const under = (p: Page, x: number, y: number) =>
+  p.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return `${e?.className || e?.tagName} | ${e?.closest(".kn-cal-item")?.textContent ?? "fora de um item"}`; }, [x, y] as const);
+
 /** O "Revisar o orçamento" que o 4c esticou até a manhã seguinte: o bloco e o cartão mostram o fim no dia seguinte (T34131). */
 async function plusOneDay(p: Page, text: string) {
   await show(p, "Revisar o orçamento");
@@ -307,17 +327,27 @@ try {
             for (let n = 0; !re.test(await note()); n++) { assert.ok(n < 50, `${what}: ${await note()}`); await Bun.sleep(100); }
           };
           const from = new RegExp(`${hidden} @ ${day(1)} (18:\\d\\d)-19:00`).exec(await note())![1]!;
-          const drag = async (sel: string, dy: number) => {
-            const b = (await p.locator(sel).first().boundingBox())!;
-            await p.mouse.move(b.x + b.width / 2, b.y + 8);
+          // Cada arrastar espera a caixa parar e confere que o aperto pegou o item: um que não pega falha dizendo o que
+          // estava sob o ponteiro, não com a nota parada 5 s depois (T36553).
+          const drag = async (sel: string, dy: number, what: string) => {
+            const b = await settledBox(p, sel, what);
+            const [x, y] = [b.x + b.width / 2, b.y + 8];
+            await p.mouse.move(x, y);
             await p.mouse.down();
-            await p.mouse.move(b.x + b.width / 2, b.y + 8 + dy, { steps: 8 });
+            await p.mouse.move(x, y + dy, { steps: 8 });
+            const dragging = await p.locator(`${pane} .kn-cal-item[data-dragging]`).count();
+            const hit = dragging ? "" : await under(p, x, y);
             await p.mouse.up();
+            assert.ok(dragging, `${lang}: ${what}: o arrastar não pegou o item (sob o ponteiro: ${hit})`);
           };
-          await drag(`${col} .kn-cal-more-list .kn-cal-item:has-text("${hidden}")`, 48);
+          await drag(`${col} .kn-cal-more-list .kn-cal-item:has-text("${hidden}")`, 48, "arrastar da lista do +N");
           await until(new RegExp(`${hidden} @ ${day(1)} 19:${from.slice(3)}-20:00`), "arrastar da lista do +N");
-          await p.waitForSelector(`${col} .kn-cal-block:has-text("${hidden}")`);
-          await drag(`${col} .kn-cal-block:has-text("${hidden}")`, -48);
+          // De volta: o bloco já na hora nova, sem o cartão do hover por cima (o ponteiro parou em cima dele).
+          await p.mouse.move(2, 2);
+          await p.waitForSelector(`${pane} .kn-cal-card`, { state: "detached" }).catch(() => {});
+          const block = `${col} .kn-cal-block:has-text("${hidden}")`;
+          await p.locator(block).filter({ hasText: /19:\d\d/ }).first().waitFor({ timeout: 5_000 });
+          await drag(block, -48, "arrastar de volta");
           await until(new RegExp(`${hidden} @ ${day(1)} ${from}-19:00`), "arrastar de volta");
           checks.push(`${lang}: arrastar "${hidden}" da lista do +N muda a hora na nota, e de volta`);
         }
@@ -686,16 +716,14 @@ try {
         // cima, que puxa o começo 1 h para cima; o fim fica.
         assert.equal(await p.locator(`${item(title)} .kn-cal-resize-top`).count(), 0, `${lang}: a meia hora não tem a borda de cima`);
         await p.locator(item(title)).first().hover();
-        const bb = await p.locator(`${item(title)} .kn-cal-resize:not(.kn-cal-resize-top)`).first().boundingBox();
-        assert.ok(bb);
+        const bb = await settledBox(p, `${item(title)} .kn-cal-resize:not(.kn-cal-resize-top)`, `${lang}: a borda de baixo`);
         await p.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2);
         await p.mouse.down();
         await p.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2 + 24, { steps: 6 });
         await p.mouse.up();
         await calHas(new RegExp(`${title} @ ${day(0)} 09:30-10:30`), "a borda de baixo leva o fim para 10:30");
         await p.locator(item(title)).first().hover();
-        const tb = await p.locator(`${item(title)} .kn-cal-resize-top`).first().boundingBox();
-        assert.ok(tb);
+        const tb = await settledBox(p, `${item(title)} .kn-cal-resize-top`, `${lang}: a borda de cima`);
         await p.mouse.move(tb.x + tb.width / 2, tb.y + tb.height / 2);
         await p.mouse.down();
         await p.mouse.move(tb.x + tb.width / 2, tb.y + tb.height / 2 - 48, { steps: 8 });
@@ -828,8 +856,7 @@ try {
         };
         const drag = async (sel: string, dy: number) => {
           await show(p, "Revisar o orçamento");
-          const b = await p.locator(sel).first().boundingBox();
-          assert.ok(b);
+          const b = await settledBox(p, sel, `${lang}: o 4a`);
           const [x, y] = [b.x + b.width / 2, sel.includes("resize") ? b.y + b.height / 2 : b.y + 8];
           await p.mouse.move(x, y);
           await p.mouse.down();
@@ -852,8 +879,7 @@ try {
         if (steps.run("4c", lang)) {
           await show(p, "Revisar o orçamento");
           await p.locator(item("Revisar o orçamento")).first().hover();
-          const rb = await p.locator(`${item("Revisar o orçamento")} .kn-cal-resize:not(.kn-cal-resize-top)`).first().boundingBox();
-          assert.ok(rb);
+          const rb = await settledBox(p, `${item("Revisar o orçamento")} .kn-cal-resize:not(.kn-cal-resize-top)`, `${lang}: o 4c`);
           const [rx, ry] = [rb.x + rb.width / 2, rb.y + rb.height / 2];
           await p.mouse.move(rx, ry);
           await p.mouse.down();

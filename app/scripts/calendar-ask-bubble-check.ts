@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { webkit, type Page } from "playwright-core";
+import { ifDark } from "./calendar-dark";
 import { connect, request } from "./cli";
 import { openWindow, peekKiwi, type UiContext } from "./ui-page";
 import { fakeRegistry } from "../src/agent/fake/registry";
@@ -95,10 +96,11 @@ async function watchBubble(p: Page) {
 const browser = await webkit.launch({ headless: true });
 const checks: string[] = [];
 try {
-  for (const lang of ["pt", "en"] as const) {
+  // O pt no claro e o en no escuro, como os outros roteiros do Calendário (régua 8.2).
+  for (const [lang, theme] of [["pt", "light"], ["en", "dark"]] as const) {
     const s = await start(lang);
     try {
-      const w = await openWindow(browser, s.ctx, { window: "hub", scale: 2, theme: "light", width: 1300, height: 800, motion: false, browser: "webkit", query: { section: "calendar" } });
+      const w = await openWindow(browser, s.ctx, { window: "hub", scale: 2, theme, width: 1300, height: 800, motion: false, browser: "webkit", query: { section: "calendar" } });
       const p = w.page;
       try {
         await p.waitForSelector(`${pane}:not([hidden]) .kn-cal`);
@@ -122,6 +124,7 @@ try {
         assert.equal(await bubbleText(p).then((t) => t?.includes(pedido) ?? false), false, `${lang}: o balão do canto, com o mouse no Kiwi, tem a resposta da barra`);
         await p.screenshot({ path: join(out, `barra-sem-balao-${lang}.png`) });
         checks.push(`${lang}: o pedido pela barra responde nela, e o balão do canto não a mostra (nem com o mouse no Kiwi)`);
+        { const dark = await ifDark(p, theme, pane, `${lang}: a barra do Kiwi com a resposta`); if (dark) checks.push(dark); }
         await p.mouse.move(400, 400);
         // 2. O pedido do gato (sem origin): o balão mostra, e a barra fica com a resposta dela.
         const fala = lang === "pt" ? "A Ana confirmou a reunião das 14h." : "Ana confirmed the 2 pm meeting.";

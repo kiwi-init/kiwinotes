@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type Page, webkit } from "playwright-core";
 import { connect, request } from "./cli";
+import { ifDark } from "./calendar-dark";
 import { NOW, pageClock } from "./calendar-today";
 import { openWindow, type UiContext } from "./ui-page";
 
@@ -101,6 +102,7 @@ try {
       assert.equal(await p.locator(`${dayBtn(D)}`).getAttribute("aria-current"), "date", `${lang}: hoje marcado`);
       await p.screenshot({ path: join(shots, `ano-${theme}.png`) });
       checks.push(`${lang}: 10/3 tingido (${marked}) com 2 pontos e "${label}"; as férias marcam 3 a 5/8; o plantão marca o 31/12`);
+      { const dark = await ifDark(p, theme, pane, `${lang}: o Ano`); if (dark) checks.push(dark); }
 
       // 3. O filtro por tipo vale no Ano: sem as reuniões, 10/3 fica só com a pendência.
       await p.locator(`${pane} .kn-cal-legend [data-kind="meeting"]`).click();
@@ -178,6 +180,7 @@ try {
       await p.waitForFunction(([s, t]) => (document.querySelector(s as string)?.scrollTop ?? 0) > (t as number), [year, top0] as const);
       checks.push(`${lang}: numa janela baixa, o Ano rola com a roda (${top0} → ${await p.locator(year).evaluate((e) => e.scrollTop)} px)`);
       await p.screenshot({ path: join(shots, `ano-estreito-${theme}.png`) });
+      { const dark = await ifDark(p, theme, pane, `${lang}: o Ano numa janela baixa`); if (dark) checks.push(dark); }
 
       assert.deepEqual(w.report.problems, [], "problemas na página");
     } finally {

@@ -8,6 +8,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { webkit, type Page } from "playwright-core";
+import { ifDark } from "./calendar-dark";
 import { connect, request } from "./cli";
 import { openWindow, type UiContext } from "./ui-page";
 
@@ -68,7 +69,7 @@ async function openCard(p: Page, where: string) {
   await p.waitForSelector(`${pane} .kn-cal-card`, { timeout: 5_000 }).catch(() => assert.fail(`${where}: o cartão não abriu`));
 }
 
-async function step(p: Page, lang: string, theme: string) {
+async function step(p: Page, lang: string, theme: "light" | "dark"): Promise<string[]> {
   const where = `${lang}, ${theme}`;
   await p.waitForSelector(`${pane}:not([hidden]) .kn-cal`);
   await p.locator(`${pane} .kn-cal-views [data-view="week"]`).click();
@@ -76,6 +77,8 @@ async function step(p: Page, lang: string, theme: string) {
   const week = await title(p);
   // O J com o cartão aberto: a semana seguinte, sem o cartão.
   await openCard(p, where);
+  // O cartão aberto sobre a Semana, no escuro (régua 8.2).
+  const dark = await ifDark(p, theme, pane, `${where}: a Semana com o cartão aberto`);
   await p.keyboard.press("j");
   await p.waitForFunction((t) => document.querySelector(".kn-hub-pane[data-section=calendar] .kn-cal-title")?.textContent !== t, week);
   assert.equal(await cards(p), 0, `${where}: o J trocou a semana, e o cartão ficou`);
@@ -94,7 +97,7 @@ async function step(p: Page, lang: string, theme: string) {
   await p.keyboard.press("d");
   await p.waitForSelector(`${pane} .kn-cal-views [data-view="day"][aria-pressed="true"], ${pane} .kn-cal-time[data-days="1"]`);
   assert.equal(await cards(p), 0, `${where}: o D trocou a vista, e o cartão ficou`);
-  return `${where}: com o cartão aberto, o J, o deslizar e o D trocam o período ou a vista e fecham o cartão`;
+  return [`${where}: com o cartão aberto, o J, o deslizar e o D trocam o período ou a vista e fecham o cartão`, ...(dark ? [dark] : [])];
 }
 
 const browser = await webkit.launch({ headless: true });
@@ -105,7 +108,7 @@ try {
     try {
       const w = await openWindow(browser, s.ctx, { window: "hub", scale: 1, theme, width: 1300, height: 820, motion: false, browser: "webkit", query: { section: "calendar", day: "2026-12-02" } });
       try {
-        checks.push(await step(w.page, lang, theme));
+        checks.push(...(await step(w.page, lang, theme)));
       } finally {
         await w.close();
       }

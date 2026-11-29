@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { type Page, webkit } from "playwright-core";
 import { calendar500, LOAD_ITEMS } from "../test/helpers/calendar-500.ts";
+import { ifDark } from "./calendar-dark";
 import { connect, request } from "./cli";
 import { NOW } from "./calendar-today";
 import { openWindow, type UiContext } from "./ui-page";
@@ -102,9 +103,15 @@ try {
           `([pane, main, v]) => document.querySelector(pane + " .kn-cal")?.getAttribute("data-view") === v && document.querySelectorAll(main + " .kn-cal-item").length > 0`,
           [pane, main, v],
         );
-        if (v === "month") await p.screenshot({ path: join(shots, "mes-500.png") });
+        if (v === "month") {
+          await p.screenshot({ path: join(shots, "mes-500.png") });
+          // Fora do tempo medido: o escuro com os 500 itens (régua 8.2).
+          const dark = await ifDark(p, theme, pane, `${lang}: o Mês com 500 itens`);
+          if (dark) checks.push(dark);
+        }
       }
       await p.screenshot({ path: join(shots, "semana-500.png") });
+      { const dark = await ifDark(p, theme, pane, `${lang}: a Semana com 500 itens`); if (dark) checks.push(dark); }
 
       // Rolar a Semana de cima a baixo, um quadro por passo: o pior intervalo entre dois quadros.
       ms.scrollFrame = await p.evaluate(async (sel) => {

@@ -20,7 +20,6 @@ export function whereOf(kind: CalendarKind, project: string, title: string): { k
   return name ? { key: "calendar.new.whereNote", path: inFolder(project, name) } : { key: "calendar.new.whereNoteBlank" };
 }
 
-/** A hora que o "Dia todo" desligado sugere: a próxima hora cheia, até as 23:00 (#531). */
 /**
  * O fim do "+ Novo" (régua 11.8, T34781): antes do começo, é na madrugada seguinte (22:00–01:00), como na linha da nota;
  * igual ao começo, não fecha (`null`).
@@ -30,6 +29,7 @@ export function newEnd(date: string, time: string, end: string): string | null {
   return `${end > time ? date : addDays(date, 1)}T${end}`;
 }
 
+/** A hora que o "Dia todo" desligado sugere: a próxima hora cheia, até as 23:00 (#531). */
 export function nextHour(now: Date): string {
   return `${String(Math.min(23, now.getHours() + 1)).padStart(2, "0")}:00`;
 }
