@@ -317,6 +317,14 @@ describe("contrato 1.0.0 (T1192)", () => {
     expect(f.calls.filter((c) => c.startsWith("settings.save"))).toEqual(['settings.save:{"noteWidth":981}']);
   });
 
+  test("app.clock: a hora e a semana do sistema; sem quem diga, 24 h e a segunda (T34771)", async () => {
+    const f = fakeDeps();
+    expect(await directInvoke(uiCapabilities(f.deps), "app.clock", {})).toEqual({ ok: true, value: { hour12: false, weekStart: 1 } });
+    const caps = uiCapabilities({ ...f.deps, systemClock: () => ({ hour12: true, weekStart: 0 }) });
+    expect(await directInvoke(caps, "app.clock", {})).toEqual({ ok: true, value: { hour12: true, weekStart: 0 } });
+    expect(await directInvoke(caps, "app.clock", { x: 1 })).toMatchObject({ ok: false, code: "E_BAD_ARGS" });
+  });
+
   test("settings: o idioma do app, o app.locale e o app.localeChanged só quando a língua ou a escolha mudam (T28190)", async () => {
     const f = fakeDeps();
     const changes: unknown[] = [];
