@@ -3410,6 +3410,19 @@ describe("o Calendário pelo agente falso (spec #34706, T34753)", () => {
     }
   });
 
+  test("o lembra sem o \"de\" logo depois (\"depois de amanhã às 9h\") também leva o cartão e a linha do Kiwi (T36513)", async () => {
+    const a = agenda();
+    try {
+      await readyNow(a.m);
+      const turn = await askAndWait(a.m, "me lembra depois de amanhã às 9h de levar o bolo");
+      const day = addDays(dayOf(Date.now()), 2);
+      expect(turn.at(-1)).toEqual(expect.objectContaining({ type: "done", text: expect.stringContaining(`Marquei "Levar o bolo" para ${day} às`) }));
+      expect(a.lines()).toContain(`- [ ] Levar o bolo @ ${day} 09:00 #lembrete`);
+    } finally {
+      a.vault.close();
+    }
+  });
+
   test("um pedido sem aviso marca o item: o \"o aviso não é o começo\" da linha do Kiwi não vira aviso (T34755)", async () => {
     const a = agenda();
     try {
