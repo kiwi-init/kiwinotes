@@ -118,6 +118,21 @@ describe("o painel desenhado", () => {
     expect(byKind).toContain("Revisão do Projeto X");
   });
 
+  test("a sugestão também segue o filtro: o item escondido não vira sugestão, e volta ao mostrar (T36281)", () => {
+    const draw = (filter: { kinds: CalendarItem["kind"][]; projects: string[] }) =>
+      renderToStaticMarkup(<KiwiPanel source={memorySource([])} today={TODAY} now={NOW} face={null} save={async () => {}} storage={memory()} initial={data} filter={filter} />);
+    // Sem filtro, a sugestão é a da "Entrega do relatório", do Projeto X.
+    expect(draw({ kinds: [], projects: [] })).toMatch(/kn-cal-kiwi-sug" data-rule="deadline" data-item="n:a#3:3"/);
+    // O Projeto X escondido: a entrega não vira sugestão, e nenhuma outra regra tem motivo.
+    const noProject = draw({ kinds: [], projects: ["Projeto X"] });
+    expect(noProject).not.toContain('data-item="n:a#3:3"');
+    expect(noProject).not.toContain("Entrega do relatório");
+    // As pendências escondidas pelo tipo: o mesmo.
+    expect(draw({ kinds: ["task"], projects: [] })).not.toContain("Entrega do relatório");
+    // Outro projeto escondido não muda nada.
+    expect(draw({ kinds: [], projects: ["Casa"] })).toMatch(/data-item="n:a#3:3"/);
+  });
+
   test("em inglês, sem sobra de português", () => {
     setAppLocale({ setting: "en", locale: "en", system: "en" });
     const html = render();
