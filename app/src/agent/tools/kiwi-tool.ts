@@ -18,6 +18,7 @@
 import { KIWI_TOOLS, runKiwiTool, ToolError, type KiwiToolContext, type KiwiToolName, type ToolResult } from "./tools.ts";
 import { fileFormat, splitZipPath } from "./files.ts";
 import { servedSchemaOf } from "./served-schema.ts";
+import { readCalendarAsk } from "../../shared/calendar-pedido.ts";
 
 /** O nome da ferramenta para o agente: no Claude Code, `mcp__kiwi__kiwi`. */
 export const KIWI_TOOL = "kiwi";
@@ -317,7 +318,17 @@ export function cardsFor(request: string): Acao[] {
   if (has(/\bresumo executivo\b|\b(status|ponto|situacao) d[oe]s? projeto\b|\bcomo (esta|anda|vai) o projeto\b/)) out.push("project_summary_propose");
   if (has(/\breferencias?\b|\blinks?\b|\bdocumentacao\b/)) out.push("notes_add_references");
   // O Calendário (T32156): marcar, lembrar numa hora, mudar a hora ou dar como feito um item da agenda.
-  if (has(/\b(agend\w*|calendario|agenda|lembr[ae]\w* (de|que|amanha|hoje|as|na|no)|me avis\w*|remarc\w*|desmarc\w*|marc[ae]\w* (uma|a|o|um|reuniao)|compromissos?|lembretes?|schedul\w*|reschedul\w*|remind me|reminders?|calendar)\b/)) out.push("calendar_create", "calendar_update");
+  // O pedido de lembrete ("me lembra", "lembre-me") com um dia ou uma hora que o pedido de agenda lê (T36513): "me lembra
+  // quinta às 15h", "me lembra dia 5", "me lembra depois de amanhã". A mesma leitura do `calendarHint`, e não outra lista
+  // de palavras depois do verbo. Só o pedido: "você lembra o que eu escrevi na quinta?" e "me lembra o que eu escrevi"
+  // são perguntas sobre o passado, e o dia delas não é um começo. Só o imperativo e o infinitivo: "me lembrei", "me
+  // lembrava" e "me lembro" são a pessoa se recordando. Em inglês, o "remind me" já entra pela regra de cima.
+  const lembraQuando = () => {
+    const ask = readCalendarAsk(request, new Date());
+    return ask.start !== null || ask.notify !== null;
+  };
+  if (has(/\b(agend\w*|calendario|agenda|lembr(a|e|ar|em)(-me)? (de|que|amanha|hoje|as|na|no)|me avis\w*|remarc\w*|desmarc\w*|marc[ae]\w* (uma|a|o|um|reuniao)|compromissos?|lembretes?|schedul\w*|reschedul\w*|remind me|reminders?|calendar)\b/) || (has(/\b(me lembr(a|e|ar)|lembr[ae]-me)\b(?! (o que|qual|quais|quem|como|onde|quanto|quantos|quantas)\b)/) && lembraQuando()))
+    out.push("calendar_create", "calendar_update");
   // Apagar da agenda (T34753): o desmarcar, o cancelar, ou o apagar e o tirar de um item da agenda.
   if (has(/\b(desmarc\w*|cancel\w*)\b/) || (has(/\b(apag\w*|tir[ae]\w*|remov\w*|exclu\w*|delet\w*)\b/) && has(/\b(agenda|calendario|lembretes?|reuniao|reunioes|compromissos?|eventos?|calendar|reminders?|meetings?|events?|appointments?)\b/))) out.push("calendar_delete");
   if (has(/\brotina\b|\btodo dia\b|\btodos os dias\b|\btoda (semana|segunda|terca|quarta|quinta|sexta|manha|tarde|noite)\b|\bdiariamente\b|\bsemanalmente\b|\bdias uteis\b/)) out.push("routine_propose");
