@@ -7,6 +7,7 @@ import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useId, useRef, use
 
 import { CALENDAR_LIMITS, type CalendarItem, type CalendarSearchResult } from "../../src/shared/calendar.ts";
 import { useT } from "../src/i18n.ts";
+import { NO_TEXT_ASSIST } from "../src/textAssist.ts";
 import { whenLine } from "./format.ts";
 import { useSheet } from "./KeySheets.tsx";
 
@@ -104,8 +105,7 @@ export function ItemSearch({ search, onPick, onClose }: { search(query: string):
         aria-activedescendant={hits.length ? optionId(active) : undefined}
         placeholder={t("calendar.search.placeholder")}
         maxLength={CALENDAR_LIMITS.searchQuery}
-        autoComplete="off"
-        spellCheck={false}
+        {...NO_TEXT_ASSIST}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
