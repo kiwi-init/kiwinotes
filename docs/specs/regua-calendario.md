@@ -81,7 +81,7 @@ Fontes das referências:
 | # | Comportamento | Nas referências | No Kiwi hoje | Estado |
 |---|---|---|---|---|
 | 6.1 | Cada item focável, com o nome lido | nas três | `role="button"` com o tipo e o título | cumpre |
-| 6.2 | A hora no nome lido do item | Google e Mac leem a hora | o leitor de tela ouve só o tipo e o título | falta: T34771 |
+| 6.2 | A hora no nome lido do item | Google e Mac leem a hora | o nome lido traz o tipo, o título, o dia e a hora ("Pendência, Revisar o orçamento, sábado, 28 de novembro, das 10:00 às 11:30"), sem o · e o – que o leitor soletra (`clock.test.tsx`, `calendar-clock-check`) | cumpre (T34771) |
 | 6.3 | O foco visível | nas três | o `:focus-visible` com a cor do tipo | cumpre |
 | 6.4 | As vistas e os botões com nome | nas três | as vistas num `radiogroup`, e cada botão de ícone com `aria-label` | cumpre |
 | 6.5 | Respeitar o "reduzir movimento" | Mac | a `@media (prefers-reduced-motion)` tira as animações | cumpre |
@@ -91,8 +91,8 @@ Fontes das referências:
 | # | Comportamento | Nas referências | No Kiwi hoje | Estado |
 |---|---|---|---|---|
 | 7.1 | Todos os textos nas duas línguas | nas três | `calendar.pt` e `calendar.en`, com o `calendar-ui-check` nas duas | cumpre |
-| 7.2 | A hora no formato do sistema (12 h ou 24 h) | Mac e Google seguem o sistema | sempre 24 h, também em inglês | falta: T34771 |
-| 7.3 | O 1º dia da semana segue a região ou o ajuste | nas três | sempre segunda-feira | falta: T34771 |
+| 7.2 | A hora no formato do sistema (12 h ou 24 h) | Mac e Google seguem o sistema | o `app.clock` lê o ajuste do macOS (ou a região): em 12 h, a régua da grade, os itens, o cartão, a busca e o painel do Kiwi dizem "10:00 AM"; em 24 h, como antes (`system-clock.test.ts`, `clock.test.tsx`, `calendar-clock-check`). Os campos de hora (`input time`) seguem o WebKit | cumpre (T34771) |
+| 7.3 | O 1º dia da semana segue a região ou o ajuste | nas três | a Semana, o Mês (a cabeça e a grade) e os dias da repetição abrem no dia do sistema: o ajuste do macOS, ou a região (no Brasil e nos EUA, domingo). O calendário do campo de data nativo (`input date`) segue o WebKit, e a Semana da Início fica na segunda (`calendar-clock-check`) | cumpre (T34771) |
 
 ## 8. Claro e escuro
 
