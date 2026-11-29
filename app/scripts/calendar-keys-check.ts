@@ -153,9 +153,14 @@ try {
         await help.waitFor();
         assert.ok(await help.evaluate((el) => el === document.activeElement), `${tag}: o foco na lista`);
         assert.ok((await help.locator("kbd").count()) >= 12, `${tag}: as teclas na lista`);
-        // As duas partes (lead #35488): as teclas do calendário, e as do item com o foco, com o ⌘D, o ⌘Z e o ⇧⌘Z.
+        // As duas partes (lead #35488): as teclas do calendário, com o ⌘Z, o ⇧⌘Z e o ⌘Y, que valem nele todo (T35626), e as
+        // do item com o foco, com o ⌘D.
         assert.deepEqual(await help.locator("section").evaluateAll((els) => els.map((e) => e.getAttribute("data-group"))), ["calendar", "item"]);
-        for (const k of ["⌘D", "⌘Z", "⇧⌘Z", "Delete"]) assert.equal(await help.locator(`[data-group="item"] kbd`, { hasText: k }).count() >= 1, true, `${tag}: o ${k} na parte do item`);
+        for (const k of ["⌘D", "Delete"]) assert.equal(await help.locator(`[data-group="item"] kbd`, { hasText: k }).count() >= 1, true, `${tag}: o ${k} na parte do item`);
+        for (const k of ["⌘Z", "⇧⌘Z", "⌘Y"]) {
+          assert.equal(await help.locator(`[data-group="calendar"] kbd`, { hasText: k }).count() >= 1, true, `${tag}: o ${k} na parte do calendário`);
+          assert.equal(await help.locator(`[data-group="item"] kbd`, { hasText: k }).count(), 0, `${tag}: o ${k} na parte do item`);
+        }
         // A lista cabe na janela de 800 px, sem cortar a última linha.
         const hb = await help.boundingBox();
         assert.ok(hb && hb.y + hb.height <= 800, `${tag}: a lista cabe na janela: ${JSON.stringify(hb)}`);
@@ -178,7 +183,7 @@ try {
         await help.waitFor();
         await p.locator(`${pane} .kn-cal-title`).click();
         await help.waitFor({ state: "detached" });
-        checks.push(`${tag}: ? abre a lista dos atalhos com o foco nela, nas duas partes (o calendário e o item com o foco, com o ⌘D, o ⌘Z e o ⇧⌘Z); o Esc e o clique fora fecham, e o foco volta`);
+        checks.push(`${tag}: ? abre a lista dos atalhos com o foco nela, nas duas partes (o calendário, com o ⌘Z, o ⇧⌘Z e o ⌘Y, e o item com o foco, com o ⌘D); o Esc e o clique fora fecham, e o foco volta`);
 
         // 6. As setas na escolha da vista ficam com ela; com outra aba à vista, nada muda no Calendário.
         await p.locator(`${pane} .kn-cal-views [data-view="week"]`).focus();

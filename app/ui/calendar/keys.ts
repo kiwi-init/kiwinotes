@@ -22,7 +22,8 @@ export const VIEW_KEY: Record<string, string> = Object.fromEntries(Object.entrie
 /**
  * A lista da folha do `?`, na ordem em que aparece. `keys` são as teclas como se mostram; `label`, a chave do texto.
  * `group`: "calendar" são as teclas simples daqui; "item", as do item com o foco, que outras tasks trouxeram (as setas e o
- * ⌥ + seta do T34765, o Delete do T34745, o ⌘Z, o ⇧⌘Z e o ⌘D do T34767; lead #35488). A folha só as mostra.
+ * ⌥ + seta do T34765, o Delete do T34745 e o ⌘D do T34767; lead #35488). O ⌘Z, o ⇧⌘Z e o ⌘Y (T34767) valem no Calendário todo,
+ * sem item com o foco, e ficam na parte dele (T35626). A folha só as mostra.
  */
 export interface Shortcut {
   keys: readonly string[];
@@ -44,14 +45,14 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: ["C"], group: "calendar", label: "calendar.keys.new" },
   { keys: ["G"], group: "calendar", label: "calendar.keys.goto" },
   { keys: ["?"], group: "calendar", label: "calendar.keys.help" },
+  { keys: ["⌘Z"], group: "calendar", label: "calendar.keys.undo" },
+  { keys: ["⇧⌘Z", "⌘Y"], group: "calendar", label: "calendar.keys.redo" },
   { keys: ["Esc"], group: "calendar", label: "calendar.keys.close" },
   { keys: ["↑", "↓", "←", "→"], group: "item", label: "calendar.keys.walk" },
   { keys: ["Enter"], group: "item", label: "calendar.keys.open" },
   { keys: ["⌥", "↑", "↓", "←", "→"], group: "item", label: "calendar.keys.move", combo: true },
   { keys: ["Delete", "⌫"], group: "item", label: "calendar.keys.delete" },
   { keys: ["⌘D"], group: "item", label: "calendar.keys.duplicate" },
-  { keys: ["⌘Z"], group: "item", label: "calendar.keys.undo" },
-  { keys: ["⇧⌘Z"], group: "item", label: "calendar.keys.redo" },
 ];
 
 /** As linhas da folha que valem hoje: a do Ano só aparece com a vista. */
