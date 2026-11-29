@@ -10,6 +10,7 @@ import { type Page, webkit } from "playwright-core";
 import { addDays } from "../src/shared/calendar.ts";
 import { connect, request } from "./cli";
 import { NOW, pageClock } from "./calendar-today";
+import { ifDark } from "./calendar-dark";
 import { openWindow, type UiContext } from "./ui-page";
 
 const app = resolve(import.meta.dir, "..");
@@ -177,6 +178,7 @@ try {
       await until(async () => (await lineOf(t.door)).includes(`@ ${d(1)} 13:30-14:30`), `${lang}: ⌥↓ e ⌥→`);
       await focusOn(p, "(s) => document.activeElement?.getAttribute('aria-label')?.includes(s)", t.door, `${lang}: o foco fica no item depois do ⌥→`);
       await p.screenshot({ path: join(shots, "mover-pelo-teclado.png") });
+      { const dark = await ifDark(p, theme, pane, `${lang}: a Semana depois de mover pelo teclado`); if (dark) checks.push(dark); }
       checks.push(`${lang}: o ⌥ + seta move e o foco fica no item: ${(await lineOf(t.door)).trim()}`);
 
       // lead #35123. Uma vez da repetição: o arrastar pergunta; o Esc volta, e "só esta vez" muda só ela.
@@ -191,6 +193,7 @@ try {
       assert.match((await ask.textContent()) ?? "", lang === "pt" ? /só esta vez ou a série/ : /only this time or the series/);
       await focusOn(p, "(s) => document.activeElement?.closest(s)", `${pane} .kn-cal-move-ask`, `${lang}: a pergunta recebe o foco`);
       await p.screenshot({ path: join(shots, "mover-repeticao.png") });
+      { const dark = await ifDark(p, theme, "body", `${lang}: a pergunta da repetição`); if (dark) checks.push(dark); }
       await p.keyboard.press("Escape");
       await ask.waitFor({ state: "detached" });
       await Bun.sleep(300);

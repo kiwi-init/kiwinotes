@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { webkit } from "playwright-core";
 import { request } from "./cli";
+import { ifDark } from "./calendar-dark";
 import { openWindow, type UiContext } from "./ui-page";
 
 const app = resolve(import.meta.dir, "..");
@@ -44,7 +45,9 @@ try {
   for (const lang of ["pt", "en"] as const) {
     await invoke("settings.set", { language: lang, kiwicat: { overlay: false, show: true } });
     for (const [width, height] of [[760, 560], [640, 560], [1300, 800]] as const) {
-      const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme: "light", width, height, motion: false, browser: "webkit", query: { section: "calendar" } });
+      // O pt no claro e o en no escuro (T34789, régua 8.2).
+      const theme = lang === "en" ? "dark" : "light";
+      const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme, width, height, motion: false, browser: "webkit", query: { section: "calendar" } });
       const p = w.page;
       try {
         await p.waitForSelector(`${pane}:not([hidden]) .kn-cal[data-view="week"] .kn-cal-dayhead`);
@@ -69,6 +72,7 @@ try {
         )) as Head[];
         const head = (await p.locator(`${pane} .kn-cal-head`).boundingBox())!;
         await p.screenshot({ path: join(out, `${lang}-${width}.png`), clip: { x: head.x, y: head.y, width: head.width, height: head.height + 40 } });
+        { const dark = await ifDark(p, theme, pane, `${lang} a ${width} px: a Semana estreita`); if (dark) checks.push(dark); }
         const where = `${lang} a ${width} px`;
         assert.equal(heads.length, 7, `${where}: a Semana sem 7 cabeças`);
         const cols = heads.map((h) => Math.round(h.col.right - h.col.left));

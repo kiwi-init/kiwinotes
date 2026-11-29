@@ -99,7 +99,7 @@ Fontes das referências:
 | # | Comportamento | Nas referências | No Kiwi hoje | Estado |
 |---|---|---|---|---|
 | 8.1 | A tela segue o tema | nas três | as cores vêm dos tokens do tema, e as cores dos tipos são fixas | cumpre |
-| 8.2 | O escuro tem roteiro e print | n/a (é a nossa prova) | o `calendar-cascade-check` roda no claro e no escuro, mas sai com a cascata (T34737, PR #535). O `calendar-ui`, o `calendar-line-jump` e o `calendar-narrow` rodam só no claro | falta: T34789, que leva o passo do escuro do cascade para o roteiro que o substitui (lead, #34809) |
+| 8.2 | O escuro tem roteiro e print | n/a (é a nossa prova) | todos os roteiros do Calendário rodam também no escuro, com print: o `calendar-ui`, o `calendar-narrow` e o `calendar-multiday`, `move`, `undo` e `clock` com o en no escuro; o `keys`, o `search`, o `wide-space` e o `line-jump` nos dois temas; o `repeat` com o + Novo no escuro. Na vez do escuro, o `darkCheck` (`scripts/calendar-dark.ts`) mede na página que o fundo é escuro, que nenhuma superfície grande ficou clara e que cada texto à vista tem contraste de 3:1 ou mais com o fundo atrás dele (o lado a lado da cascata está no passo 3a do `calendar-ui`) | cumpre (T34789) |
 
 ## 9. Janela estreita
 
@@ -155,7 +155,7 @@ Fontes das referências:
 |---|---|---|---|---|
 | 13.1 | Abrir e fechar o detalhe com animação | Mac e Teams | o painel largo cresce do item e volta para ele (550 e 600 ms), e o item pisca | cumpre |
 | 13.2 | A troca de período com transição | Mac (desliza) | a vista nova entra deslizando do lado para onde foi, em 200 ms, pelas setas, pelas teclas e pelo deslizar; com o "Reduzir movimento", sem animação (`calendar-gestures-check`) | cumpre (T34768) |
-| 13.3 | Com 500 itens, a tela abre, rola e arrasta sem travar | nas três | não há teste nem medida | falta: T34789 |
+| 13.3 | Com 500 itens, a tela abre, rola e arrasta sem travar | nas três | com 500 itens inventados (`test/helpers/calendar-500.ts`): no `bun test` do CI, o `ui/calendar/carga.test.tsx` põe teto em ms na 1ª leitura do main, na Semana, no Mês e na Agenda desenhados e no arrastar, e na razão entre desenhar 500 e 125 itens, que pega a conta que cresce com o quadrado; na tela de verdade, o `calendar-carga-check` mede abrir, as quatro vistas, o pior quadro da rolagem e o arrastar, em pt (claro) e en (escuro) | cumpre (T34789) |
 
 ## Os bugs da varredura (T34758)
 
@@ -195,7 +195,7 @@ As que a régua achou e o lead abriu (#34756):
 - **T34778:** buscar itens (1.11);
 - **T34781:** os itens de vários dias (10.4);
 - **T34785:** a vista do Ano (10.7);
-- **T34789:** os roteiros no escuro e o teste de 500 itens (8.2 e 13.3).
+- **T34789:** os roteiros no escuro e o teste de 500 itens (8.2 e 13.3), já cumpre.
 
 As linhas que a snug-puma achou (#34801) entraram em tasks que já existiam (lead, #34834):
 - 9.4, o painel lateral cede espaço na janela estreita: T34741;

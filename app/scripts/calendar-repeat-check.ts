@@ -16,6 +16,7 @@ import { join, resolve } from "node:path";
 import { webkit, type Page } from "playwright-core";
 import { connect, request } from "./cli";
 import { day, now, pageClock, todayEnv, todayQuery } from "./calendar-today";
+import { ifDark } from "./calendar-dark";
 import { openWindow, type UiContext } from "./ui-page";
 import { enCalendar as calendarEn } from "../src/shared/i18n/calendar.en";
 import { ptCalendar as calendarPt } from "../src/shared/i18n/calendar.pt";
@@ -97,6 +98,7 @@ async function novo(p: Page, lang: "pt" | "en", shots: string, title: string, ch
   await p.locator(form).screenshot({ path: join(shots, "repeticao-claro.png") });
   await p.emulateMedia({ colorScheme: "dark" });
   await p.locator(form).screenshot({ path: join(shots, "repeticao-escuro.png") });
+  checks.push((await ifDark(p, "dark", form, `${lang}: a repetição no + Novo`))!);
   await p.emulateMedia({ colorScheme: "light" });
   // O "até" vazio desliga o Criar; de volta às 10 vezes, liga.
   await p.locator(`${form} input[name="ends"][value="until"]`).check();

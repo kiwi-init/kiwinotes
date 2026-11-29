@@ -13,6 +13,7 @@ import { join, resolve } from "node:path";
 import { type Page, webkit } from "playwright-core";
 import { request } from "./cli";
 import { day, far as farDay, pageClock, todayEnv, todayQuery } from "./calendar-today";
+import { ifDark } from "./calendar-dark";
 import { openWindow, type UiContext } from "./ui-page";
 
 const app = resolve(import.meta.dir, "..");
@@ -132,6 +133,7 @@ try {
         assert.ok(gym && /~(\d{4}-\d{2}-\d{2})$/.exec(gym)![1]! >= day(0), `${tag}: a Ginástica não é a próxima vez: ${gym}`);
         assert.ok((await options(p).nth(3).getAttribute("data-done")) !== null, `${tag}: o feito sem a marca`);
         await search(p).screenshot({ path: join(shots, `busca-${theme}.png`) });
+        { const dark = await ifDark(p, theme, "body", `${tag}: a busca`); if (dark) checks.push(dark); }
         checks.push(`${tag}: os de hoje em diante primeiro, a repetição na próxima vez; ↑ e ↓ andam na lista`);
 
         // 4. O Enter vai ao dia (fora da vista) e abre o item no painel largo; o Esc fecha.
@@ -142,6 +144,7 @@ try {
         assert.notEqual(await title(p), start, `${tag}: a grade não foi ao dia do contrato`);
         assert.equal(await p.locator(`${pane} .kn-cal-wide`).getAttribute("data-id"), await p.locator(`${pane} .kn-cal-item:has-text("Revisão do contrato")`).first().getAttribute("data-id"), `${tag}: o painel não é o item da grade`);
         await p.screenshot({ path: join(shots, `aberto-${theme}.png`) });
+        { const dark = await ifDark(p, theme, pane, `${tag}: o achado aberto no painel largo`); if (dark) checks.push(dark); }
         await closeWide(p);
         checks.push(`${tag}: o Enter vai ao dia do item, fora da vista, e o abre no painel largo`);
 

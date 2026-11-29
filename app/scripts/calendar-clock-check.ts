@@ -13,6 +13,7 @@ import { join, resolve } from "node:path";
 import { type Page, webkit } from "playwright-core";
 import { request } from "./cli";
 import { day, pageClock, todayEnv, todayQuery } from "./calendar-today";
+import { ifDark } from "./calendar-dark";
 import { openWindow, type UiContext } from "./ui-page";
 
 const app = resolve(import.meta.dir, "..");
@@ -103,6 +104,7 @@ try {
             const firstCell = await p.locator(`${pane} .kn-cal-month-grid [data-day]`).first().getAttribute("data-day");
             assert.equal(weekdayOf(firstCell!), run.start, `${tag}: a grade do Mês abre em ${firstCell}`);
             await p.screenshot({ path: join(shots, `mes-${theme}.png`) });
+            { const dark = await ifDark(p, theme, pane, `${tag}: o Mês`); if (dark) checks.push(dark); }
             await view(p, "week");
             // 5. Os dias da repetição no "+ Novo", na ordem da semana.
             const form = `${pane} .kn-cal-newform`;

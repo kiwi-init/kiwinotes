@@ -14,6 +14,7 @@ import { join, resolve } from "node:path";
 import { webkit, type Page } from "playwright-core";
 import { connect, request } from "./cli";
 import { at, day as today, now, todayEnv, todayQuery } from "./calendar-today";
+import { ifDark } from "./calendar-dark";
 import { openWindow, type UiContext } from "./ui-page";
 
 const app = resolve(import.meta.dir, "..");
@@ -136,6 +137,7 @@ async function step(p: Page, lang: string, theme: "light" | "dark", motion: bool
   assert.ok(b.hours > a.hours * 1.5, `${where}: a pinça não aumentou a hora (${a.hours / 24} → ${b.hours / 24} px)`);
   assert.ok(Math.abs(minuteAt(b) - m0) <= 3, `${where}: o minuto embaixo do ponteiro andou de ${Math.round(m0)} para ${Math.round(minuteAt(b))}`);
   if (theme === "light" || lang === "pt") await p.screenshot({ path: join(out, `pinca-${lang}-${theme}.png`) });
+  { const dark = await ifDark(p, theme, pane, `${where}: a Semana depois da pinça`); if (dark) checks.push(dark); }
   // Guardada: depois de recarregar, a mesma altura.
   await p.reload();
   await p.waitForSelector(`${pane}:not([hidden]) .kn-cal .kn-cal-hours`);

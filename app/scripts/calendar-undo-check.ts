@@ -9,6 +9,7 @@ import { join, resolve } from "node:path";
 import { type Page, webkit } from "playwright-core";
 import { connect, request } from "./cli";
 import { NOW, pageClock } from "./calendar-today";
+import { ifDark } from "./calendar-dark";
 import { openWindow, type UiContext } from "./ui-page";
 
 const app = resolve(import.meta.dir, "..");
@@ -120,6 +121,7 @@ try {
       // O aviso de sucesso tem o tom neutro, não o vermelho do erro (revisão do T34767).
       assert.equal(await p.locator(`${pane} .kn-cal-notice`).first().getAttribute("data-tone"), "info", `${lang}: o Desfeito no tom neutro`);
       await p.screenshot({ path: join(shots, "desfeito-mover.png") });
+      { const dark = await ifDark(p, theme, pane, `${lang}: o aviso do Desfeito`); if (dark) checks.push(dark); }
       await p.keyboard.press("Meta+Shift+z");
       await until(async () => (await lineOf(t.saw)).includes(`@ ${D} 09:15-10:15`), `${lang}: ⇧⌘Z do mover`);
       await says(new RegExp(`${w8.redone}: ${w8.move} “${esc(t.saw)}”`), `${lang}: o aviso do Refazer`);
@@ -217,6 +219,7 @@ try {
       const dup = p.locator(`${pane} .kn-cal-card .kn-cal-acts [data-duplicate]`);
       await dup.waitFor();
       await p.screenshot({ path: join(shots, "duplicar-cartao.png") });
+      { const dark = await ifDark(p, theme, pane, `${lang}: o cartão do duplicado`); if (dark) checks.push(dark); }
       await dup.click();
       await until(async () => (await lines(t.door)).length === 2, `${lang}: o Duplicar do cartão`);
       await clear(p);

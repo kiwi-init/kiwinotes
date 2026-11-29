@@ -19,6 +19,7 @@ import { join, resolve } from "node:path";
 import { webkit, type Page } from "playwright-core";
 import { connect, request } from "./cli";
 import { at, day as today, pageClock, todayEnv, todayQuery } from "./calendar-today";
+import { ifDark } from "./calendar-dark";
 import { openWindow, peekKiwi, type UiContext } from "./ui-page";
 import { fakeRegistry } from "../src/agent/fake/registry";
 
@@ -285,6 +286,7 @@ async function windowStep(p: Page, lang: string, width: number, theme: string): 
   if (!covers && g.main < 300) bad.push(`com o painel largo ao lado, a grade com ${g.main} px (o mínimo é 300)`);
   if (!covers && Math.abs(g.between - GAP) > 1) bad.push(`entre a grade e o painel largo, ${g.between} px`);
   await p.screenshot({ path: join(out, `janela-${width}-${lang}-${theme}.png`) });
+  { const dark = await ifDark(p, theme as "light" | "dark", pane, `${lang} ${width} px: o painel largo`); if (dark) checks.push(dark); }
   await closeWide(p);
   // O cartão do hover, e a janela muda de tamanho: ele fecha (ou fica dentro dela).
   const tile = p.locator(item("Revisão do Projeto X")).first();

@@ -14,6 +14,7 @@ import { join, resolve } from "node:path";
 import { type Page, webkit } from "playwright-core";
 import { request } from "./cli";
 import { day, far as farDay, pageClock, todayEnv, todayQuery } from "./calendar-today";
+import { ifDark } from "./calendar-dark";
 import { openWindow, type UiContext } from "./ui-page";
 
 const app = resolve(import.meta.dir, "..");
@@ -108,6 +109,7 @@ try {
         assert.equal(await p.evaluate(() => (document.activeElement as HTMLInputElement | null)?.name), "goto", `${tag}: o foco no campo da data`);
         await p.locator(`${pane} .kn-cal-goto input`).fill(far);
         await goto.screenshot({ path: join(shots, `ir-para-${theme}.png`) });
+        { const dark = await ifDark(p, theme, "body", `${tag}: o ir para uma data`); if (dark) checks.push(dark); }
         await p.keyboard.press("Enter");
         await goto.waitFor({ state: "detached" });
         await p.waitForSelector(`${pane} .kn-cal-col[data-day="${far}"]`, { timeout: 3000 });
@@ -165,6 +167,7 @@ try {
         assert.equal(await calView(p), "week", `${tag}: o M com a lista aberta`);
         await help.screenshot({ path: join(shots, `atalhos-${theme}.png`) });
         await p.screenshot({ path: join(shots, `atalhos-tela-${theme}.png`) });
+        { const dark = await ifDark(p, theme, "body", `${tag}: a lista dos atalhos`); if (dark) checks.push(dark); }
         await p.keyboard.press("Escape");
         await help.waitFor({ state: "detached" });
         assert.ok(await before.evaluate((el) => el === document.activeElement), `${tag}: o foco volta ao Hoje`);
