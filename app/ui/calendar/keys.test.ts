@@ -104,15 +104,19 @@ describe("a folha do ?", () => {
     expect(html.match(/data-shortcut=/g)?.length).toBe(shownShortcuts().length);
   });
 
-  test("duas partes: as teclas do calendário e as do item com o foco (as setas, o Delete, o ⌘D, o ⌘Z e o ⇧⌘Z; lead #35488)", () => {
+  test("duas partes: as teclas do calendário (com o ⌘Z, o ⇧⌘Z e o ⌘Y, que valem nele todo; T35626) e as do item com o foco (as setas, o Delete e o ⌘D; lead #35488)", () => {
     const html = renderToStaticMarkup(createElement(KeysHelp, { onClose() {} }));
     const [cal, item] = html.split('data-group="item"');
     expect(cal).toContain("No calendário");
     expect(cal).toContain("<kbd>T</kbd>");
-    expect(cal).not.toContain("⌘");
+    for (const k of ["⌘Z", "⇧⌘Z", "⌘Y"]) expect(cal).toContain(`<kbd>${k}</kbd>`);
+    for (const s of ["Desfazer", "Refazer"]) expect(cal).toContain(s);
+    // O refazer tem as duas teclas, como o J ou →.
+    expect(cal).toMatch(/<kbd>⇧⌘Z<\/kbd><\/span><span><span class="kn-cal-muted"> ou <\/span><kbd>⌘Y<\/kbd>/);
     expect(item).toContain("No item com o foco");
-    for (const k of ["↑", "Enter", "⌥", "Delete", "⌫", "⌘D", "⌘Z", "⇧⌘Z"]) expect(item).toContain(`<kbd>${k}</kbd>`);
-    for (const s of ["Andar entre os itens", "Abrir o item no painel", "Mover o item", "Apagar o item", "Duplicar o item", "Desfazer", "Refazer"]) expect(item).toContain(s);
+    for (const k of ["↑", "Enter", "⌥", "Delete", "⌫", "⌘D"]) expect(item).toContain(`<kbd>${k}</kbd>`);
+    for (const k of ["⌘Z", "⇧⌘Z", "⌘Y"]) expect(item).not.toContain(`<kbd>${k}</kbd>`);
+    for (const s of ["Andar entre os itens", "Abrir o item no painel", "Mover o item", "Apagar o item", "Duplicar o item"]) expect(item).toContain(s);
     setAppLocale({ setting: "en", locale: "en", system: "en" });
     const en = renderToStaticMarkup(createElement(KeysHelp, { onClose() {} }));
     for (const s of ["In the calendar", "On the focused item", "Duplicate the item", "Redo"]) expect(en).toContain(s);
