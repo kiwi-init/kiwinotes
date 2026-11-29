@@ -111,7 +111,7 @@ describe("a folha do ?", () => {
     expect(cal).toContain("<kbd>T</kbd>");
     expect(cal).not.toContain("⌘");
     expect(item).toContain("No item com o foco");
-    for (const k of ["↑", "Enter", "⌥ + ↑↓←→", "Delete", "⌫", "⌘D", "⌘Z", "⇧⌘Z"]) expect(item).toContain(`<kbd>${k}</kbd>`);
+    for (const k of ["↑", "Enter", "⌥", "Delete", "⌫", "⌘D", "⌘Z", "⇧⌘Z"]) expect(item).toContain(`<kbd>${k}</kbd>`);
     for (const s of ["Andar entre os itens", "Abrir o item no painel", "Mover o item", "Apagar o item", "Duplicar o item", "Desfazer", "Refazer"]) expect(item).toContain(s);
     setAppLocale({ setting: "en", locale: "en", system: "en" });
     const en = renderToStaticMarkup(createElement(KeysHelp, { onClose() {} }));

@@ -37,6 +37,7 @@ export function KeysHelp({ onClose }: { onClose(): void }) {
   return (
     <div ref={box} className="kn-cal-sheet kn-cal-keys" role="dialog" aria-modal="true" aria-labelledby="kn-cal-keys-title" tabIndex={-1} onKeyDown={escToClose(onClose)}>
       <h3 id="kn-cal-keys-title">{t("calendar.keys.title")}</h3>
+      <div className="kn-cal-keys-cols">
       {(["calendar", "item"] as const).map((g) => (
         <section key={g} data-group={g}>
           <h4>{t(g === "calendar" ? "calendar.keys.groupCalendar" : "calendar.keys.groupItem")}</h4>
@@ -48,7 +49,7 @@ export function KeysHelp({ onClose }: { onClose(): void }) {
                   <dt>
                     {s.keys.map((k, i) => (
                       <span key={k}>
-                        {i ? <span className="kn-cal-muted"> {s.keys.length > 2 ? " " : t("calendar.keys.or")} </span> : null}
+                        {i ? <span className="kn-cal-muted">{s.combo ? (i === 1 ? " + " : " ") : s.keys.length > 2 ? " " : ` ${t("calendar.keys.or")} `}</span> : null}
                         <kbd>{k}</kbd>
                       </span>
                     ))}
@@ -59,6 +60,7 @@ export function KeysHelp({ onClose }: { onClose(): void }) {
           </dl>
         </section>
       ))}
+      </div>
       <p className="kn-cal-muted">{t("calendar.keys.where")}</p>
     </div>
   );

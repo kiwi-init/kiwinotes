@@ -791,16 +791,20 @@
 .kn-cal-sheet:focus { outline: none; }
 .kn-cal-sheet:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .kn-cal-sheet h3 { margin: 0 0 10px; font-size: 15px; }
-.kn-cal-keys { width: 320px; }
+/* As duas partes lado a lado, para a lista caber na janela baixa sem rolar. */
+.kn-cal-keys { width: min(640px, calc(100% - 40px)); max-height: calc(100% - 74px); overflow-y: auto; box-sizing: border-box; }
+.kn-cal-keys-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; }
 .kn-cal-keys dl { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; }
-.kn-cal-keys dl > div { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 10px; }
+.kn-cal-keys dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; align-items: center; }
+.kn-cal-keys dl > div { display: contents; }
 .kn-cal-keys dt { margin: 0; white-space: nowrap; }
 .kn-cal-keys dd { margin: 0; font-size: 13px; }
 .kn-cal-keys kbd {
   display: inline-block;
   min-width: 22px;
   padding: 1px 6px;
-  font: 600 12px/18px ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* A fonte do sistema: a do Mac desenha o ⌫, o ⌘ e as setas como nas teclas; a mono trocava o ⌫ e juntava ←→ em ↔. */
+  font: 600 12px/18px system-ui, -apple-system, sans-serif;
   text-align: center;
   color: var(--text);
   background: var(--surface);
@@ -820,5 +824,7 @@
   padding: 5px 8px;
 }
 .kn-cal-goto .kn-cal-acts { justify-content: flex-end; }
-.kn-cal-keys section + section { margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--border); }
+.kn-cal-keys section + section { padding-left: 24px; border-left: 1px solid var(--border); }
+/* Na janela estreita, uma parte embaixo da outra. */
+@media (max-width: 760px) { .kn-cal-keys-cols { grid-template-columns: 1fr; } .kn-cal-keys section + section { padding-left: 0; border-left: 0; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); } }
 .kn-cal-keys h4 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--text-2); }

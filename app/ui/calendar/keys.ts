@@ -29,6 +29,8 @@ export interface Shortcut {
   label: TextKey;
   group: "calendar" | "item";
   view?: string;
+  /** A 1ª tecla segura e as outras são a escolha: "⌥ + ↑ ↓ ← →". Sem isso, "J ou →". */
+  combo?: true;
 }
 export const SHORTCUTS: readonly Shortcut[] = [
   { keys: ["T"], group: "calendar", label: "calendar.keys.today" },
@@ -45,7 +47,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: ["Esc"], group: "calendar", label: "calendar.keys.close" },
   { keys: ["↑", "↓", "←", "→"], group: "item", label: "calendar.keys.walk" },
   { keys: ["Enter"], group: "item", label: "calendar.keys.open" },
-  { keys: ["⌥ + ↑↓←→"], group: "item", label: "calendar.keys.move" },
+  { keys: ["⌥", "↑", "↓", "←", "→"], group: "item", label: "calendar.keys.move", combo: true },
   { keys: ["Delete", "⌫"], group: "item", label: "calendar.keys.delete" },
   { keys: ["⌘D"], group: "item", label: "calendar.keys.duplicate" },
   { keys: ["⌘Z"], group: "item", label: "calendar.keys.undo" },

@@ -159,6 +159,7 @@ try {
         // A lista cabe na janela de 800 px, sem cortar a última linha.
         const hb = await help.boundingBox();
         assert.ok(hb && hb.y + hb.height <= 800, `${tag}: a lista cabe na janela: ${JSON.stringify(hb)}`);
+        assert.ok(await help.evaluate((el) => el.scrollHeight <= el.clientHeight + 1), `${tag}: a lista não rola na janela de 1300 × 800`);
         const head = await help.locator("h3").innerText();
         assert.equal(head, lang === "pt" ? "Atalhos do teclado" : "Keyboard shortcuts");
         // Com a lista aberta, as teclas não mexem na vista.
