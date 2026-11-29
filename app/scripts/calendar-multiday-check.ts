@@ -181,15 +181,12 @@ try {
       await p.fill(toDay, d(4));
       await p.keyboard.press("Enter");
       await until(async () => (await lineOf(t.trip)).includes(`@ ${d(1)}..${d(4)}`), `${lang}: o Até o dia`);
-      // O editor fica aberto depois de gravar. O Esc num campo sai da edição, mas o cartão fica na tela até o ponteiro
-      // passar por ele e sair (o hideCard do Esc vê o foco ainda no campo; a correção é outra task): o ponteiro entra no
-      // cartão e sai, para ele não cobrir as barras dos próximos passos.
+      // O editor fica aberto depois de gravar. O Esc num campo fecha o cartão na hora (T35642), e ele não cobre as barras
+      // dos próximos passos.
       await p.locator(toDay).focus();
       await p.keyboard.press("Escape");
-      await p.waitForSelector(`${pane} .kn-cal-card[data-editing]`, { state: "detached", timeout: 5_000 });
-      await p.locator(`${pane} .kn-cal-card`).hover();
-      await p.mouse.move(2, 2);
       await p.waitForSelector(`${pane} .kn-cal-card`, { state: "detached", timeout: 5_000 });
+      await p.mouse.move(2, 2);
       await until(async () => (await pieces(p, strip, t.trip)).length === 4, `${lang}: a barra com 4 dias`);
       oneBar(await pieces(p, strip, t.trip), 4, `${lang}: a viagem esticada`);
       checks.push(`${lang}: o Até o dia do editor estica a viagem: ${(await lineOf(t.trip)).trim()}`);
