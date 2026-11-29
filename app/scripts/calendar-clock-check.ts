@@ -67,7 +67,8 @@ try {
   for (const run of runs) {
     await cli(["start", "--no-helper"], run.env);
     try {
-      await invoke("notes.create", { folder: "Projeto X", title: "Pendências", content: `# Pendências\n\n- [ ] Revisar o orçamento @ ${day(0)} 10:00-11:30\n- [ ] Ligar para a Ana @ ${day(0)} 14:00\n` }).catch(() => {});
+      // A pasta de dados é a mesma nas duas rodadas: a nota nasce só na primeira (senão vêm duas, e os itens dobram).
+      if (run === runs[0]) await invoke("notes.create", { folder: "Projeto X", title: "Pendências", content: `# Pendências\n\n- [ ] Revisar o orçamento @ ${day(0)} 10:00-11:30\n- [ ] Ligar para a Ana @ ${day(0)} 14:00\n` });
       await invoke("settings.set", { kiwicat: { overlay: false, show: true } });
       for (const lang of ["pt", "en"] as const) {
         await invoke("settings.set", { language: lang });
@@ -80,6 +81,7 @@ try {
           try {
             await p.waitForSelector(`${pane}:not([hidden]) .kn-cal[data-view="week"]`);
             await item(p, "Revisar o orçamento").waitFor();
+            assert.equal(await p.locator(`${pane} .kn-cal-main .kn-cal-item:has-text("Revisar o orçamento")`).count(), 1, `${tag}: o item uma vez só`);
             // 1. A Semana abre no dia do sistema (o app.clock chega e ela se refaz).
             const first = weekFrom(run.start);
             await p.waitForFunction(([s, d]) => document.querySelector(s)?.getAttribute("data-day") === d, [`${pane} .kn-cal-col[data-day]`, first] as const, { timeout: 4000 })
