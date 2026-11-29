@@ -2,7 +2,7 @@
 // testes, uma lista na memória. A tela só conhece esta interface.
 
 import type { CalendarCreate, CalendarDelete, CalendarDuplicate, CalendarItem, CalendarItems, CalendarSearchResult, CalendarSource, CalendarUndo, CalendarUpdate, CalendarUpdated } from "../../src/shared/calendar.ts";
-import { blockEndOf, bodyStartOf, CALENDAR_LIMITS, dayOf, itemTextOf, searchHit, searchOrder, searchTerms, toMs } from "../../src/shared/calendar.ts";
+import { addDays, blockEndOf, bodyStartOf, CALENDAR_LIMITS, dayOf, itemTextOf, searchHit, searchOrder, searchTerms, toMs } from "../../src/shared/calendar.ts";
 import { api } from "../src/api.ts";
 
 export interface CalendarStore {
@@ -161,6 +161,25 @@ export function memorySource(seed: CalendarItem[], texts: Record<string, string>
 }
 
 /** O main (T32154): as capacidades `calendar.*` e o `notes.resolve` para os `[[links]]`. */
+/**
+ * Os itens de um período de qualquer tamanho (o Ano, T34785): o `calendar.items` aceita até `CALENDAR_LIMITS.rangeDays`
+ * dias, então o período vai em pedaços, todos ao mesmo tempo, e as listas se juntam. Um item que cruza a borda de dois
+ * pedaços (o de vários dias) volta nos dois e entra uma vez só, pelo id. Até um pedaço, é o próprio `items`.
+ */
+export async function itemsOver(store: Pick<CalendarStore, "items">, from: string, to: string): Promise<CalendarItems> {
+  const cuts: [string, string][] = [];
+  for (let a = from; a < to; ) {
+    const b = addDays(a, CALENDAR_LIMITS.rangeDays) < to ? addDays(a, CALENDAR_LIMITS.rangeDays) : to;
+    cuts.push([a, b]);
+    a = b;
+  }
+  if (cuts.length <= 1) return store.items(from, to);
+  const parts = await Promise.all(cuts.map(([a, b]) => store.items(a, b)));
+  const ids = new Set<string>();
+  const items = parts.flatMap((p) => p.items).filter((i) => !ids.has(i.id) && !!ids.add(i.id));
+  return { items, undated: parts[0]!.undated, projects: parts[0]!.projects };
+}
+
 export function apiStore(): CalendarStore {
   return {
     items: (from, to) => api.calendar.items(from, to),

@@ -21,6 +21,7 @@ const fmt = (l: Locale, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeForma
 /** "23 – 29 nov", "26 nov – 2 dez", "Novembro de 2026", "Quinta, 26 de novembro". */
 export function periodTitle(view: CalendarView, days: string[], anchor: string, l: Locale): string {
   if (view === "month") return cap(fmt(l, { month: "long", year: "numeric" }).format(at(anchor)));
+  if (view === "year") return anchor.slice(0, 4);
   if (view === "day") return cap(fmt(l, { weekday: "long", day: "numeric", month: "long" }).format(at(anchor)));
   const a = at(days[0]!);
   const b = at(days[days.length - 1]!);
@@ -36,6 +37,16 @@ export function periodTitle(view: CalendarView, days: string[], anchor: string, 
 export function dayHead(day: string, l: Locale): { weekday: string; n: number } {
   return { weekday: cap(clean(fmt(l, { weekday: "short" }).format(at(day)))), n: Number(day.slice(8)) };
 }
+
+/** As iniciais dos dias ("S", "T", "Q"…; "M", "T", "W"…), na ordem da semana do sistema: a cabeça de cada mês do Ano (T34785). */
+export const weekdayLetters = (l: Locale, start = clock().weekStart) =>
+  Array.from({ length: 7 }, (_, i) => cap(fmt(l, { weekday: "narrow" }).format(at(`2026-11-${String(22 + ((start + i) % 7)).padStart(2, "0")}`))));
+
+/** O nome do mês de um `AAAA-MM`: "Novembro", "November" (a cabeça de cada mês do Ano). */
+export const monthName = (ym: string, l: Locale) => cap(fmt(l, { month: "long" }).format(at(`${ym}-01`)));
+
+/** O dia por extenso, para o nome lido de um dia do Ano: "sábado, 28 de novembro". */
+export const longDay = (day: string, l: Locale) => fmt(l, { weekday: "long", day: "numeric", month: "long" }).format(at(day));
 
 /** Os nomes curtos dos dias, a partir do que abre a semana no sistema (a cabeça do Mês e os dias da repetição; T34771). */
 export const weekdayNames = (l: Locale, start = clock().weekStart) =>

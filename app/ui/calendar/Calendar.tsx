@@ -47,7 +47,8 @@ import { KiwiAskBox } from "./KiwiAsk.tsx";
 import { KiwiPanel } from "./KiwiPanel.tsx";
 import { trySave } from "./kiwi-panel.ts";
 import { NewItem } from "./NewItem.tsx";
-import { apiStore, type CalendarStore, nowOf, todayOf } from "./source.ts";
+import { apiStore, type CalendarStore, itemsOver, nowOf, todayOf } from "./source.ts";
+import { YearGrid } from "./Year.tsx";
 import { AgendaList, type DragMode, type Draft, HourContext, type ItemHandlers, type ItemState, minuteAt, MonthGrid, TimeGrid } from "./views.tsx";
 import { anchorHour, pinchHour, readHour, stepHour, SWIPE_IDLE, swipeStep, writeHour } from "./gestures.ts";
 import { pinchFactor, zoomCommand } from "../notes/files/zoom.ts";
@@ -249,7 +250,8 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
   const loadedFor = useRef("");
   const reload = useCallback(() => {
     const mine = ++seq.current;
-    source.items(range.from, range.to).then(
+    // O Ano passa do período de um `calendar.items`: vai em pedaços (T34785).
+    itemsOver(source, range.from, range.to).then(
       (data) => {
         if (mine !== seq.current) return;
         loadedFor.current = `${range.from}|${range.to}`;
@@ -837,6 +839,11 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
     setAnchor(d);
     setView("day");
   };
+  /** O nome de um mês no Ano abre o Mês dele (T34785). */
+  const goMonth = (d: string) => {
+    setAnchor(d);
+    setView("month");
+  };
 
   // ---------------------------------------------------------------- o teclado (T34762)
 
@@ -1192,6 +1199,8 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
             </p>
           ) : view === "month" ? (
             <MonthGrid days={range.days} anchor={anchor} items={shown} today={today} h={handlers} s={st} onDay={goDay} draftDay={creating?.monthDay ?? null} />
+          ) : view === "year" ? (
+            <YearGrid anchor={anchor} items={shown} today={today} onDay={goDay} onMonth={goMonth} />
           ) : view === "agenda" ? (
             <AgendaList days={range.days} items={shown} today={today} h={handlers} s={st} />
           ) : (

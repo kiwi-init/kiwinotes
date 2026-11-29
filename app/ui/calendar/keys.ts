@@ -14,7 +14,7 @@ export type CalendarKeyAction =
   | { type: "search" }
   | { type: "help" };
 
-/** Cada tecla e a vista dela. O `y` (o Ano) só vale quando a vista existir (T34785). */
+/** Cada tecla e a vista dela; o `y` é o Ano (T34785). */
 const VIEW_KEYS: Record<string, string> = { d: "day", w: "week", m: "month", a: "agenda", y: "year" };
 
 /** A tecla de cada vista, para o `aria-keyshortcuts` do botão dela. */
@@ -78,7 +78,7 @@ export function isTypingTarget(el: EventTarget | null): boolean {
  * Os lugares em que as setas já têm dono: a escolha da vista e do tipo (`radiogroup`), o item com o foco (as setas do
  * item são do T34765), o painel do Kiwi e as folhas abertas. Fora deles, ← e → trocam o período.
  */
-const ARROW_OWNERS = "[role='radiogroup'], .kn-cal-item, .kn-cal-side, [role='dialog'], .kn-cal-projects-pop";
+const ARROW_OWNERS = "[role='radiogroup'], .kn-cal-item, .kn-cal-side, [role='dialog'], .kn-cal-projects-pop, .kn-cal-year";
 
 export interface KeyLike {
   key: string;
