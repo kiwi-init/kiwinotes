@@ -436,11 +436,20 @@ export function searchTerms(query: string): string[] {
   return foldText(query.slice(0, CALENDAR_LIMITS.searchQuery)).split(/\s+/).filter(Boolean);
 }
 
-/** O item acha quando cada palavra está no título, no projeto, no texto ou em quem estava (em qualquer ordem). */
+/** A palavra do pedido no começo de uma palavra do texto: depois do início ou de algo que não é letra nem número. */
+const startsWord = (hay: string, term: string) => {
+  for (let i = hay.indexOf(term); i >= 0; i = hay.indexOf(term, i + 1)) if (i === 0 || !/[\p{L}\p{N}]/u.test(hay[i - 1]!)) return true;
+  return false;
+};
+
+/**
+ * O item acha quando cada palavra está no título, no projeto, no texto ou em quem estava (em qualquer ordem), pelo
+ * começo de uma palavra, como no Google (T35736): "ana" acha "Ana" e "análise", não "semana".
+ */
 export function searchHit(terms: readonly string[], it: Pick<CalendarItem, "title" | "project" | "people">, text = ""): boolean {
   if (!terms.length) return false;
   const hay = foldText([it.title, it.project ?? "", text, ...(it.people ?? [])].join("\n"));
-  return terms.every((t) => hay.includes(t));
+  return terms.every((t) => startsWord(hay, t));
 }
 
 /** A ordem dos achados: os de hoje em diante primeiro, do mais perto ao mais longe; depois os passados, do mais novo. */

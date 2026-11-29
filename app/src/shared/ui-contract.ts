@@ -789,7 +789,8 @@ export interface UiCapabilities {
   "calendar.items": { args: { from: string; to: string }; result: CalendarItems };
   /**
    * Busca itens (1.114.0, T34778) em todas as notas, sem limite de período: cada palavra de `query` (até 200 caracteres)
-   * no título, no projeto, no texto do item ou em quem estava, sem acento nem maiúscula. Até 30 achados, os de hoje em
+   * no título, no projeto, no texto do item ou em quem estava, sem acento nem maiúscula, pelo começo de uma palavra
+   * ("ana" acha "Ana" e "análise", não "semana"; T35736). Até 30 achados, os de hoje em
    * diante primeiro (do mais perto) e depois os passados (do mais novo), com o `total`. Numa repetição, a próxima vez.
    * Sem as pendências sem data. Tudo local.
    */
