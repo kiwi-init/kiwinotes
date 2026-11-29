@@ -85,9 +85,11 @@ export function KiwiPanel({
     return source.onChanged(reload);
   }, [reload, source]);
 
-  const items = data?.items ?? [];
+  // O filtro da tela vale no painel inteiro (T32408): no Hoje, no sem data e na sugestão, que não oferece mexer num item
+  // que a pessoa escondeu (T36281).
+  const items = useMemo(() => (data?.items ?? []).filter((i) => passes(filter, i)), [data, filter]);
   const sug = useMemo(() => (data ? suggestion(items, now, locale, hidden) : null), [data, items, now, locale, hidden]);
-  const day = useMemo(() => todayItems(items, today).filter((i) => passes(filter, i)), [items, today, filter]);
+  const day = useMemo(() => todayItems(items, today), [items, today]);
   const undated = useMemo(() => (data?.undated ?? []).filter((i) => passes(filter, i)), [data, filter]);
 
   const accept = async () => {
