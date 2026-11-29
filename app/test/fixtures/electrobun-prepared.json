@@ -1,0 +1,19 @@
+{
+  "electrobun": "2026.11.5",
+  "recordedFrom": "o helper da 2026.11.17, pelo scripts/update-rehearsal.ts (T36714)",
+  "stage": [
+    "Kiwi Notes.app"
+  ],
+  "contents": [
+    "CodeResources",
+    "Frameworks",
+    "Info.plist",
+    "MacOS",
+    "Resources",
+    "_CodeSignature"
+  ],
+  "resources": [
+    "uninstall",
+    "version.json"
+  ]
+}
