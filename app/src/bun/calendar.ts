@@ -52,6 +52,7 @@ import {
   sortedDays,
   titleProblem,
   toMs,
+  whenToken,
 } from "../shared/calendar.ts";
 import { isMeetingNote } from "../shared/meeting-note.ts";
 import { frontmatterOf } from "../shared/meetings.ts";
@@ -440,13 +441,13 @@ export function calendarService(openSources: () => Promise<CalendarSources>, tod
             : undefined;
         // Só o start: o fim anda junto, e a duração fica, como no arrastar da tela (#449).
         const timed = u.allDay !== true && !!cur && !isDay(cur.start);
-        const end = asked === undefined && start !== undefined && timed && cur?.end && !isDay(start) ? shiftBy(cur.end, toMs(start) - toMs(cur.start)) : asked;
+        // O dia todo de vários dias (T34781) que só anda: o último dia vai junto.
+        const days = u.allDay !== false && !!cur && isDay(cur.start) && !!cur.end && isDay(cur.end) && start !== undefined && isDay(start);
+        const end =
+          asked === undefined && start !== undefined && cur?.end && ((timed && !isDay(start)) || days) ? shiftBy(cur.end, toMs(start) - toMs(cur.start)) : asked;
         // Só um dos dois: o outro vem da linha, e o par passa pela mesma régua do checkTimes.
         const from = start ?? cur?.start;
-        if ((timed || gainsTime) && typeof end === "string" && from && !isDay(from)) {
-          if (toMs(end) <= toMs(from)) throw new CalendarError("E_BAD_ARGS", "calendar.update: end must be after start");
-          if (toMs(end) - toMs(from) > CALENDAR_LIMITS.spanHours * 3_600_000) throw new CalendarError("E_BAD_ARGS", "calendar.update: at most 24 h");
-        }
+        if (typeof end === "string" && from && isDay(end) === isDay(from) && (timed || gainsTime || isDay(end))) checkSpan(from, end, "calendar.update");
         patch = { ...patch, ...(start !== undefined ? { start } : {}), ...(end !== undefined ? { end } : {}), ...(u.allDay !== undefined ? { allDay: u.allDay } : {}) };
         if (!cur && start === undefined) throw new CalendarError("E_BAD_ARGS", "an undated item needs start");
       }
@@ -513,15 +514,13 @@ export function calendarService(openSources: () => Promise<CalendarSources>, tod
       if (u.allDay === false && u.start === undefined && cur.allDay) throw new CalendarError("E_BAD_ARGS", NEEDS_TIME);
       const allDay = u.allDay ?? cur.allDay;
       const start = u.start ?? cur.start;
-      // Como nas linhas (#449, #484): só o start leva o fim junto, e a duração fica.
-      const timed = !allDay && !cur.allDay && !isDay(cur.start) && !isDay(start);
-      const moved = u.end === undefined && u.start !== undefined && timed && cur.end ? shiftBy(cur.end, toMs(start) - toMs(cur.start)) : undefined;
-      const end = allDay ? null : (moved ?? (u.end !== undefined ? u.end : cur.end));
+      // Como nas linhas (#449, #484): só o start leva o fim junto, e a duração fica; também no dia todo de vários dias.
+      const same = allDay === cur.allDay && isDay(start) === isDay(cur.start);
+      const moved = u.end === undefined && u.start !== undefined && same && cur.end ? shiftBy(cur.end, toMs(start) - toMs(cur.start)) : undefined;
+      const want = moved ?? (u.end !== undefined ? u.end : same ? cur.end : null);
+      const end = want && isDay(want) === allDay ? want : null;
       // Só um dos dois: o outro vem da nota, e o par passa pela mesma régua do checkTimes.
-      if ((u.start !== undefined || u.end !== undefined) && !allDay && typeof end === "string" && !isDay(start)) {
-        if (toMs(end) <= toMs(start)) throw new CalendarError("E_BAD_ARGS", "calendar.update: end must be after start");
-        if (toMs(end) - toMs(start) > CALENDAR_LIMITS.spanHours * 3_600_000) throw new CalendarError("E_BAD_ARGS", "calendar.update: at most 24 h");
-      }
+      if (u.start !== undefined || u.end !== undefined) checkSpan(start, end, "calendar.update");
       let content = setFrontmatter(note.content, "agenda", agendaValue(start, end, allDay));
       if (u.notify !== undefined) content = setFrontmatter(content, "aviso", u.notify === DEFAULT_NOTIFY.note ? null : noteNotifyValue(u.notify));
       const res = await src.notes.save(path, content, note.version);
@@ -541,7 +540,8 @@ export function calendarService(openSources: () => Promise<CalendarSources>, tod
     if (project !== null && !projectsOf(src).includes(project)) throw new CalendarError("E_NOT_FOUND", `no project ${project}`);
     const allDay = c.allDay ?? isDay(c.start);
     const start = allDay ? c.start.slice(0, 10) : c.start;
-    const end = allDay ? null : (c.end ?? null);
+    // O dia todo de vários dias leva o último dia (T34781); o item com hora, o fim com hora.
+    const end = c.end && isDay(c.end) === allDay ? c.end : null;
     const notify = c.notify === undefined || c.notify === DEFAULT_NOTIFY[c.kind] ? null : c.notify;
     if (c.kind === "note") {
       const fm = [`agenda: "${agendaValue(start, end, allDay)}"`, ...(notify ? [`aviso: "${noteNotifyValue(notify)}"`] : [])];
@@ -853,8 +853,9 @@ export function occurrences(it: CalendarItem, from: string, to: string): Calenda
   const rule = repeatRule(it.repeat);
   if (!rule) return day < to && endDay >= from ? [it] : [];
   const out: CalendarItem[] = [];
-  // O item que passa da meia-noite começa no dia antes do `from`.
-  for (const d of repeatDays(rule, day, addDays(from, -1), to)) {
+  // O item que passa da meia-noite, ou dura vários dias (T34781), começa antes do `from`: tantos dias antes quanto dura.
+  const back = Math.max(1, Math.round((toMs(endDay) - toMs(day)) / 86_400_000));
+  for (const d of repeatDays(rule, day, addDays(from, -back), to)) {
     if (it.skip?.includes(d)) continue;
     const shift = toMs(d) - toMs(day);
     const s = shiftBy(it.start, shift);
@@ -917,11 +918,11 @@ function onlyThisTime(
   const start = u.start!;
   const allDay = u.allDay ?? isDay(start);
   const timed = !allDay && !isDay(start) && !isDay(cur.start);
-  const end = allDay ? null : u.end !== undefined ? u.end : timed && cur.end ? shiftBy(cur.end, toMs(start) - toMs(cur.start)) : null;
-  if (typeof end === "string") {
-    if (toMs(end) <= toMs(start)) throw new CalendarError("E_BAD_ARGS", "calendar.update: end must be after start");
-    if (toMs(end) - toMs(start) > CALENDAR_LIMITS.spanHours * 3_600_000) throw new CalendarError("E_BAD_ARGS", "calendar.update: at most 24 h");
-  }
+  // O fim anda com a vez: com hora, ou o último dia do dia todo de vários dias (T34781).
+  const days = allDay && isDay(start) && isDay(cur.start) && !!cur.end && isDay(cur.end);
+  const want = u.end !== undefined ? u.end : (timed || days) && cur.end ? shiftBy(cur.end, toMs(start) - toMs(cur.start)) : null;
+  const end = want && isDay(want) === allDay ? want : null;
+  checkSpan(start, end, "calendar.update");
   const box = l.box === undefined ? "" : "[ ] ";
   const series = `${l.lead}${l.box === undefined ? "" : `[${l.box === " " ? " " : "x"}] `}${rewriteWhen(l.rest, { skip: [...cur.skip, occurrence] }, locale)}${l.cr}`;
   const once = `${l.lead}${box}${rewriteWhen(l.rest, { start, end, allDay, repeat: null }, locale)}${l.cr}`;
@@ -935,11 +936,16 @@ function occurrenceOf(end: string, start: string, day: string): string {
   return shiftBy(end, toMs(day) - toMs(start.slice(0, 10)));
 }
 
+/** O `agenda:` de uma nota: o mesmo `@ …` de uma linha, sem o `@` (também o de vários dias, T34781). */
 function agendaValue(start: string, end: string | null, allDay: boolean): string {
-  const [day, s] = start.split("T") as [string, string | undefined];
-  if (allDay || !s) return day;
-  const e = end?.split("T")[1];
-  return e ? `${day} ${s}-${e}` : `${day} ${s}`;
+  return whenToken(start, end, allDay).replace(/^@ /, "");
+}
+
+/** O fim depois do começo, e no máximo `spanDays` (T34781; antes, 24 h). Vale para hora e para dia. */
+function checkSpan(start: string, end: string | null, cap: string): void {
+  if (!end) return;
+  if (toMs(end) <= toMs(start)) throw new CalendarError("E_BAD_ARGS", `${cap}: end must be after start`);
+  if (toMs(end) - toMs(start) > CALENDAR_LIMITS.spanDays * 86_400_000) throw new CalendarError("E_BAD_ARGS", `${cap}: at most ${CALENDAR_LIMITS.spanDays} days`);
 }
 
 /** O `aviso:` do frontmatter: `nenhum`, `0` (na hora), `1d` (na véspera) ou a antecedência livre (`50m`, `2h`, `3d`). */
@@ -980,10 +986,12 @@ export function setFrontmatter(content: string, key: string, value: string | nul
 
 function checkTimes(start: unknown, end: unknown, allDay: unknown, cap: string) {
   if (start !== undefined && !isDay(start) && !isDayTime(start)) throw new CalendarError("E_BAD_ARGS", `${cap}: start must be AAAA-MM-DD or AAAA-MM-DDTHH:MM`);
-  if (end !== undefined && end !== null && !isDayTime(end)) throw new CalendarError("E_BAD_ARGS", `${cap}: end must be AAAA-MM-DDTHH:MM or null`);
+  // O fim de um dia todo de vários dias é o último dia (T34781).
+  if (end !== undefined && end !== null && !isDayTime(end) && !(isDay(end) && (start === undefined || isDay(start))))
+    throw new CalendarError("E_BAD_ARGS", `${cap}: end must be AAAA-MM-DDTHH:MM, the last day AAAA-MM-DD of an all-day item, or null`);
   if (allDay !== undefined && typeof allDay !== "boolean") throw new CalendarError("E_BAD_ARGS", `${cap}: allDay must be true or false`);
   if (typeof start === "string" && typeof end === "string" && toMs(end) <= toMs(start)) throw new CalendarError("E_BAD_ARGS", `${cap}: end must be after start`);
-  if (typeof start === "string" && typeof end === "string" && toMs(end) - toMs(start) > CALENDAR_LIMITS.spanHours * 3_600_000) throw new CalendarError("E_BAD_ARGS", `${cap}: at most 24 h`);
+  if (typeof start === "string" && typeof end === "string" && toMs(end) - toMs(start) > CALENDAR_LIMITS.spanDays * 86_400_000) throw new CalendarError("E_BAD_ARGS", `${cap}: at most ${CALENDAR_LIMITS.spanDays} days`);
 }
 
 /** Um título vai numa linha da nota: sem quebra, sem os pedaços que a linha lê (`@ data`, `🔔`, `🔁`). */

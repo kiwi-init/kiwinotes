@@ -4,10 +4,10 @@
 
 import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import type { CalendarItem } from "../../src/shared/calendar.ts";
+import { type CalendarItem, dayCountOf } from "../../src/shared/calendar.ts";
 import { useT } from "../src/i18n.ts";
 import { agendaHead, dayHead, timeRange, weekdayNames } from "./format.ts";
-import { allDayFit, clockOf, fitColumns, itemsOfDay, layoutDay, type MoreRun, nowMinutes } from "./model.ts";
+import { type BarPiece, barLanes, clockOf, fitColumns, isBar, itemsOfDay, layoutDay, type MoreRun, nowMinutes, stripFit } from "./model.ts";
 
 /** A altura de uma hora na grade, em px. */
 export const HOUR_PX = 48;
@@ -59,14 +59,37 @@ export interface ItemState {
   kiwiFace: string | null;
 }
 
-function ItemBox({ item, h, s, style, children, className = "" }: { item: CalendarItem; h: ItemHandlers; s: ItemState; style?: CSSProperties; children: ReactNode; className?: string }) {
+/** As linhas das barras de vários dias num dia (T34781): o pedaço de cada barra, ou o espaço da linha vazia. */
+function BarSlots({ pieces, h, s }: { pieces: readonly (BarPiece | null)[]; h: ItemHandlers; s: ItemState }) {
+  return (
+    <>
+      {pieces.map((p, lane) =>
+        p ? (
+          <ItemBox key={p.item.id} item={p.item} h={h} s={s} className="kn-cal-chip kn-cal-bar" piece={p}>
+            <b>{p.head ? p.item.title : "\u00a0"}</b>
+          </ItemBox>
+        ) : (
+          <div key={`gap-${lane}`} className="kn-cal-chip kn-cal-bar-gap" aria-hidden="true">
+            <b>{"\u00a0"}</b>
+          </div>
+        ),
+      )}
+    </>
+  );
+}
+
+function ItemBox({ item, h, s, style, children, className = "", piece }: { item: CalendarItem; h: ItemHandlers; s: ItemState; style?: CSSProperties; children: ReactNode; className?: string; piece?: BarPiece }) {
   const { t } = useT();
   const line = item.source?.line;
   return (
     <div
       className={`kn-cal-item ${className}`}
       role="button"
-      tabIndex={0}
+      // Uma barra de vários dias tem um pedaço por dia: só o primeiro à vista entra no Tab (T34781).
+      tabIndex={piece && !piece.head ? -1 : 0}
+      data-bar-first={piece?.first ? "" : undefined}
+      data-bar-last={piece?.last ? "" : undefined}
+      data-bar-head={piece?.head ? "" : undefined}
       data-id={item.id}
       data-kind={item.kind}
       data-path={item.source?.path}
@@ -91,7 +114,7 @@ function ItemBox({ item, h, s, style, children, className = "" }: { item: Calend
       }}
     >
       {children}
-      {item.notify !== "none" && s.kiwiFace ? <img className="kn-cal-kiwi-mark" src={s.kiwiFace} alt="" /> : null}
+      {item.notify !== "none" && s.kiwiFace && (!piece || piece.head) ? <img className="kn-cal-kiwi-mark" src={s.kiwiFace} alt="" /> : null}
     </div>
   );
 }
@@ -107,8 +130,15 @@ export function TimeGrid({ days, items, today, now, h, s, draft }: { days: strin
   const cols = { gridTemplateColumns: `52px repeat(${days.length}, minmax(0, 1fr))` };
   // A faixa do dia todo abre inteira pelo "+N" de qualquer dia, e fecha pelo "Mostrar menos" (10.8).
   const [allOpen, setAllOpen] = useState(false);
-  const allDay = days.map((d) => itemsOfDay(items, d).filter((i) => i.allDay));
-  const allFolds = allDay.some((list) => allDayFit(list, false).hidden > 0);
+  // Vários dias (T34781): na Semana e no Dia, o dia todo de mais de um dia e o com hora de 24 h ou mais viram barras na
+  // faixa de cima, e saem da grade. No Dia, o pedaço daquele dia leva o título (na grade, o bloco de 00:00 a 24:00 o
+  // deixava na meia-noite, fora da vista).
+  const bars = barLanes(items, days);
+  const grid = items.filter((i) => i.allDay || !isBar(i));
+  const allDay = days.map((d) => itemsOfDay(items, d).filter((i) => i.allDay && !isBar(i)));
+  // O teto da faixa (10.8) conta as linhas de barra e os itens de um dia; o que passa vai para o "+N".
+  const strip = stripFit(bars.pieces, bars.lanes, allDay, allOpen);
+  const allFolds = strip.folds;
   // Abre rolada para o começo do dia útil (ou para perto do agora, se for mais tarde).
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -152,10 +182,11 @@ export function TimeGrid({ days, items, today, now, h, s, draft }: { days: strin
       <div className="kn-cal-allday" style={cols}>
         <span className="kn-cal-allday-label">{t("calendar.allDay")}</span>
         {days.map((d, di) => {
-          const fit = allDayFit(allDay[di]!, allOpen);
+          const fit = strip.days[di]!;
           return (
             <div key={d} className="kn-cal-allday-cell" data-day={d}>
-              {fit.shown.map((i) => (
+              <BarSlots pieces={bars.pieces[di]!.slice(0, strip.lanes)} h={h} s={s} />
+              {fit.chips.map((i) => (
                 <ItemBox key={i.id} item={i} h={h} s={s} className="kn-cal-chip">
                   <b>{i.title}</b>
                 </ItemBox>
@@ -196,7 +227,7 @@ export function TimeGrid({ days, items, today, now, h, s, draft }: { days: strin
                 h.onSlotDown(e, d, ((e.clientY - top) / HOUR_PX) * 60);
               }}
             >
-              <DayColumn day={d} items={items} fit={fit} last={di === days.length - 1} h={h} s={s} openMore={openMore} setOpenMore={setOpenMore} />
+              <DayColumn day={d} items={grid} fit={fit} last={di === days.length - 1} h={h} s={s} openMore={openMore} setOpenMore={setOpenMore} />
               {draft && draft.day === d ? (
                 <div
                   className={draftHeight(draft) < SHORT_PX ? "kn-cal-draft kn-cal-draft-short" : "kn-cal-draft"}
@@ -238,7 +269,7 @@ function DayColumn({ day, items, fit, last, h, s, openMore, setOpenMore }: { day
             style={{ top, height, ...columnStyle(p.col, p.cols, p.span) }}
           >
             <b>{p.item.title}</b>
-            {short ? null : <span>{timeRange(p.item, t("calendar.allDay"), t("calendar.nextDay"))}{p.item.project ? ` · ${p.item.project}` : ""}</span>}
+            {short ? null : <span>{timeRange(p.item, t("calendar.allDay"), t("calendar.nextDay"), (n) => t("calendar.nextDays", { n }))}{p.item.project ? ` · ${p.item.project}` : ""}</span>}
             {/* No item curto (meia hora tem 21 px), o puxador de cima tomaria o lugar de arrastar: só a borda de baixo estica. */}
             {p.item.readOnly || short ? null : (
               <i
@@ -325,7 +356,7 @@ function MoreSlot({ run, open, last, h, s, onToggle }: { run: MoreRun; open: boo
           {run.items.map((i) => (
             <ItemBox key={i.id} item={i} h={h} s={s} className="kn-cal-row kn-cal-more-item">
               <b>{i.title}</b>
-              <small>{timeRange(i, t("calendar.allDay"), t("calendar.nextDay"))}</small>
+              <small>{timeRange(i, t("calendar.allDay"), t("calendar.nextDay"), (n) => t("calendar.nextDays", { n }))}</small>
             </ItemBox>
           ))}
         </div>
@@ -338,6 +369,8 @@ function MoreSlot({ run, open, last, h, s, onToggle }: { run: MoreRun; open: boo
 export function MonthGrid({ days, anchor, items, today, h, s, onDay, draftDay }: { days: string[]; anchor: string; items: CalendarItem[]; today: string; h: ItemHandlers; s: ItemState; onDay(day: string): void; draftDay?: string | null }) {
   const { t, locale } = useT();
   const month = anchor.slice(0, 7);
+  // As barras de vários dias (T34781), por semana: cada linha do Mês tem as linhas de barra dela.
+  const weeks = Array.from({ length: Math.ceil(days.length / 7) }, (_, w) => barLanes(items, days.slice(w * 7, w * 7 + 7)));
   return (
     <div className="kn-cal-month">
       <div className="kn-cal-month-head">
@@ -346,8 +379,13 @@ export function MonthGrid({ days, anchor, items, today, h, s, onDay, draftDay }:
         ))}
       </div>
       <div className="kn-cal-month-grid">
-        {days.map((d) => {
-          const list = itemsOfDay(items, d);
+        {days.map((d, k) => {
+          const lanes = weeks[Math.floor(k / 7)]!.pieces[k % 7]!;
+          const shownLanes = lanes.slice(0, MONTH_MAX);
+          const hiddenBars = lanes.slice(MONTH_MAX).filter(Boolean).length;
+          const list = itemsOfDay(items, d).filter((i) => !isBar(i));
+          const room = Math.max(0, MONTH_MAX - shownLanes.length);
+          const hidden = hiddenBars + Math.max(0, list.length - room);
           return (
             <div
               key={d}
@@ -364,15 +402,16 @@ export function MonthGrid({ days, anchor, items, today, h, s, onDay, draftDay }:
               <button type="button" className="kn-cal-cell-n" onClick={() => onDay(d)}>
                 {Number(d.slice(8))}
               </button>
-              {list.slice(0, MONTH_MAX).map((i) => (
+              <BarSlots pieces={shownLanes} h={h} s={s} />
+              {list.slice(0, room).map((i) => (
                 <ItemBox key={i.id} item={i} h={h} s={s} className="kn-cal-chip">
                   <b>{i.title}</b>
                   {i.allDay ? null : <small>{i.start.slice(11, 16)}</small>}
                 </ItemBox>
               ))}
-              {list.length > MONTH_MAX ? (
+              {hidden ? (
                 <button type="button" className="kn-cal-cell-more" onClick={() => onDay(d)}>
-                  {t("calendar.more", { n: list.length - MONTH_MAX })}
+                  {t("calendar.more", { n: hidden })}
                 </button>
               ) : null}
             </div>
@@ -397,8 +436,9 @@ export function AgendaList({ days, items, today, h, s }: { days: string[]; items
           <h3>{agendaHead(d, locale)}</h3>
           {list.map((i) => (
             <ItemBox key={i.id} item={i} h={h} s={s} className="kn-cal-row">
-              <span className="kn-cal-row-time">{timeRange(i, t("calendar.allDay"), t("calendar.nextDay"))}</span>
+              <span className="kn-cal-row-time">{timeRange(i, t("calendar.allDay"), t("calendar.nextDay"), (n) => t("calendar.nextDays", { n }))}</span>
               <b>{i.title}</b>
+              {dayCountOf(i, d).of > 1 ? <small className="kn-cal-row-days">{t("calendar.dayOf", dayCountOf(i, d))}</small> : null}
               {i.project ? <small>{i.project}</small> : null}
             </ItemBox>
           ))}

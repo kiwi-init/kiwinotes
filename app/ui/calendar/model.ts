@@ -2,7 +2,7 @@
 // (com as sobreposições lado a lado), e a conta do arrastar e do esticar em passos de 15 min. A tela (Calendar.tsx)
 // só desenha o que sai daqui; os testes ficam em model.test.ts.
 
-import { addDays, CALENDAR_LIMITS, type CalendarItem, dayOf, dayTimeOf, toMs } from "../../src/shared/calendar.ts";
+import { addDays, CALENDAR_LIMITS, type CalendarItem, dayOf, dayTimeOf, lastDayOf, toMs } from "../../src/shared/calendar.ts";
 
 export const CALENDAR_VIEWS = ["day", "week", "month", "agenda"] as const;
 export type CalendarView = (typeof CALENDAR_VIEWS)[number];
@@ -67,11 +67,14 @@ export function stepAnchor(view: CalendarView, anchor: string, dir: 1 | -1): str
   return dayOf(new Date(y, m - 1 + dir, 1, 12).getTime());
 }
 
-/** Começo e fim do item em ms; o sem fim dura `DEFAULT_MIN`, o de dia todo vai da meia-noite à meia-noite. */
+/**
+ * Começo e fim do item em ms; o sem fim dura `DEFAULT_MIN`, o de dia todo vai da meia-noite à meia-noite (do último dia,
+ * no de vários dias, T34781).
+ */
 export function spanOf(item: Pick<CalendarItem, "start" | "end" | "allDay">): { start: number; end: number } {
   if (item.allDay) {
     const start = toMs(item.start.slice(0, 10));
-    return { start, end: toMs(addDays(item.start.slice(0, 10), 1)) };
+    return { start, end: toMs(addDays(lastDayOf(item), 1)) };
   }
   const start = toMs(item.start);
   const end = item.end ? toMs(item.end) : start + DEFAULT_MIN * MIN;
@@ -196,6 +199,78 @@ export function allDayFit<T>(list: T[], open: boolean, max = ALLDAY_MAX): { show
   return { shown: list.slice(0, max - 1), hidden: list.length - (max - 1) };
 }
 
+/**
+ * O teto da faixa do dia todo (10.8) com as barras de vários dias (T34781): fechada, cada dia mostra até `max` linhas,
+ * contando as linhas de barra e os itens de um dia. Quando um dia passa do teto, as linhas de barra além de `max - 1`
+ * dobram no "+N" (o mesmo que abre a faixa inteira); o número de linhas de barra é o mesmo em todos os dias, para elas
+ * seguirem alinhadas. Sem barra, é o `allDayFit` de sempre.
+ */
+export function stripFit<T>(
+  pieces: readonly (readonly (BarPiece | null)[])[],
+  lanes: number,
+  chips: readonly (readonly T[])[],
+  open: boolean,
+  max = ALLDAY_MAX,
+): { lanes: number; days: { chips: T[]; hidden: number }[]; folds: boolean } {
+  const over = chips.some((list) => lanes + list.length > max);
+  const shownLanes = open || !over ? lanes : Math.min(lanes, max - 1);
+  const days = chips.map((list, k) => {
+    if (open) return { chips: [...list], hidden: 0 };
+    const hiddenBars = (pieces[k] ?? []).slice(shownLanes).filter(Boolean).length;
+    const avail = max - shownLanes;
+    if (!hiddenBars && list.length <= avail) return { chips: [...list], hidden: 0 };
+    const room = Math.max(0, avail - 1);
+    return { chips: list.slice(0, room), hidden: hiddenBars + Math.max(0, list.length - room) };
+  });
+  // O "Mostrar menos" aparece com a faixa aberta quando, fechada, algum dia dobraria.
+  const folds = open ? stripFit(pieces, lanes, chips, false, max).days.some((d) => d.hidden > 0) : days.some((d) => d.hidden > 0);
+  return { lanes: shownLanes, days, folds };
+}
+
+/**
+ * O item de vários dias que vira uma barra na Semana e no Mês (régua 10.4, T34781): o dia todo de mais de um dia, e o
+ * com hora de 24 h ou mais. O que só passa da meia-noite (22:00–02:00) segue em pedaços na grade, como no Google.
+ */
+export function isBar(item: Pick<CalendarItem, "start" | "end" | "allDay">): boolean {
+  if (item.allDay) return lastDayOf(item) > item.start.slice(0, 10);
+  const { start, end } = spanOf(item);
+  return end - start >= DAY_MIN * MIN;
+}
+
+/** Um pedaço de uma barra num dia: `first`/`last` dizem se a barra começa ou acaba ali; `head` leva o título. */
+export interface BarPiece {
+  item: CalendarItem;
+  first: boolean;
+  last: boolean;
+  head: boolean;
+}
+
+/**
+ * As barras de vários dias de uma faixa de dias (a semana do Mês, ou os dias da Semana): cada uma numa linha (`lane`),
+ * a mesma em todos os dias dela, a primeira livre na ordem do começo (a mais longa antes). `pieces[d][lane]` é o pedaço
+ * no dia `d`, ou `null` (o espaço vazio, para as linhas não pularem).
+ */
+export function barLanes(items: readonly CalendarItem[], days: readonly string[]): { lanes: number; pieces: (BarPiece | null)[][] } {
+  const first = days[0]!;
+  const last = days[days.length - 1]!;
+  const bars = items
+    .filter((i) => isBar(i) && i.start.slice(0, 10) <= last && lastDayOf(i) >= first)
+    .sort((a, b) => a.start.localeCompare(b.start) || lastDayOf(b).localeCompare(lastDayOf(a)) || a.id.localeCompare(b.id));
+  const pieces: (BarPiece | null)[][] = days.map(() => []);
+  let lanes = 0;
+  for (const item of bars) {
+    const a = item.start.slice(0, 10);
+    const z = lastDayOf(item);
+    const cols = days.map((d, k) => (d >= a && d <= z ? k : -1)).filter((k) => k >= 0);
+    let lane = 0;
+    while (cols.some((k) => pieces[k]![lane])) lane++;
+    lanes = Math.max(lanes, lane + 1);
+    for (const k of cols) pieces[k]![lane] = { item, first: days[k] === a, last: days[k] === z, head: k === cols[0] };
+  }
+  for (const p of pieces) for (let l = 0; l < lanes; l++) p[l] ??= null;
+  return { lanes, pieces };
+}
+
 /** Os itens de dia todo de um dia, e os de cada dia na ordem da Agenda e do Mês (dia todo primeiro, depois a hora). */
 export function itemsOfDay(items: CalendarItem[], day: string): CalendarItem[] {
   return items
@@ -214,7 +289,10 @@ export function moveItem(item: CalendarItem, deltaMin: number, deltaDays: number
   if (!dm && !deltaDays) return null;
   if (item.allDay) {
     if (!deltaDays) return null;
-    return { start: addDays(item.start.slice(0, 10), deltaDays), end: null };
+    // O de vários dias leva o último dia junto (T34781).
+    const last = lastDayOf(item);
+    const first = item.start.slice(0, 10);
+    return { start: addDays(first, deltaDays), end: last > first ? addDays(last, deltaDays) : null };
   }
   const shift = (v: string) => {
     const [day, time] = v.split("T") as [string, string];
@@ -330,13 +408,14 @@ export function sameNote(item: CalendarItem, items: CalendarItem[]): CalendarIte
 }
 
 /**
- * Esticar a borda de baixo: o fim vai `deltaMin` minutos (em passos de 15), com 15 min de duração no mínimo e 24 h no
- * máximo, o teto do `calendar.update` (#480): passou disso, o esticar para no teto, na prévia e ao soltar.
+ * Esticar a borda de baixo: o fim vai `deltaMin` minutos (em passos de 15), com 15 min de duração no mínimo e
+ * `spanDays` (62 dias, T34781) no máximo, o teto do `calendar.update` (#480): passou disso, o esticar para no teto, na
+ * prévia e ao soltar.
  */
 export function resizeItem(item: CalendarItem, deltaMin: number): { end: string } | null {
   if (item.allDay) return null;
   const { start, end } = spanOf(item);
-  const next = Math.min(start + CALENDAR_LIMITS.spanHours * 60 * MIN, Math.max(start + SNAP_MIN * MIN, end + snap(deltaMin) * MIN));
+  const next = Math.min(start + CALENDAR_LIMITS.spanDays * 24 * 60 * MIN, Math.max(start + SNAP_MIN * MIN, end + snap(deltaMin) * MIN));
   return next === end && item.end ? null : { end: dayTimeOf(next) };
 }
 
@@ -364,12 +443,12 @@ export const kiwiSideFits = (bodyWidth: number): boolean => bodyWidth >= KIWI_SI
 
 /**
  * Esticar a borda de cima (spec #34706, ponto 5): o começo vai `deltaMin` minutos (em passos de 15) e o fim fica onde
- * está, com 15 min de duração no mínimo e 24 h no máximo, como a borda de baixo.
+ * está, com 15 min de duração no mínimo e `spanDays` (62 dias) no máximo, como a borda de baixo.
  */
 export function resizeTop(item: CalendarItem, deltaMin: number): { start: string; end: string } | null {
   if (item.allDay) return null;
   const { start, end } = spanOf(item);
-  const next = Math.max(end - CALENDAR_LIMITS.spanHours * 60 * MIN, Math.min(end - SNAP_MIN * MIN, start + snap(deltaMin) * MIN));
+  const next = Math.max(end - CALENDAR_LIMITS.spanDays * 24 * 60 * MIN, Math.min(end - SNAP_MIN * MIN, start + snap(deltaMin) * MIN));
   return next === start ? null : { start: dayTimeOf(next), end: dayTimeOf(end) };
 }
 

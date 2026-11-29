@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { Vault } from "../notes/vault.ts";
-import { addDays, type CalendarItem, foldText, searchHit, searchOrder, searchTerms, type CalendarUndo, dayOf, isCalendarNotify, isCalendarRepeat, itemTextOf, normalNotify, normalRepeat, notifyAt, notifyMinutes, notifyText, parseWhen, redoOf, repeatDays, repeatRule, rewriteWhen, titleProblem, toMs } from "../shared/calendar.ts";
+import { addDays, type CalendarItem, type CalendarUndo, dayCountOf, dayOf, foldText, isCalendarNotify, isCalendarRepeat, itemTextOf, lastDayOf, normalNotify, normalRepeat, notifyAt, notifyMinutes, notifyText, parseWhen, redoOf, repeatDays, repeatRule, rewriteWhen, searchHit, searchOrder, searchTerms, titleProblem, toMs, whenToken } from "../shared/calendar.ts";
 import { translate } from "../shared/i18n/index.ts";
 import { tempDir } from "../../test/tmp.ts";
 import { whereOf } from "../../ui/calendar/NewItem.tsx";
@@ -307,9 +307,9 @@ describe("calendar.update: a duração (#449)", () => {
     expect(read("Projeto X/Pendências.md")).toContain("@ 2026-12-02 23:30-00:30");
   });
 
-  test("um end a mais de 24 h do começo da linha é recusado, e não vira outro horário calado", async () => {
+  test("um end a mais de 62 dias do começo da linha é recusado, e não vira outro horário calado (T34781; antes, 24 h)", async () => {
     const { cal, read } = await open({ "Projeto X/Pendências.md": NOTA });
-    expect(await code(cal.update({ id: (await first(cal)).id, end: "2026-12-03T12:00" }))).toBe("E_BAD_ARGS");
+    expect(await code(cal.update({ id: (await first(cal)).id, end: "2027-02-10T12:00" }))).toBe("E_BAD_ARGS");
     expect(read("Projeto X/Pendências.md")).toBe(NOTA);
   });
 
@@ -351,15 +351,15 @@ describe("calendar.update numa nota com agenda: a duração (#484)", () => {
     expect(read("Ensaio da banda.md")).toContain('agenda: "2026-12-02 23:30-00:30"');
   });
 
-  test("um end antes do start da nota, igual a ele ou a mais de 24 h é recusado, e nada muda", async () => {
+  test("um end antes do start da nota, igual a ele ou a mais de 62 dias é recusado, e nada muda", async () => {
     const { cal, read } = await open({ "Ensaio da banda.md": ENSAIO });
-    for (const end of ["2026-12-02T09:00", "2026-12-02T10:00", "2026-12-03T12:00"]) expect(await code(cal.update({ id: ID, end }))).toBe("E_BAD_ARGS");
+    for (const end of ["2026-12-02T09:00", "2026-12-02T10:00", "2027-02-10T12:00"]) expect(await code(cal.update({ id: ID, end }))).toBe("E_BAD_ARGS");
     expect(read("Ensaio da banda.md")).toBe(ENSAIO);
   });
 
-  test("start e end juntos gravam os dois (o fim pedido, e não o da nota); a mais de 24 h, recusa", async () => {
+  test("start e end juntos gravam os dois (o fim pedido, e não o da nota); a mais de 62 dias, recusa", async () => {
     const { cal, read } = await open({ "Ensaio da banda.md": ENSAIO });
-    expect(await code(cal.update({ id: ID, start: "2026-12-03T15:00", end: "2026-12-04T16:00" }))).toBe("E_BAD_ARGS");
+    expect(await code(cal.update({ id: ID, start: "2026-12-03T15:00", end: "2027-02-10T16:00" }))).toBe("E_BAD_ARGS");
     expect(read("Ensaio da banda.md")).toBe(ENSAIO);
     expect(await cal.update({ id: ID, start: "2026-12-02T15:00", end: "2026-12-02T17:00" })).toMatchObject({ start: "2026-12-02T15:00", end: "2026-12-02T17:00" });
     expect(read("Ensaio da banda.md")).toContain('agenda: "2026-12-02 15:00-17:00"');
@@ -427,7 +427,7 @@ describe("calendar.create", () => {
     expect(await code(cal.create({ kind: "task", title: "", start: "2026-11-30" }))).toBe("E_BAD_ARGS");
     expect(await code(cal.create({ kind: "task", title: "x #lembrete", start: "2026-11-30" }))).toBe("E_BAD_ARGS");
     expect(await code(cal.create({ kind: "task", title: "x 🔔 10m", start: "2026-11-30" }))).toBe("E_BAD_ARGS");
-    expect(await code(cal.create({ kind: "task", title: "x", start: "2026-11-30T10:00", end: "2026-12-01T12:00" }))).toBe("E_BAD_ARGS");
+    expect(await code(cal.create({ kind: "task", title: "x", start: "2026-11-30T10:00", end: "2027-02-01T12:00" }))).toBe("E_BAD_ARGS");
     expect(await code(cal.create({ kind: "note", title: "x", start: "2026-11-30", repeat: "daily" }))).toBe("E_BAD_ARGS");
     expect(await code(cal.create({ kind: "task", title: "x", project: "a/b", start: "2026-11-30" }))).toBe("E_BAD_ARGS");
   });
@@ -1552,5 +1552,88 @@ describe("a busca, as peças (T34778)", () => {
     expect(out.map((i) => i.title)).toEqual(["a", "c", "b", "d"]);
     const one = mk("x", "2026-12-09");
     expect(hitOf(one, "2026-12-01")).toBe(one);
+  });
+});
+
+describe("itens de vários dias (T34781, régua 10.4)", () => {
+  test("trocar entre dia todo e com hora deixa cair o fim do outro tipo", () => {
+    expect(rewriteWhen("Viagem @ 2026-12-01..2026-12-03", { allDay: false, start: "2026-12-01T10:00" }, "pt")).toBe("Viagem @ 2026-12-01 10:00");
+    expect(rewriteWhen("Plantão @ 2026-12-01 22:00..2026-12-03 02:00", { allDay: true, start: "2026-12-01" }, "pt")).toBe("Plantão @ 2026-12-01");
+  });
+
+  test("a viagem de 3 dias que se repete toda semana aparece no Dia do meio dela, mesmo começando antes", () => {
+    const it = parseWhen("Viagem @ 2026-12-01..2026-12-03 🔁 semana")!;
+    const item = { ...it, id: "n:Oficina/Dias.md#1:x", path: "Oficina/Dias.md", line: 1 } as unknown as CalendarItem;
+    expect(occurrences(item, "2026-12-10", "2026-12-11").map((o) => [o.start, o.end])).toEqual([["2026-12-08", "2026-12-10"]]);
+    expect(occurrences(item, "2026-12-11", "2026-12-12")).toEqual([]);
+  });
+
+  test("a linha lê @ D..D2 (dia todo) e @ D HH:MM..D2 HH:MM, e escreve igual; o -HH:MM de sempre fica", () => {
+    expect(parseWhen("Viagem @ 2026-12-01..2026-12-03")).toMatchObject({ title: "Viagem", start: "2026-12-01", end: "2026-12-03", allDay: true });
+    expect(parseWhen("Plantão @ 2026-12-01 22:00..2026-12-03 02:00 #foco")).toMatchObject({ title: "Plantão", start: "2026-12-01T22:00", end: "2026-12-03T02:00", allDay: false, kind: "focus" });
+    expect(parseWhen("Show @ 2026-12-01 22:00-02:00")).toMatchObject({ end: "2026-12-02T02:00" });
+    // O fim antes do começo cai, e o item fica no começo; o fim sem hora no item com hora, ou com hora no dia todo, não é data.
+    expect(parseWhen("Viagem @ 2026-12-03..2026-12-01")).toMatchObject({ start: "2026-12-03", end: null, allDay: true });
+    expect(parseWhen("Plantão @ 2026-12-01 22:00..2026-12-03")).toBeNull();
+    expect(parseWhen("Viagem @ 2026-12-01..2026-12-03 10:00")).toBeNull();
+    expect(parseWhen("Show @ 2026-12-01 22:00-02:00..2026-12-03")).toBeNull();
+    expect(whenToken("2026-12-01", "2026-12-03", true)).toBe("@ 2026-12-01..2026-12-03");
+    expect(whenToken("2026-12-01", null, true)).toBe("@ 2026-12-01");
+    expect(whenToken("2026-12-01T22:00", "2026-12-03T02:00", false)).toBe("@ 2026-12-01 22:00..2026-12-03 02:00");
+    expect(whenToken("2026-12-01T22:00", "2026-12-02T02:00", false)).toBe("@ 2026-12-01 22:00-02:00");
+    expect(whenToken("2026-12-01T11:00", "2026-12-02T11:00", false)).toBe("@ 2026-12-01 11:00-11:00");
+    expect(whenToken("2026-12-01T11:00", "2026-12-02T12:00", false)).toBe("@ 2026-12-01 11:00..2026-12-02 12:00");
+    for (const t of ["@ 2026-12-01..2026-12-03", "@ 2026-12-01 22:00..2026-12-03 02:00", "@ 2026-12-01 11:00..2026-12-02 12:00"]) {
+      const w = parseWhen(`x ${t}`)!;
+      expect(whenToken(w.start, w.end, w.allDay)).toBe(t);
+    }
+  });
+
+  test("o último dia e o dia N de M", () => {
+    expect(lastDayOf({ start: "2026-12-01", end: "2026-12-03", allDay: true })).toBe("2026-12-03");
+    expect(lastDayOf({ start: "2026-12-01T22:00", end: "2026-12-03T00:00", allDay: false })).toBe("2026-12-02");
+    expect(dayCountOf({ start: "2026-12-01", end: "2026-12-03", allDay: true }, "2026-12-02")).toEqual({ n: 2, of: 3 });
+    expect(dayCountOf({ start: "2026-12-01T10:00", end: null, allDay: false }, "2026-12-01")).toEqual({ n: 1, of: 1 });
+  });
+
+  test("a viagem de três dias entra em cada dia; arrastar leva o último dia; o fim pelo update; o fim antes do começo, recusa", async () => {
+    const nota = "# Viagens\n\n- [ ] Viagem à serra @ 2026-12-01..2026-12-03 #lembrete\n";
+    const { cal, read } = await open({ "Projeto X/Viagens.md": nota });
+    const dayItems = async (d: string) => (await cal.items({ from: d, to: addDays(d, 1) })).items.filter((i) => i.title === "Viagem à serra");
+    for (const d of ["2026-12-01", "2026-12-02", "2026-12-03"]) expect((await dayItems(d)).length).toBe(1);
+    expect((await dayItems("2026-12-04")).length).toBe(0);
+    const it = (await dayItems("2026-12-02"))[0]!;
+    expect(it).toMatchObject({ start: "2026-12-01", end: "2026-12-03", allDay: true });
+    const moved = await cal.update({ id: it.id, start: "2026-12-08" });
+    expect(moved).toMatchObject({ start: "2026-12-08", end: "2026-12-10", allDay: true });
+    expect(read("Projeto X/Viagens.md")).toContain("- [ ] Viagem à serra @ 2026-12-08..2026-12-10 #lembrete\n");
+    const longer = await cal.update({ id: moved.id, end: "2026-12-12" });
+    expect(read("Projeto X/Viagens.md")).toContain("@ 2026-12-08..2026-12-12");
+    expect(await code(cal.update({ id: longer.id, end: "2026-12-07" }))).toBe("E_BAD_ARGS");
+    // O mesmo dia volta a um dia só pelo end null.
+    await cal.update({ id: longer.id, end: null });
+    expect(read("Projeto X/Viagens.md")).toContain("- [ ] Viagem à serra @ 2026-12-08 #lembrete\n");
+  });
+
+  test("criar com hora por mais de 24 h, e o dia todo de vários dias; a nota com agenda: de vários dias", async () => {
+    const { cal, read } = await open({ "Projeto X/Pendências.md": "# Projeto X\n" });
+    await cal.create({ kind: "focus", title: "Plantão", project: "Projeto X", start: "2026-12-01T22:00", end: "2026-12-03T02:00" });
+    await cal.create({ kind: "reminder", title: "Feira de livros", project: "Projeto X", start: "2026-12-05", end: "2026-12-07", allDay: true });
+    const txt = read("Projeto X/Pendências.md");
+    expect(txt).toContain("Plantão @ 2026-12-01 22:00..2026-12-03 02:00 #foco");
+    expect(txt).toContain("Feira de livros @ 2026-12-05..2026-12-07 #lembrete");
+    const note = await cal.create({ kind: "note", title: "Congresso", project: "Projeto X", start: "2026-12-10", end: "2026-12-12", allDay: true });
+    expect(note).toMatchObject({ start: "2026-12-10", end: "2026-12-12", allDay: true });
+    expect(read("Projeto X/Congresso.md")).toContain('agenda: "2026-12-10..2026-12-12"');
+    const moved = await cal.update({ id: note.id, start: "2026-12-11" });
+    expect(moved).toMatchObject({ start: "2026-12-11", end: "2026-12-13" });
+    // O fim de dia num item com hora, e um fim com hora num início de dia, são recusados.
+    expect(await code(cal.create({ kind: "task", title: "x", start: "2026-12-01T10:00", end: "2026-12-03" }))).toBe("E_BAD_ARGS");
+  });
+
+  test("a repetição semanal de dois dias: cada vez tem os dois dias", async () => {
+    const { cal } = await open({ "Projeto X/Rotina.md": "- Retiro @ 2026-12-05..2026-12-06 #foco 🔁 semana\n" });
+    const got = (await cal.items({ from: "2026-12-05", to: "2026-12-20" })).items.filter((i) => i.title === "Retiro");
+    expect(got.map((i) => `${i.start}..${i.end}`)).toEqual(["2026-12-05..2026-12-06", "2026-12-12..2026-12-13", "2026-12-19..2026-12-20"]);
   });
 });

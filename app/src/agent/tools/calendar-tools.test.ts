@@ -9,7 +9,7 @@ import { Vault } from "../../notes/vault.ts";
 import { calendarService } from "../../bun/calendar.ts";
 import { tempDir } from "../../../test/tmp.ts";
 import { cardsFor, kiwiCallFor, resolveKiwiCall, runKiwiCall } from "./kiwi-tool.ts";
-import { pathOfId } from "./calendar-tools.ts";
+import { CALENDAR_TOOL_DEFS, pathOfId } from "./calendar-tools.ts";
 import type { KiwiToolContext, ToolChange } from "./tools.ts";
 import type { VaultWriter } from "./writer.ts";
 
@@ -333,5 +333,32 @@ describe("kiwi escrever: as repetições novas (spec #34706, T34775)", () => {
       expect([no, e?.code, e?.message]).toEqual([no, "E_BAD_ARGS", expect.stringContaining("repeat: daily, weekly, monthly, yearly, weekdays, ou a regra: 2w:mo,we")]);
     }
     expect(() => r.read("Calendário.md")).toThrow();
+  });
+});
+
+describe("kiwi escrever: itens de vários dias (T34781)", () => {
+  test("o texto do fim diz que ele pode ser outro dia, até 62 dias, no agendar e no remarcar (o formato é o do começo)", () => {
+    const endOf = (name: string) => (CALENDAR_TOOL_DEFS.find((d) => d.name === name)!.inputSchema.properties as unknown as Record<string, { description: string }>).end!.description;
+    for (const name of ["calendar_create", "calendar_update"]) {
+      expect(endOf(name)).toContain("outro dia vale, até 62 dias");
+      expect(endOf(name)).toContain("no dia todo, o último dia, incluído");
+      expect(endOf(name)).not.toContain("mesmo dia");
+    }
+  });
+
+  test("a viagem de sexta a domingo e o plantão das 22:00 às 02:00 de dois dias depois; e o remarcar estica", async () => {
+    const r = await rig();
+    const trip = (await r.call({ fazer: "escrever", alvo: "Viagem à serra", opcoes: { como: "agendar", tipo: "reminder", inicio: "2026-12-04", fim: "2026-12-06" } })).value as { item: Record<string, unknown> };
+    expect(trip.item).toMatchObject({ start: "2026-12-04", end: "2026-12-06", allDay: true });
+    await r.call({ fazer: "escrever", alvo: "Plantão na oficina", opcoes: { como: "agendar", tipo: "focus", inicio: "2026-12-07T22:00", fim: "2026-12-09T02:00" } });
+    const cal = r.read("Calendário.md");
+    expect(cal).toContain("- [ ] Viagem à serra @ 2026-12-04..2026-12-06 #lembrete");
+    expect(cal).toContain("Plantão na oficina @ 2026-12-07 22:00..2026-12-09 02:00 #foco");
+    const id = ((await r.call({ fazer: "achar", opcoes: { como: "agenda", de: "2026-12-04", ate: "2026-12-05" } })).value as { items: { id: string; title: string }[] }).items.find((i) => i.title === "Viagem à serra")!.id;
+    await r.call({ fazer: "escrever", alvo: id, opcoes: { como: "remarcar", fim: "2026-12-08" } });
+    expect(r.read("Calendário.md")).toContain("- [ ] Viagem à serra @ 2026-12-04..2026-12-08 #lembrete");
+    // Mais de 62 dias, não.
+    const e = await r.call({ fazer: "escrever", alvo: "Longe", opcoes: { como: "agendar", tipo: "reminder", inicio: "2026-12-04", fim: "2027-03-04" } }).catch((x) => x);
+    expect(e.code).toBe("E_BAD_ARGS");
   });
 });

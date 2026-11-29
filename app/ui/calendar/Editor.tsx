@@ -276,6 +276,10 @@ export function ItemEditor({ item, projects, source, a, compact }: { item: Calen
           <input type="time" name="from" step={300} value={when.from} disabled={when.allDay} onChange={(e) => setWhen((w) => ({ ...w, from: e.target.value }))} />
         </label>
         <label>
+          <span>{t("calendar.edit.toDay")}</span>
+          <input type="date" name="toDay" value={when.toDay ?? when.day} min={when.day} onChange={(e) => setWhen((w) => ({ ...w, toDay: e.target.value }))} />
+        </label>
+        <label>
           <span>{t("calendar.edit.to")}</span>
           <input type="time" name="to" step={300} value={when.to} disabled={when.allDay} onChange={(e) => setWhen((w) => ({ ...w, to: e.target.value }))} />
         </label>
@@ -286,7 +290,8 @@ export function ItemEditor({ item, projects, source, a, compact }: { item: Calen
             checked={when.allDay}
             onChange={(e) => {
               const allDay = e.target.checked;
-              const next = { ...when, allDay, from: allDay ? "" : when.from, to: allDay ? "" : when.to };
+              // Trocar o dia todo volta a um dia só: o item com hora até a madrugada não vira dois dias inteiros.
+              const next = { ...when, allDay, from: allDay ? "" : when.from, to: allDay ? "" : when.to, toDay: when.day };
               setWhen(next);
               commitWhen(whenPatch(item, next));
             }}

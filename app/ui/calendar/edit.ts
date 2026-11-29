@@ -1,14 +1,19 @@
 // Editar à mão (T34745, spec #34706, pontos 3 e 4): os campos de data e hora do cartão e do painel largo viram o
 // `start`, o `end` e o `allDay` do `calendar.update`. Sem React, para os testes.
 
-import { addDays, type CalendarItem, type CalendarUndo, type CalendarUpdate, isDay } from "../../src/shared/calendar.ts";
+import { addDays, type CalendarItem, type CalendarUndo, type CalendarUpdate, isDay, lastDayOf } from "../../src/shared/calendar.ts";
 
-/** O que os campos mostram: o dia, a hora de início e a de fim (`""` sem hora) e o dia todo. */
+/** O que os campos mostram: o dia, a hora de início e a de fim (`""` sem hora), o dia todo e o último dia. */
 export interface WhenFields {
   day: string;
   from: string;
   to: string;
   allDay: boolean;
+  /**
+   * O "Até o dia" (T34781, régua 10.4): o último dia do item. Sem ele (ou igual ao de antes), anda junto com o `day`, e o
+   * fim segue a regra de sempre (um fim antes do início é no dia seguinte).
+   */
+  toDay?: string;
 }
 
 const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -22,6 +27,7 @@ export function fieldsOf(item: Pick<CalendarItem, "start" | "end" | "allDay">): 
     from: allDay ? "" : item.start.slice(11, 16),
     to: allDay || !item.end || item.end.length === 10 ? "" : item.end.slice(11, 16),
     allDay,
+    toDay: allDay ? lastDayOf({ ...item, allDay }) : (item.end ?? item.start).slice(0, 10),
   };
 }
 
@@ -38,16 +44,30 @@ export type WhenPatch = Pick<CalendarUpdate, "start" | "end" | "allDay">;
 export function whenPatch(item: Pick<CalendarItem, "start" | "end" | "allDay">, f: WhenFields): WhenPatch | null {
   if (!isDay(f.day)) return null;
   const was = fieldsOf(item);
+  // O último dia que a pessoa não mexeu anda com o dia; o que ela pôs vale como está.
+  const moved = f.toDay === undefined || f.toDay === was.toDay;
+  const toDay = moved ? addDays(was.toDay!, daysBetween(was.day, f.day)) : f.toDay!;
+  if (!isDay(toDay) || toDay < f.day) return null;
   if (f.allDay) {
-    const end = was.allDay && item.end && item.end.length === 10 ? addDays(item.end, daysBetween(was.day, f.day)) : null;
-    if (was.allDay && f.day === was.day) return {};
+    // O dia todo de vários dias (T34781): o fim é o último dia; com o mesmo dia, um dia só.
+    const end = (was.allDay || !moved) && toDay > f.day ? toDay : null;
+    if (was.allDay && f.day === was.day && toDay === was.toDay) return {};
     return { start: f.day, end, allDay: true };
   }
   const from = f.from || DEFAULT_FROM;
   if (!HM.test(from) || (f.to && !HM.test(f.to))) return null;
-  if (f.to === from) return null;
   const start = `${f.day}T${from}`;
-  const end = f.to ? `${f.to > from ? f.day : addDays(f.day, 1)}T${f.to}` : null;
+  let end: string | null;
+  if (moved || toDay === f.day) {
+    if (f.to === from) return null;
+    end = f.to ? `${f.to > from ? f.day : addDays(f.day, 1)}T${f.to}` : null;
+    // O item que já era de vários dias e só andou leva o mesmo último dia, andado.
+    if (moved && f.to && toDay > addDays(f.day, 1)) end = `${toDay}T${f.to}`;
+  } else {
+    // Vários dias com hora: o fim no último dia, na hora do Fim (ou na do Início, sem ela).
+    end = `${toDay}T${f.to || from}`;
+    if (end <= start) return null;
+  }
   if (!was.allDay && start === item.start && end === (item.end ?? null)) return {};
   return { start, end, allDay: false };
 }

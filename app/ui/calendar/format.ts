@@ -1,6 +1,6 @@
 // As datas da aba Calendário na língua do app (T32155): o título do período, a cabeça de cada dia e a hora dos itens.
 
-import { CALENDAR_REPEATS, type CalendarItem, type CalendarRepeat, type CalendarRepeatPreset, repeatRule } from "../../src/shared/calendar.ts";
+import { CALENDAR_REPEATS, type CalendarItem, lastDayOf, type CalendarRepeat, type CalendarRepeatPreset, repeatRule } from "../../src/shared/calendar.ts";
 import type { Params, TextKey } from "../../src/shared/i18n/index.ts";
 import type { CalendarView } from "./model.ts";
 
@@ -41,24 +41,33 @@ export const weekdayNames = (l: Locale) =>
 
 const hm = (v: string) => v.slice(11, 16);
 
-/** O fim cai noutro dia que o começo (22:00–02:00, ou o item de 24 h, 11:00–11:00). */
-const endsNextDay = (item: Pick<CalendarItem, "start" | "end">) => !!item.end && item.end.slice(0, 10) > item.start.slice(0, 10);
+/** Quantos dias depois do começo o fim cai (0 no mesmo dia; 1 em 22:00–02:00 ou no item de 24 h, 11:00–11:00). */
+const daysLater = (item: Pick<CalendarItem, "start" | "end">) =>
+  item.end ? Math.round((Date.parse(`${item.end.slice(0, 10)}T12:00`) - Date.parse(`${item.start.slice(0, 10)}T12:00`)) / 86_400_000) : 0;
 
 /**
- * "10:00–11:00", "10:00", ou o "dia todo" que a tela passa. Quando o fim cai no dia seguinte, o `nextDay` que a tela
- * passa ("(+1 dia)") vem depois, senão o item de 24 h parecia ter duração zero (#480). O teto de 24 h
- * (`CALENDAR_LIMITS.spanHours`) faz o fim cair, no máximo, no dia seguinte.
+ * "10:00–11:00", "10:00", ou o "dia todo" que a tela passa. Quando o fim cai noutro dia, o `nextDay` que a tela passa
+ * ("(+1 dia)") vem depois, senão o item de 24 h parecia ter duração zero (#480); dois dias ou mais (T34781), o
+ * `nextDays(n)` ("(+2 dias)").
  */
-export function timeRange(item: Pick<CalendarItem, "start" | "end" | "allDay">, allDay: string, nextDay: string): string {
+export function timeRange(item: Pick<CalendarItem, "start" | "end" | "allDay">, allDay: string, nextDay: string, nextDays?: (n: number) => string): string {
   if (item.allDay) return allDay;
   if (!item.end) return hm(item.start);
-  return `${hm(item.start)}–${hm(item.end)}${endsNextDay(item) ? ` ${nextDay}` : ""}`;
+  const n = daysLater(item);
+  const after = n <= 0 ? "" : n === 1 || !nextDays ? ` ${nextDay}` : ` ${nextDays(n)}`;
+  return `${hm(item.start)}–${hm(item.end)}${after}`;
 }
 
-/** "Qui, 26 nov · 10:00–11:00", ou "Sex, 27 nov · 11:00–11:00 (+1 dia)"; com `year`, "Qua, 10 de mai de 2028 · dia todo". */
-export function whenLine(item: Pick<CalendarItem, "start" | "end" | "allDay">, l: Locale, allDay: string, nextDay: string, year = false): string {
-  const day = cap(clean(fmt(l, { weekday: "short", day: "numeric", month: "short", ...(year ? { year: "numeric" as const } : {}) }).format(at(item.start.slice(0, 10)))));
-  return `${day} · ${timeRange(item, allDay, nextDay)}`;
+/**
+ * "Qui, 26 nov · 10:00–11:00", "Sex, 27 nov · 11:00–11:00 (+1 dia)", ou, no dia todo de vários dias (T34781),
+ * "Ter, 1 dez – Qui, 3 dez · dia todo"; com `year` (a busca, T34778), "Qua, 10 de mai de 2028 · dia todo".
+ */
+export function whenLine(item: Pick<CalendarItem, "start" | "end" | "allDay">, l: Locale, allDay: string, nextDay: string, nextDays?: (n: number) => string, year = false): string {
+  const dayOf = (d: string) => cap(clean(fmt(l, { weekday: "short", day: "numeric", month: "short", ...(year ? { year: "numeric" as const } : {}) }).format(at(d))));
+  const first = item.start.slice(0, 10);
+  const last = item.allDay ? lastDayOf(item) : first;
+  const days = last > first ? `${dayOf(first)} – ${dayOf(last)}` : dayOf(first);
+  return `${days} · ${timeRange(item, allDay, nextDay, nextDays)}`;
 }
 
 /** A cabeça de um dia na Agenda: "Quinta, 26 de novembro". */

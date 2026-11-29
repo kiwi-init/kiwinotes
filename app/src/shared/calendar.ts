@@ -229,7 +229,10 @@ export interface CalendarItem {
   project: string | null;
   /** Hora local, `2026-11-27T10:00`; no dia todo, só `2026-11-27`. */
   start: string;
-  /** O fim, no mesmo formato; `null` sem fim (a tela usa 30 min). No dia todo, `null`. */
+  /**
+   * O fim, no mesmo formato; `null` sem fim (a tela usa 30 min). No dia todo, `null` num dia só, ou o último dia
+   * (`2026-11-29`, incluído) no item de vários dias (T34781, régua 10.4).
+   */
   end: string | null;
   allDay: boolean;
   /** Só a pendência (e o que tem caixa) marca feito. */
@@ -264,9 +267,11 @@ export const CALENDAR_LIMITS = {
   title: 300,
   /** O texto de um item no painel (T34745). */
   text: 20_000,
-  /** A duração mais longa de um item com hora: o `calendar.create` e o `calendar.update` recusam mais, e o esticar
-   *  da tela para nela (#480). */
-  spanHours: 24,
+  /**
+   * A duração mais longa de um item (T34781, régua 10.4; antes, 24 h no #480): o `calendar.create` e o
+   * `calendar.update` recusam mais, e o esticar da tela para nela. O mesmo do período do `calendar.items`.
+   */
+  spanDays: 62,
   /** A busca (T34778): o pedido mais longo e quantos achados voltam. */
   searchQuery: 200,
   searchHits: 30,
@@ -554,7 +559,11 @@ const REPEAT_OF: Record<"pt" | "en", Record<CalendarRepeatPreset, string>> = {
 /** O `🔁` de uma repetição, na língua do app. */
 const repeatToken = (r: CalendarRepeat, locale: "pt" | "en") => `🔁 ${(REPEAT_OF[locale] as Record<string, string>)[r] ?? r}`;
 
-const WHEN = /(^|\s)@\s?(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}):(\d{2})(?:\s*-\s*(\d{1,2}):(\d{2}))?)?(?=\s|$)/;
+/**
+ * `@ 2026-11-27`, `@ 2026-11-27 10:00`, `@ 2026-11-27 22:00-02:00` (passa da meia-noite) e, de vários dias (T34781):
+ * `@ 2026-11-27..2026-11-29` (dia todo, o fim incluído) e `@ 2026-11-27 22:00..2026-11-29 02:00`.
+ */
+const WHEN = /(^|\s)@\s?(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}):(\d{2})(?:\s*-\s*(\d{1,2}):(\d{2}))?)?(?:\s*\.\.\s*(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}):(\d{2}))?)?(?=\s|$)/;
 const TAG = /(^|\s)#([\p{L}]+)(?=\s|$|[.,;!?])/gu;
 const BELL = /(^|\s)🔔\s?(0|\d{1,6}[mhd])(?=\s|$)/;
 const MUTE = /(^|\s)🔕(?=\s|$)/;
@@ -608,11 +617,22 @@ export function parseWhen(rest: string): LineWhen | null {
     start = `${day}T${s}`;
     allDay = false;
     if (w[5] !== undefined) {
+      if (w[7] !== undefined) return null;
       const e = hhmm(w[5], w[6]!);
       if (!e) return null;
       // O fim antes do começo passa da meia-noite.
       end = e > s ? `${day}T${e}` : `${addDays(day, 1)}T${e}`;
+    } else if (w[7] !== undefined) {
+      // Vários dias com hora: o fim precisa da hora; depois do começo, senão a linha fica só com o começo.
+      if (!isDay(w[7]) || w[8] === undefined) return null;
+      const e = hhmm(w[8], w[9]!);
+      if (!e) return null;
+      if (`${w[7]}T${e}` > start) end = `${w[7]}T${e}`;
     }
+  } else if (w[7] !== undefined) {
+    // Vários dias, o dia todo: o último dia, incluído; sem hora no fim.
+    if (!isDay(w[7]) || w[8] !== undefined) return null;
+    if (w[7] > day) end = w[7];
   }
   let kind: CalendarKind | null = null;
   let title = rest.replace(WHEN, "$1");
@@ -650,9 +670,28 @@ export function titleProblem(title: string): string | null {
 /** O pedaço `@ …` de uma data. */
 export function whenToken(start: string, end: string | null, allDay: boolean): string {
   const [day, s] = start.split("T") as [string, string | undefined];
-  if (allDay || !s) return `@ ${day}`;
-  const e = end?.split("T")[1];
-  return e ? `@ ${day} ${s}-${e}` : `@ ${day} ${s}`;
+  if (allDay || !s) return end && end.length === 10 && end > day ? `@ ${day}..${end}` : `@ ${day}`;
+  if (!end || end.length === 10) return `@ ${day} ${s}`;
+  const [endDay, e] = end.split("T") as [string, string];
+  // O fim no mesmo dia, ou na madrugada seguinte antes da hora do começo, cabe no `-HH:MM` de sempre.
+  if ((endDay === day && e > s) || (endDay === addDays(day, 1) && e <= s)) return `@ ${day} ${s}-${e}`;
+  return `@ ${day} ${s}..${endDay} ${e}`;
+}
+
+/** O último dia em que o item aparece: o fim do dia todo, ou o dia do fim (o fim às 00:00 é do dia anterior). */
+export function lastDayOf(item: Pick<CalendarItem, "start" | "end" | "allDay">): string {
+  const first = item.start.slice(0, 10);
+  if (!item.end) return first;
+  if (item.allDay || item.end.length === 10) return item.end.slice(0, 10) > first ? item.end.slice(0, 10) : first;
+  const day = item.end.slice(0, 10);
+  return item.end.slice(11) === "00:00" && day > first ? addDays(day, -1) : day;
+}
+
+/** Quantos dias o item ocupa (1 no de um dia só), e qual deles é `day` (1 o primeiro): o "dia 2 de 3" da Agenda. */
+export function dayCountOf(item: Pick<CalendarItem, "start" | "end" | "allDay">, day: string): { n: number; of: number } {
+  const first = item.start.slice(0, 10);
+  const days = (a: string, b: string) => Math.round((toMs(b) - toMs(a)) / 86_400_000);
+  return { n: days(first, day) + 1, of: days(first, lastDayOf(item)) + 1 };
 }
 
 /** Os pedaços de uma linha nova ou mudada, na ordem que o Kiwi escreve: título, data, tipo, aviso, repetição. */
@@ -726,8 +765,9 @@ export function rewriteWhen(
   if (patch.start !== undefined || patch.end !== undefined || patch.allDay !== undefined) {
     const allDay = patch.allDay ?? cur?.allDay ?? true;
     const start = patch.start ?? cur?.start ?? "";
-    const end = allDay ? null : patch.end !== undefined ? patch.end : (cur?.end ?? null);
-    const token = whenToken(start, end, allDay);
+    const want = patch.end !== undefined ? patch.end : (cur?.end ?? null);
+    // O fim que não bate com o tipo (um dia no item com hora, uma hora no de dia todo) o `whenToken` deixa cair (T34781).
+    const token = whenToken(start, want, allDay);
     if (WHEN.test(out)) out = out.replace(WHEN, (_a, sp: string) => `${sp}${token}`);
     else add(token);
   }

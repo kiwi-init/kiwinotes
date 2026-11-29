@@ -19,6 +19,7 @@ import {
   CALENDAR_VIEWS,
   type CalendarView,
   clockOf,
+  isBar,
   isCalendarView,
   kiwiSideFits,
   type MoveTo,
@@ -541,7 +542,8 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
         const el = document.elementFromPoint(e.clientX, e.clientY);
         const cell = el?.closest<HTMLElement>(".kn-cal-allday-cell");
         const col = el?.closest<HTMLElement>(".kn-cal-col");
-        if (item && !item.allDay && cell?.dataset.day) cross = { kind: "allDay", day: cell.dataset.day };
+        // A barra com hora (24 h ou mais, T34781) já mora na faixa de cima: arrastá-la ali só a muda de dia, sem tirar a hora.
+        if (item && !item.allDay && !isBar(item) && cell?.dataset.day) cross = { kind: "allDay", day: cell.dataset.day };
         else if (item?.allDay && col?.dataset.day) cross = { kind: "timed", day: col.dataset.day, minute: ((e.clientY - col.getBoundingClientRect().top) / HOUR_PX) * 60 };
       }
       const next = { ...d, dm: minutes, dd: d.mode === "move" ? dd : 0, cross };
