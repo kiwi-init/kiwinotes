@@ -72,6 +72,9 @@ describe("a sugestão da vez", () => {
     const s = suggestion([item({ title: "Ontem", start: "2026-11-25" })], NOW, "pt")!;
     expect(s.rule).toBe("overdue");
     expect(s.accept.patch).toEqual({ start: "2026-11-27" });
+    // O texto não promete a hora que o patch não põe (T34758).
+    expect(s.text).toBe("“Ontem” ficou para trás desde ontem. Quer que eu passe para amanhã?");
+    expect(suggestion([item({ title: "Ontem", start: "2026-11-25" })], NOW, "en")!.text).toBe("“Ontem” has been overdue since yesterday. Want me to move it to tomorrow?");
   });
 
   test("o item de vários dias ainda em andamento não ficou para trás; acabado, sim (T34758)", () => {

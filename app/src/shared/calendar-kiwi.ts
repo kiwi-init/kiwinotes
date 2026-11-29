@@ -150,7 +150,8 @@ export function suggestion(items: readonly SuggestItem[], now: number, locale: L
       key: keyOf("overdue", late),
       itemId: late.id,
       // A de hoje (passou a hora) diz a hora; "desde hoje" soa errado.
-      text: translate(locale, dayOf(startMs(late.start)) === dayOf(now) ? "calendarKiwi.suggest.overdueToday" : "calendarKiwi.suggest.overdue", {
+      // O de dia todo passa para amanhã de dia todo: o texto não promete a hora (T34758).
+      text: translate(locale, late.allDay ? "calendarKiwi.suggest.overdueAllDay" : dayOf(startMs(late.start)) === dayOf(now) ? "calendarKiwi.suggest.overdueToday" : "calendarKiwi.suggest.overdue", {
         title: late.title,
         day: spokenDay(startMs(late.start), now, locale),
         at: spokenTime(startMs(late.start), locale),
