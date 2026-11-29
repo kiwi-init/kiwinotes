@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type Page, webkit } from "playwright-core";
 import { request } from "./cli";
+import { day, pageClock, todayEnv, todayQuery } from "./calendar-today";
 import { openWindow, type UiContext } from "./ui-page";
 
 const app = resolve(import.meta.dir, "..");
@@ -20,7 +21,7 @@ mkdirSync(out, { recursive: true });
 const data = mkdtempSync(join(tmpdir(), "kiwi-calendar-clock-"));
 
 async function cli(args: string[], clockEnv?: string) {
-  const env = { ...process.env, KIWI_FAKE_AGENT: "1", ...(clockEnv ? { KIWI_SYSTEM_CLOCK: clockEnv } : {}) };
+  const env = { ...process.env, ...todayEnv, KIWI_FAKE_AGENT: "1", ...(clockEnv ? { KIWI_SYSTEM_CLOCK: clockEnv } : {}) };
   if (!clockEnv) delete env.KIWI_SYSTEM_CLOCK;
   const p = Bun.spawn([process.execPath, join(app, "scripts/cli.ts"), ...args, "--data", data], { cwd: app, stdout: "pipe", stderr: "pipe", env });
   const text = await new Response(p.stdout).text();
@@ -39,12 +40,6 @@ async function invoke(cap: string, args: unknown = {}) {
   return r.value as any;
 }
 
-/** A data de hoje mais `n` dias, como `AAAA-MM-DD`, no fuso do Mac. */
-const day = (n = 0) => {
-  const d = new Date();
-  d.setDate(d.getDate() + n);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
 
 const pane = '.kn-hub-pane[data-section="calendar"]';
 
@@ -76,7 +71,7 @@ try {
           const tag = `${run.tag}/${lang}/${theme}`;
           const shots = join(out, run.tag, lang);
           mkdirSync(shots, { recursive: true });
-          const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme, width: 1300, height: 800, motion: false, browser: "webkit", query: { section: "calendar" } });
+          const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme, width: 1300, height: 800, motion: false, browser: "webkit", ...pageClock, query: { section: "calendar", ...todayQuery } });
           const p = w.page;
           try {
             await p.waitForSelector(`${pane}:not([hidden]) .kn-cal[data-view="week"]`);

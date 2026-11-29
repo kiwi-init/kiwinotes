@@ -7,12 +7,13 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { webkit, type Page } from "playwright-core";
 import { connect, request } from "./cli";
+import { NOW, pageClock } from "./calendar-today";
 import { openWindow, type UiContext } from "./ui-page";
 
 const app = resolve(import.meta.dir, "..");
 const data = mkdtempSync(join(tmpdir(), "kiwi-cal-line-"));
 async function cli(args: string[]) {
-  const p = Bun.spawn([process.execPath, join(app, "scripts/cli.ts"), ...args, "--data", data], { cwd: app, stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawn([process.execPath, join(app, "scripts/cli.ts"), ...args, "--data", data], { cwd: app, stdout: "pipe", stderr: "pipe", env: { ...process.env, KIWI_TODAY: day } });
   const t = (await new Response(p.stdout).text()) + (await new Response(p.stderr).text());
   assert.equal(await p.exited, 0, t);
 }
@@ -69,7 +70,7 @@ try {
   await cli(["start", "--no-helper"]);
   const a = await invoke<{ path: string }>("notes.create", { folder: "Projeto X", title: "Pendências", content: A });
   await invoke("notes.create", { folder: "Projeto X", title: "Mudança", content: B });
-  const w = await openWindow(browser, ctx, { window: "hub", scale: 1, theme: "light", motion: true, width: 1200, height: 800, browser: "webkit", query: { day } });
+  const w = await openWindow(browser, ctx, { window: "hub", scale: 1, theme: "light", motion: true, width: 1200, height: 800, browser: "webkit", ...pageClock, query: { day, time: NOW } });
   const p = w.page;
   try {
     await fromCard(p);

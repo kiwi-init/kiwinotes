@@ -47,7 +47,7 @@ import { KiwiAskBox } from "./KiwiAsk.tsx";
 import { KiwiPanel } from "./KiwiPanel.tsx";
 import { trySave } from "./kiwi-panel.ts";
 import { NewItem } from "./NewItem.tsx";
-import { apiStore, type CalendarStore, todayOf } from "./source.ts";
+import { apiStore, type CalendarStore, nowOf, todayOf } from "./source.ts";
 import { AgendaList, type DragMode, type Draft, HourContext, type ItemHandlers, type ItemState, minuteAt, MonthGrid, TimeGrid } from "./views.tsx";
 import { anchorHour, pinchHour, readHour, stepHour, SWIPE_IDLE, swipeStep, writeHour } from "./gestures.ts";
 import { pinchFactor, zoomCommand } from "../notes/files/zoom.ts";
@@ -140,7 +140,7 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
   const [view, setView] = useState<CalendarView>(initialView);
   const [today, setToday] = useState(() => todayOf());
   const [anchor, setAnchor] = useState(today);
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => nowOf());
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [notice, setNoticeText] = useState<string | null>(null);
   // O aviso que não é erro (o "Desfeito", o "Refeito", o "Duplicado", T34767) sai no tom neutro, não no vermelho.
@@ -236,7 +236,7 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
   useEffect(() => {
     if (!active) return;
     const tick = () => {
-      setNow(Date.now());
+      setNow(nowOf());
       setToday(todayOf());
     };
     tick();

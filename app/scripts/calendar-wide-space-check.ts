@@ -18,6 +18,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { webkit, type Page } from "playwright-core";
 import { connect, request } from "./cli";
+import { at, day as today, pageClock, todayEnv, todayQuery } from "./calendar-today";
 import { openWindow, peekKiwi, type UiContext } from "./ui-page";
 import { fakeRegistry } from "../src/agent/fake/registry";
 
@@ -46,7 +47,7 @@ async function start(lang: "pt" | "en") {
   const packages = join(data, "packages.json");
   writeFileSync(packages, JSON.stringify(registry.pinned));
   const env = {
-    ...process.env, KIWI_FAKE_AGENT: "1", KIWI_ADAPTER_REGISTRY: registry.url, KIWI_ADAPTER_PACKAGES: packages,
+    ...process.env, ...todayEnv, KIWI_FAKE_AGENT: "1", KIWI_ADAPTER_REGISTRY: registry.url, KIWI_ADAPTER_PACKAGES: packages,
     KIWI_SYSTEM_LANG: lang === "en" ? "en-US" : "pt-BR", KIWI_LANGUAGE_CHOICE: "1",
   };
   const cli = async (args: string[]) => {
@@ -81,9 +82,8 @@ async function start(lang: "pt" | "en") {
     await invoke("agent.configure", { onboarding: { state: "done" } });
     await invoke("settings.set", { kiwicat: { overlay: false, show: true } });
     for (let n = 0; (await invoke("agent.status")).adapter.phase !== "ready"; n++) { assert.ok(n < 200); await Bun.sleep(100); }
-    const d = new Date();
-    const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    const at14 = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 14).toISOString();
+    const day = today();
+    const at14 = at(0, 14);
     await invoke("notes.create", { folder: "Projeto X", title: "Pendências", content: `# Pendências\n\n- [ ] Revisar o orçamento @ ${day} 10:00\n- [ ] Escolher o fornecedor\n` });
     await invoke("notes.create", { folder: "Reuniões", title: "Revisão do Projeto X", content: `---\ntype: meeting\ndate: "${day}"\nstart: "${at14}"\nduration: 1800\nparticipants: [Ana, Bruno]\n---\n\nPauta: o orçamento e a data da entrega.\n` });
   } catch (e) {
@@ -327,7 +327,7 @@ try {
     const s = await start(lang);
     try {
       for (const width of WIDTHS) {
-        const w = await openWindow(browser, s.ctx, { window: "hub", scale: 2, theme: "light", width, height: 800, motion: false, browser: "webkit", query: { section: "calendar" } });
+        const w = await openWindow(browser, s.ctx, { window: "hub", scale: 2, theme: "light", width, height: 800, motion: false, browser: "webkit", ...pageClock, query: { section: "calendar", ...todayQuery } });
         const p = w.page;
         try {
           await p.waitForSelector(`${pane}:not([hidden]) .kn-cal`);
@@ -370,7 +370,7 @@ try {
       }
       for (const width of ONLY.has("estreita") ? WINDOW : []) {
         for (const theme of ["light", "dark"] as const) {
-          const w = await openWindow(browser, s.ctx, { window: "hub", scale: 2, theme, width, height: 800, motion: false, browser: "webkit", query: { section: "calendar" } });
+          const w = await openWindow(browser, s.ctx, { window: "hub", scale: 2, theme, width, height: 800, motion: false, browser: "webkit", ...pageClock, query: { section: "calendar", ...todayQuery } });
           try {
             checks.push(`${lang} ${width} px, ${theme}: ${await windowStep(w.page, lang, width, theme)}`);
           } finally {
@@ -379,7 +379,7 @@ try {
         }
       }
       for (const width of ONLY.has("narrow") ? NARROW : []) {
-        const w = await openWindow(browser, s.ctx, { window: "hub", scale: 2, theme: "light", width, height: 800, motion: false, browser: "webkit", query: { section: "calendar" } });
+        const w = await openWindow(browser, s.ctx, { window: "hub", scale: 2, theme: "light", width, height: 800, motion: false, browser: "webkit", ...pageClock, query: { section: "calendar", ...todayQuery } });
         try {
           const r = await narrowStep(w.page, lang, width);
           report.push({ lang, width, narrow: r });

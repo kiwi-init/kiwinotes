@@ -82,7 +82,7 @@ export function memorySource(seed: CalendarItem[], texts: Record<string, string>
       // Como o main, sem as repetições: na memória, cada item já é uma vez.
       const terms = searchTerms(query);
       const text = (i: CalendarItem) => (i.source?.path && texts[i.source.path] !== undefined ? itemTextOf(texts[i.source.path]!, i.id.startsWith("f:") ? null : (i.source.line ?? 0)) : "");
-      const all = searchOrder(list.filter((i) => searchHit(terms, i, text(i))).map((i) => ({ ...i })), dayOf(Date.now()));
+      const all = searchOrder(list.filter((i) => searchHit(terms, i, text(i))).map((i) => ({ ...i })), todayOf());
       return { items: all.slice(0, CALENDAR_LIMITS.searchHits), total: all.length };
     },
     async items(from, to) {
@@ -176,8 +176,22 @@ export function apiStore(): CalendarStore {
   };
 }
 
-/** Hoje, `AAAA-MM-DD`; a CLI e o print fixam o dia com `?day=`. */
-export function todayOf(now = Date.now()): string {
-  const q = typeof location !== "undefined" ? new URLSearchParams(location.search).get("day") : null;
-  return q && /^\d{4}-\d{2}-\d{2}$/.test(q) ? q : dayOf(now);
+/**
+ * Agora, em ms. A CLI e os roteiros fixam o dia com `?day=` (e a hora com `?time=HH:MM`, T35893): o relógio anda, mas
+ * fica naquele dia, para o "hoje", a linha do agora, as sugestões do Kiwi e o "+ Novo" baterem com o dia do roteiro, em
+ * qualquer dia da semana e perto da meia-noite.
+ */
+export function nowOf(real = Date.now(), search = typeof location !== "undefined" ? location.search : ""): number {
+  const q = new URLSearchParams(search);
+  const day = q.get("day");
+  if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return real;
+  const r = new Date(real);
+  const time = /^(\d{2}):(\d{2})$/.exec(q.get("time") ?? "");
+  const [y, m, d] = day.split("-").map(Number) as [number, number, number];
+  return new Date(y, m - 1, d, time ? Number(time[1]) : r.getHours(), time ? Number(time[2]) : r.getMinutes(), r.getSeconds(), r.getMilliseconds()).getTime();
+}
+
+/** Hoje, `AAAA-MM-DD`: o dia do `nowOf` (o `?day=` da CLI e dos roteiros, ou o relógio). */
+export function todayOf(now = nowOf()): string {
+  return dayOf(now);
 }

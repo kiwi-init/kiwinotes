@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { webkit, type Page } from "playwright-core";
 import { connect, request } from "./cli";
+import { day, now, pageClock, todayEnv, todayQuery } from "./calendar-today";
 import { openWindow, type UiContext } from "./ui-page";
 import { enCalendar as calendarEn } from "../src/shared/i18n/calendar.en";
 import { ptCalendar as calendarPt } from "../src/shared/i18n/calendar.pt";
@@ -23,7 +24,7 @@ const app = resolve(import.meta.dir, "..");
 const out = resolve(process.argv[2] ?? join(tmpdir(), "kiwi-T34775-repeticao"));
 mkdirSync(out, { recursive: true });
 const data = mkdtempSync(join(tmpdir(), "kiwi-cal-repeat-"));
-const env = { ...process.env, KIWI_FAKE_AGENT: "1" };
+const env = { ...process.env, ...todayEnv, KIWI_FAKE_AGENT: "1" };
 const ONLY = new Set((process.env.ONLY ?? "novo,cartao,fora").split(",").map((x) => x.trim()));
 
 async function cli(args: string[]) {
@@ -49,14 +50,8 @@ async function invoke(cap: string, args: unknown = {}) {
   return r.value as any;
 }
 
-/** A data de hoje mais `n` dias, como `AAAA-MM-DD`, no fuso do Mac. */
-const day = (n = 0) => {
-  const d = new Date();
-  d.setDate(d.getDate() + n);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
 /** A próxima segunda (nunca hoje): a 1ª vez da regra cai num dia certo qualquer que seja o dia de hoje. */
-const mon = (8 - new Date().getDay()) % 7 || 7;
+const mon = (8 - now().getDay()) % 7 || 7;
 const pane = '.kn-hub-pane[data-section="calendar"]';
 /** O › da barra, pelo nome que ele tem em cada língua. */
 const NEXT = { pt: calendarPt["calendar.next"], en: calendarEn["calendar.next"] };
@@ -215,7 +210,7 @@ try {
     const shots = join(out, lang);
     mkdirSync(shots, { recursive: true });
     const title = lang === "pt" ? "Aula de violão" : "Guitar lesson";
-    const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme: "light", width: 1300, height: 800, motion: false, browser: "webkit", query: { section: "calendar" } });
+    const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme: "light", width: 1300, height: 800, motion: false, browser: "webkit", ...pageClock, query: { section: "calendar", ...todayQuery } });
     try {
       const p = w.page;
       await p.waitForSelector(`${pane} .kn-cal`);

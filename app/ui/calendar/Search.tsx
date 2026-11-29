@@ -3,6 +3,7 @@
 // com ↑ e ↓, e o Enter ou o clique vão até o item e o abrem (quem abre é a tela, pelo `onPick`). Como as outras folhas,
 // leva o foco, fecha com o Esc e com o clique fora, e devolve o foco para onde estava.
 
+import { nowOf } from "./source.ts";
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useId, useRef, useState } from "react";
 
 import { CALENDAR_LIMITS, type CalendarItem, type CalendarSearchResult } from "../../src/shared/calendar.ts";
@@ -80,7 +81,7 @@ export function ItemSearch({ search, onPick, onClose }: { search(query: string):
     }
   };
 
-  const thisYear = new Date().getFullYear();
+  const thisYear = new Date(nowOf()).getFullYear();
   const status = failed
     ? t("calendar.search.failed")
     : found && !hits.length

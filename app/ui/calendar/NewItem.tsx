@@ -2,6 +2,7 @@
 // `<projeto>/Pendências.md`, ou `Calendário.md` na raiz sem projeto (o main decide, T32154). O tipo Nota vira uma nota
 // nova, `<projeto>/<título>.md`, e o rodapé diz essa (#492).
 
+import { nowOf } from "./source.ts";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { addDays, CALENDAR_KINDS, CALENDAR_NOTIFY, type CalendarCreate, type CalendarKind, type CalendarNotify, type CalendarRepeat, DEFAULT_NOTIFY, titleProblem } from "../../src/shared/calendar.ts";
@@ -151,7 +152,7 @@ export function NewItem({ day, time: startTime = "", end: endTime = "", near, pr
               if (e.target.checked) {
                 setTime("");
                 setEnd("");
-              } else setTime(nextHour(new Date()));
+              } else setTime(nextHour(new Date(nowOf())));
             }}
           />
           {t("calendar.new.allDay")}
