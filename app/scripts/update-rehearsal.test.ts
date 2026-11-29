@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { compareVersions, type LocalInfo } from "../src/bun/updates.ts";
 import { tempDir } from "../test/tmp.ts";
-import { applyAllowed, channelRootFor, type Manifest, prepareRequest, rehearsalHash, rehearsalVersion, snapshot, snapshotDiff } from "./update-rehearsal.ts";
+import { applyAllowed, channelRootFor, type Manifest, prepareRequest, rehearsalHash, rehearsalVersion, snapshot, snapshotDiff, stampRehearsalVersion } from "./update-rehearsal.ts";
 
 const LOCAL: LocalInfo = { identifier: "app.kiwinotes.desktop", channel: "stable", version: "2026.11.17", hash: "aaaa", baseUrl: "http://127.0.0.1:4000" };
 const MANIFEST: Manifest = {
@@ -63,6 +63,13 @@ describe("o ensaio do atualizador (T36714)", () => {
     }
   });
 
+  test("o carimbo do package.json só aceita a versão de ensaio, e só muda o campo version", () => {
+    const pkg = `{\n  "name": "kiwinotes",\n  "version": "2026.11.14",\n  "private": true\n}\n`;
+    expect(stampRehearsalVersion(pkg, "2026.11.18-ensaio")).toBe(pkg.replace('"2026.11.14"', '"2026.11.18-ensaio"'));
+    expect(() => stampRehearsalVersion(pkg, "2026.11.18")).toThrow("não é uma versão de ensaio");
+    expect(() => stampRehearsalVersion('{"name":"x"}', "2026.11.18-ensaio")).toThrow('não tem "version"');
+  });
+
   test("o --apply só no runner do CI: num Mac, ele reabriria o app na tela", () => {
     expect(applyAllowed({ GITHUB_ACTIONS: "true", CI: "true" })).toBe(true);
     expect(applyAllowed({})).toBe(false);
@@ -89,6 +96,14 @@ describe("o workflow do ensaio (T36714): nada publica, tagueia ou mexe no latest
     for (const forbidden of ["gh release create", "gh release upload", "gh release edit", "gh release delete", "git tag", "git push", "--latest", "release-tag.ts"]) {
       expect(code).not.toContain(forbidden);
     }
+  });
+
+  test("o package.json leva a versão do ensaio antes do build, a mesma do KIWI_VERSION (run 46280759679)", () => {
+    const stamp = code.indexOf("bun scripts/update-rehearsal.ts stamp \"${{ steps.version.outputs.version }}\" package.json");
+    const build = code.indexOf("run: bun run build");
+    expect(stamp).toBeGreaterThan(0);
+    expect(build).toBeGreaterThan(stamp);
+    expect(code).toContain("KIWI_VERSION: ${{ steps.version.outputs.version }}");
   });
 
   test("o artifact com o app assinado fica um dia", () => {

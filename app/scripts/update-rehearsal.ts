@@ -21,6 +21,7 @@
 //   … --apply           # só no CI: o --apply-update, e o app trocado tem de ser a versão nova
 //   … --record <json>   # grava a árvore preparada de verdade (a fixture do updates.test.ts)
 //   bun scripts/update-rehearsal.ts version 2026.11.17           # a versão do build de ensaio: 2026.11.18-ensaio
+//   bun scripts/update-rehearsal.ts stamp 2026.11.18-ensaio package.json  # a mesma versão no package.json do build
 
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -75,6 +76,20 @@ export function rehearsalVersion(from: string): string {
   const next = `${m[1]}.${m[2]}.${Number(m[3]) + 1}-ensaio`;
   if (compareVersions(next, from) !== 1) throw new Error(`ensaio: ${next} não é mais nova que ${from}`);
   return next;
+}
+
+/**
+ * O `package.json` do build de ensaio com a versão do ensaio (`update-rehearsal.yml`). O `release.ts` exige que a versão
+ * do app e a do `package.json` sejam a mesma, e o release carimba a do tag pelo `update-feed.ts stamp`, que só aceita
+ * `vANO.MÊS.N`. Aqui só vale uma versão de ensaio, nunca a de um release.
+ */
+export function stampRehearsalVersion(pkg: string, version: string): string {
+  if (!/^\d+\.\d+\.\d+-ensaio$/.test(version)) throw new Error(`ensaio: ${version} não é uma versão de ensaio (ANO.MÊS.N-ensaio)`);
+  const re = /^(\s*"version"\s*:\s*)"[^"]*"/m;
+  if (!re.test(pkg)) throw new Error('ensaio: o package.json não tem "version"');
+  const out = pkg.replace(re, `$1"${version}"`);
+  if ((JSON.parse(out) as { version?: unknown }).version !== version) throw new Error("ensaio: a versão carimbada não pegou");
+  return out;
 }
 
 /** Um hash de ensaio no formato que o helper aceita (`validHash`: até 13, minúsculas e dígitos). */
@@ -452,6 +467,10 @@ async function apply(o: { home: string; channelRoot: string; appA: string; manif
 if (import.meta.main && process.argv[2] === "version") {
   // A versão do build de ensaio no CI (`update-rehearsal.yml`): `2026.11.17` → `2026.11.18-ensaio`.
   console.log(rehearsalVersion(process.argv[3] ?? ""));
+} else if (import.meta.main && process.argv[2] === "stamp") {
+  // O package.json do build de ensaio, com a mesma versão do KIWI_VERSION (o release.ts confere os dois).
+  const [version, file] = [process.argv[3] ?? "", process.argv[4] ?? ""];
+  writeFileSync(file, stampRehearsalVersion(readFileSync(file, "utf8"), version));
 } else if (import.meta.main) {
   main().catch((e) => {
     console.error(e instanceof Error ? e.message : String(e));
