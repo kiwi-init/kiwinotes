@@ -223,13 +223,20 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
   const [dragView, setDragView] = useState<Drag | null>(null);
 
   const keepCard = () => clearTimeout(hideTimer.current);
-  /** O Esc no cartão (T35642): fecha já, e o foco volta ao item da grade de onde ele abriu. */
+  /**
+   * O Esc no cartão (T35642): fecha já, e o foco volta ao item da grade de onde ele abriu. Esse foco não abre o cartão
+   * de novo (o foco num item o mostra, T34765): o `quietFocus` vale só durante o `focus()`, que dispara o evento ali.
+   */
+  const quietFocus = useRef<string | null>(null);
   const closeCard = () => {
     const id = hover?.item.id;
     clearTimeout(hideTimer.current);
     setHover(null);
     const el = id ? [...(root.current?.querySelectorAll<HTMLElement>(".kn-cal-main .kn-cal-item[data-id]") ?? [])].find((x) => x.dataset.id === id) : undefined;
-    el?.focus();
+    if (!el) return;
+    quietFocus.current = id!;
+    el.focus();
+    quietFocus.current = null;
   };
   const hideCard = () => {
     // Editando no cartão (T34745): ele fica enquanto o foco está nele, mesmo com o mouse fora. O `:hover` só conta quando
@@ -257,6 +264,7 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
   }, [hovering]);
 
   const showCard = (item: CalendarItem, el: HTMLElement) => {
+    if (quietFocus.current === item.id) return;
     if (open || drag.current?.moved || !root.current) return;
     keepCard();
     const r = rectIn(el, root.current);
