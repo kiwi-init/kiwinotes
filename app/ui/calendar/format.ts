@@ -42,7 +42,7 @@ export const weekdayNames = (l: Locale) =>
 const hm = (v: string) => v.slice(11, 16);
 
 /** Quantos dias depois do começo o fim cai (0 no mesmo dia; 1 em 22:00–02:00 ou no item de 24 h, 11:00–11:00). */
-const daysLater = (item: Pick<CalendarItem, "start" | "end">) =>
+export const daysLater = (item: Pick<CalendarItem, "start" | "end">) =>
   item.end ? Math.round((Date.parse(`${item.end.slice(0, 10)}T12:00`) - Date.parse(`${item.start.slice(0, 10)}T12:00`)) / 86_400_000) : 0;
 
 /**

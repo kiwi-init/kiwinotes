@@ -511,8 +511,10 @@
 .kn-cal-agenda-day h3 { font-size: 13px; color: var(--text-2); margin: 12px 0 6px; }
 .kn-cal-agenda-day[data-today] h3 { color: var(--accent-text, var(--accent)); }
 .kn-cal-row { display: flex; align-items: baseline; gap: 12px; margin-bottom: 4px; padding: 7px 12px; }
-/* A hora numa linha só (T34781): o "22:00–02:00 (+2 dias)" alarga a coluna só naquela linha, sem quebrar. */
-.kn-cal-row-time { min-width: 92px; flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* A hora numa linha só (T34781), e na mesma largura em todas as linhas, para os títulos ficarem numa coluna (T35825).
+   Com um item que passa da meia-noite, a lista inteira usa a coluna larga, que cabe o "22:00–02:00 (+61 dias)". */
+.kn-cal-row-time { width: 92px; flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.kn-cal-agenda[data-times="wide"] .kn-cal-row-time { width: 21ch; }
 .kn-cal-row b { flex: 1; min-width: 0; }
 
 /* ---------------------------------------------------------------- o cartão do hover e o painel largo */

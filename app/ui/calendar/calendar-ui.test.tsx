@@ -99,6 +99,11 @@ describe("as vistas do Calendário", () => {
     const agenda = renderToStaticMarkup(<AgendaList days={viewRange("agenda", "2026-11-25").days} items={items} today="2026-11-25" h={h} s={s} />);
     expect(agenda.match(/kn-cal-agenda-day/g)?.length).toBe(3);
     expect(agenda).toContain("kn-cal-row");
+    // A coluna da hora é a mesma em toda a lista (T35825): larga só quando um item passa da meia-noite.
+    expect(agenda).not.toContain('data-times="wide"');
+    const night = item({ id: "n:d#noite:z", kind: "meeting", title: "Show no galpão", start: "2026-11-26T22:00", end: "2026-11-27T02:00", allDay: false, source: null });
+    const wide = renderToStaticMarkup(<AgendaList days={viewRange("agenda", "2026-11-25").days} items={[...items, night]} today="2026-11-25" h={h} s={s} />);
+    expect(wide).toContain('class="kn-cal-agenda" data-times="wide"');
   });
 
   test("o cartão: um só ⤢, no canto, e o link da nota com a linha", () => {
