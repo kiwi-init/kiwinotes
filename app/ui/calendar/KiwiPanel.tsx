@@ -14,7 +14,7 @@ import { timeText, useClock } from "./clock.ts";
 import { type CalendarFilter, NO_FILTER, passes } from "./filter.ts";
 import { answerYes, dismissedStore, dropStart, dropUpdate, panelRange, todayItems } from "./kiwi-panel.ts";
 import type { CalendarStore } from "./source.ts";
-import { HOUR_PX } from "./views.tsx";
+import { minuteAt } from "./views.tsx";
 
 const DRAG_START_PX = 4;
 
@@ -31,7 +31,7 @@ function dropAt(x: number, y: number): string | null {
   const day = el?.dataset.day;
   if (!el || !day || !el.closest(".kn-cal-main")) return null;
   if (!el.classList.contains("kn-cal-col")) return dropStart(day, null);
-  return dropStart(day, ((y - el.getBoundingClientRect().top) / HOUR_PX) * 60);
+  return dropStart(day, minuteAt(el, y));
 }
 
 const storage = () => {

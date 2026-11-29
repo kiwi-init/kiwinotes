@@ -2,16 +2,27 @@
 // arredondada só com o fundo na cor do tipo, sem barra de cor do lado (harry #32145). O hover, o arrastar e o painel
 // largo são da tela (Calendar.tsx); aqui só se desenha.
 
-import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { type CalendarItem, dayCountOf } from "../../src/shared/calendar.ts";
 import { useT } from "../src/i18n.ts";
 import { hourLabel, timeText, useClock } from "./clock.ts";
 import { agendaHead, dayHead, daysLater, spokenItem, timeRange, weekdayNames } from "./format.ts";
+import { HOUR_PX_DEFAULT, scrollToMinute } from "./gestures.ts";
 import { type BarPiece, barLanes, clockOf, fitColumns, isBar, itemsOfDay, layoutDay, type MoreRun, nowMinutes, stripFit } from "./model.ts";
 
-/** A altura de uma hora na grade, em px. */
-export const HOUR_PX = 48;
+/**
+ * A altura de uma hora na grade, em px (T34768): a pinça e o ⌘+ e ⌘− a mudam, e ela fica guardada. A tela
+ * (Calendar.tsx) a dá; as vistas a leem daqui.
+ */
+export const HourContext = createContext(HOUR_PX_DEFAULT);
+const useHourPx = () => useContext(HourContext);
+
+/** O minuto do dia no ponto `y` (em px da janela) de uma coluna de dia, que tem as 24 horas de altura. */
+export const minuteAt = (col: Element, y: number): number => {
+  const r = col.getBoundingClientRect();
+  return r.height > 0 ? ((y - r.top) / r.height) * 24 * 60 : 0;
+};
 /** A largura mínima de um item lado a lado, em px: com menos, o grupo mostra um "+N" no lugar das últimas colunas. */
 export const MIN_ITEM_PX = 44;
 
@@ -124,10 +135,11 @@ function ItemBox({ item, h, s, style, children, className = "", piece }: { item:
 /** A grade das horas: os dias em colunas, a faixa do dia todo em cima e a linha vermelha do agora. */
 /** Abaixo disto, a caixa tem uma linha só: o item curto e o rascunho curto (meia hora tem 21 px). */
 const SHORT_PX = 34;
-const draftHeight = (d: Draft) => Math.max(18, ((d.to - d.from) / 60) * HOUR_PX - 3);
+const draftHeight = (d: Draft, hourPx: number) => Math.max(18, ((d.to - d.from) / 60) * hourPx - 3);
 
-export function TimeGrid({ days, items, today, now, h, s, draft }: { days: string[]; items: CalendarItem[]; today: string; now: number; h: ItemHandlers; s: ItemState; draft?: Draft | null }) {
+export function TimeGrid({ days, items, today, now, h, s, draft, nowTick = 0, scrollRef }: { days: string[]; items: CalendarItem[]; today: string; now: number; h: ItemHandlers; s: ItemState; draft?: Draft | null; nowTick?: number; scrollRef?: (el: HTMLDivElement | null) => void }) {
   const { t, locale } = useT();
+  const hourPx = useHourPx();
   const scroller = useRef<HTMLDivElement>(null);
   const cols = { gridTemplateColumns: `52px repeat(${days.length}, minmax(0, 1fr))` };
   // A faixa do dia todo abre inteira pelo "+N" de qualquer dia, e fecha pelo "Mostrar menos" (10.8).
@@ -141,15 +153,17 @@ export function TimeGrid({ days, items, today, now, h, s, draft }: { days: strin
   // O teto da faixa (10.8) conta as linhas de barra e os itens de um dia; o que passa vai para o "+N".
   const strip = stripFit(bars.pieces, bars.lanes, allDay, allOpen);
   const allFolds = strip.folds;
-  // Abre rolada para o começo do dia útil (ou para perto do agora, se for mais tarde).
+  // Com hoje à vista, abre (e o "Hoje" leva, `nowTick`) com a linha do agora a um terço da altura (3.4, T34768); num
+  // período sem hoje, no começo do dia útil.
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
     const nowMin = nowMinutes(today, now);
-    const first = days.includes(today) && nowMin !== null ? Math.max(7 * 60, nowMin - 120) : 7 * 60 + 30;
-    el.scrollTop = Math.min(first, 17 * 60) * (HOUR_PX / 60);
+    const max = el.scrollHeight - el.clientHeight;
+    if (days.includes(today) && nowMin !== null) el.scrollTop = scrollToMinute(nowMin, hourPx, el.clientHeight, max);
+    else el.scrollTop = Math.min(7 * 60 + 30, 17 * 60) * (hourPx / 60);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [days.length, days[0]]);
+  }, [days.length, days[0], nowTick]);
   // A largura de um dia, para saber quantos itens lado a lado cabem antes do "+N".
   const hours = useRef<HTMLDivElement>(null);
   const [colPx, setColPx] = useState<number | null>(null);
@@ -207,11 +221,17 @@ export function TimeGrid({ days, items, today, now, h, s, draft }: { days: strin
           );
         })}
       </div>
-      <div className="kn-cal-scroll" ref={scroller}>
-        <div className="kn-cal-hours" ref={hours} style={{ ...cols, height: 24 * HOUR_PX }}>
+      <div
+        className="kn-cal-scroll"
+        ref={(el) => {
+          scroller.current = el;
+          scrollRef?.(el);
+        }}
+      >
+        <div className="kn-cal-hours" ref={hours} style={{ ...cols, height: 24 * hourPx, "--cal-hour": `${hourPx}px` } as CSSProperties}>
           <div className="kn-cal-gutter">
             {Array.from({ length: 24 }, (_, hr) => (
-              <span key={hr} className="kn-cal-hour" style={{ top: hr * HOUR_PX }}>
+              <span key={hr} className="kn-cal-hour" style={{ top: hr * hourPx }}>
                 {hr ? hourLabel(hr, locale) : ""}
               </span>
             ))}
@@ -226,14 +246,14 @@ export function TimeGrid({ days, items, today, now, h, s, draft }: { days: strin
                 // Só o vazio da coluna: o item, as bordas e o rascunho têm o deles.
                 if (e.target !== e.currentTarget || !h.onSlotDown) return;
                 const top = e.currentTarget.getBoundingClientRect().top;
-                h.onSlotDown(e, d, ((e.clientY - top) / HOUR_PX) * 60);
+                h.onSlotDown(e, d, ((e.clientY - top) / hourPx) * 60);
               }}
             >
               <DayColumn day={d} items={grid} fit={fit} last={di === days.length - 1} h={h} s={s} openMore={openMore} setOpenMore={setOpenMore} />
               {draft && draft.day === d ? (
                 <div
-                  className={draftHeight(draft) < SHORT_PX ? "kn-cal-draft kn-cal-draft-short" : "kn-cal-draft"}
-                  style={{ top: (draft.from / 60) * HOUR_PX, height: draftHeight(draft) }}
+                  className={draftHeight(draft, hourPx) < SHORT_PX ? "kn-cal-draft kn-cal-draft-short" : "kn-cal-draft"}
+                  style={{ top: (draft.from / 60) * hourPx, height: draftHeight(draft, hourPx) }}
                   aria-hidden="true"
                 >
                   <b>{t("calendar.draft")}</b>
@@ -242,7 +262,7 @@ export function TimeGrid({ days, items, today, now, h, s, draft }: { days: strin
                   </span>
                 </div>
               ) : null}
-              {d === today && nowMin !== null ? <div className="kn-cal-now" style={{ top: (nowMin / 60) * HOUR_PX }} /> : null}
+              {d === today && nowMin !== null ? <div className="kn-cal-now" style={{ top: (nowMin / 60) * hourPx }} /> : null}
             </div>
           ))}
         </div>
@@ -254,12 +274,13 @@ export function TimeGrid({ days, items, today, now, h, s, draft }: { days: strin
 /** Os itens com hora de um dia: lado a lado quando se cruzam, e o "+N" quando o dia é estreito demais para todos. */
 function DayColumn({ day, items, fit, last, h, s, openMore, setOpenMore }: { day: string; items: CalendarItem[]; fit: number; last: boolean; h: ItemHandlers; s: ItemState; openMore: string | null; setOpenMore(key: string | null): void }) {
   const { t } = useT();
+  const hourPx = useHourPx();
   const { shown, more } = fitColumns(layoutDay(items, day), fit);
   return (
     <>
       {shown.map((p) => {
-        const top = (p.top / 60) * HOUR_PX;
-        const height = Math.max(18, ((p.bottom - p.top) / 60) * HOUR_PX - 3);
+        const top = (p.top / 60) * hourPx;
+        const height = Math.max(18, ((p.bottom - p.top) / 60) * hourPx - 3);
         const short = height < SHORT_PX;
         return (
           <ItemBox
@@ -346,8 +367,9 @@ function MoreSlot({ run, open, last, h, s, onToggle }: { run: MoreRun; open: boo
     const top = Math.max(g.top + LIST_GAP, Math.min(a.top, g.bottom - LIST_GAP - h));
     setPlace({ left: left - a.left, right: "auto", width: w, top: top - a.top, maxHeight: Math.min(LIST_MAX_PX, g.height - 2 * LIST_GAP) });
   }, [open, last]);
-  const top = (run.top / 60) * HOUR_PX;
-  const height = Math.max(18, ((run.bottom - run.top) / 60) * HOUR_PX - 3);
+  const hourPx = useHourPx();
+  const top = (run.top / 60) * hourPx;
+  const height = Math.max(18, ((run.bottom - run.top) / 60) * hourPx - 3);
   return (
     <div ref={ref} className="kn-cal-more" style={{ top, height, ...columnStyle(run.col, run.cols) }} data-open={open ? "" : undefined}>
       <button type="button" className="kn-cal-more-btn" aria-expanded={open} aria-label={t("calendar.moreHidden", { n: run.items.length })} onClick={() => onToggle(!open)}>
