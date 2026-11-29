@@ -27,6 +27,7 @@ import { fakeRegistry } from "../src/agent/fake/registry";
 import { Steps, type StepSpec } from "./check-steps";
 import { connect, request } from "./cli";
 import { at, day, now, pageClock, todayEnv, todayQuery } from "./calendar-today";
+import { ifDark } from "./calendar-dark";
 import { openWindow, type UiContext } from "./ui-page";
 
 const app = resolve(import.meta.dir, "..");
@@ -171,7 +172,9 @@ try {
     const shots = join(out, lang);
     mkdirSync(shots, { recursive: true });
     steps.phase("janela", lang);
-    const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme: "light", width: 1300, height: 800, motion: false, browser: "webkit", ...pageClock, query: { section: "home", ...todayQuery } });
+    // O pt no claro e o en no escuro (T34789, régua 8.2), como os outros roteiros do Calendário.
+    const theme = lang === "en" ? "dark" : "light";
+    const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme, width: 1300, height: 800, motion: false, browser: "webkit", ...pageClock, query: { section: "home", ...todayQuery } });
     const p = w.page;
     try {
       // 1. A aba vem depois de Ditado e abre na Semana, com o painel do Kiwi.
@@ -199,6 +202,7 @@ try {
           if (v !== "month") await p.waitForSelector(item("Revisar o orçamento"));
           if (v === "day" || v === "week") await show(p, "Revisar o orçamento");
           await p.screenshot({ path: join(shots, `${v}.png`) });
+          { const dark = await ifDark(p, theme, pane, `${lang}/${v}`); if (dark) checks.push(dark); }
           // As cabeças de data saem como o `format.ts` as escreve, só com a 1ª maiúscula: nenhum CSS muda o texto. Em pt,
           // o `capitalize` punha "Sexta-Feira, 27 De Novembro" na Agenda (#494).
           const heads = await p.locator(`${pane} .kn-cal-dayhead, ${pane} .kn-cal-month-head span, ${pane} .kn-cal-agenda-day h3`).evaluateAll((els) =>
@@ -216,11 +220,13 @@ try {
       if (steps.run("3", lang)) {
         await hoverCard(p, "Revisão do Projeto X");
         await p.screenshot({ path: join(shots, "hover.png") });
+        { const dark = await ifDark(p, theme, pane, `${lang}: o cartão do hover`); if (dark) checks.push(dark); }
         await p.locator(`${pane} .kn-cal-card .kn-cal-expand`).click();
         await wide(p, "open");
         assert.equal(await p.locator(`${pane} .kn-cal-item[data-open]`).count(), 1, "o item aberto fica marcado");
         for (const t of ["item", "note", "links"]) assert.equal(await p.locator(`${pane} .kn-cal-wide [role="tab"][data-tab="${t}"]`).count(), 1, `a aba ${t}`);
         await p.screenshot({ path: join(shots, "largo.png") });
+        { const dark = await ifDark(p, theme, pane, `${lang}: o painel largo`); if (dark) checks.push(dark); }
         await p.locator(`${pane} .kn-cal-collapse`).click();
         await wide(p, "gone");
 
@@ -284,11 +290,13 @@ try {
         assert.equal(await more.getAttribute("aria-label"), lang === "pt" ? `Mais ${5 - shown} neste horário` : `${5 - shown} more at this time`);
         apart([...crowd, await more.boundingBox()], `${lang}/semana, com o +N`);
         await p.screenshot({ path: join(shots, "lado-a-lado-semana.png") });
+        { const dark = await ifDark(p, theme, pane, `${lang}: lado a lado na Semana`); if (dark) checks.push(dark); }
         await more.click();
         const listed = await p.locator(`${col} .kn-cal-more-list .kn-cal-item b`).allTextContents();
         assert.deepEqual([...listed, ...CROWD.filter((_, i) => crowd[i])].sort(), [...CROWD].sort(), `${lang}/semana: a lista do +N tem os outros`);
         const hidden = listed[0]!;
         await p.screenshot({ path: join(shots, "lado-a-lado-mais.png") });
+        { const dark = await ifDark(p, theme, pane, `${lang}: o +N aberto`); if (dark) checks.push(dark); }
         // O cartão de um item da lista.
         await p.locator(`${col} .kn-cal-more-list .kn-cal-item:has-text("${hidden}")`).hover();
         await p.waitForFunction(([s, t]) => document.querySelector(s)?.textContent?.includes(t), [`${pane} .kn-cal-card`, hidden] as const, { timeout: 5_000 });
@@ -362,6 +370,7 @@ try {
         await p.waitForSelector(undated("Levar a geladeira"));
         assert.equal(await p.locator(`${pane} .kn-cal-projects[data-filtered]`).count(), 1, "o botão mostra que há filtro");
         await p.screenshot({ path: join(shots, "filtro-projeto.png") });
+        { const dark = await ifDark(p, theme, pane, `${lang}: o filtro por projeto`); if (dark) checks.push(dark); }
         await p.locator(`${pane} .kn-cal-projects [data-project-all] input`).check();
         await p.waitForSelector(item("Revisar o orçamento"));
         await p.keyboard.press("Escape");
@@ -393,6 +402,7 @@ try {
         const note = lang === "pt" ? "Vira a nota Projeto X/Plano Q1.md." : "Becomes the note Projeto X/Plano Q1.md.";
         assert.equal(await where(), note, `${lang}: o rodapé da Nota (#492)`);
         await p.screenshot({ path: join(shots, "novo-nota.png") });
+        { const dark = await ifDark(p, theme, pane, `${lang}: o + Novo`); if (dark) checks.push(dark); }
         await p.locator(`${pane} .kn-cal-newform button.kn-cal-btn[type="button"]`).click();
         await p.waitForSelector(`${pane} .kn-cal-newform`, { state: "detached" });
         checks.push(`${lang}: o + Novo diz "${note}" com o tipo Nota, e Calendário.md na pendência (#492)`);
@@ -469,6 +479,7 @@ try {
         const body = lang === "pt" ? "  Comprar a tinta\n  Lixar antes" : "  Buy the soap\n  Rinse first";
         await until((t) => t.includes(body), "o texto");
         await p.screenshot({ path: join(shots, "editar-cartao.png") });
+        { const dark = await ifDark(p, theme, pane, `${lang}: editar no cartão`); if (dark) checks.push(dark); }
         // O projeto leva a linha e o texto para a nota do projeto.
         await p.selectOption(`${ed} select[name="project"]`, "Casa");
         await until((t) => !t.includes(E2), "o projeto tira da nota");
@@ -488,6 +499,7 @@ try {
         await p.locator(`${wed} input[name="allDay"]`).uncheck();
         await until(async () => (await lineOf(D)).includes(`@ ${day(0)} 09:00`), "sem o dia todo, 09:00");
         await p.screenshot({ path: join(shots, "editar-painel.png") });
+        { const dark = await ifDark(p, theme, pane, `${lang}: editar no painel largo`); if (dark) checks.push(dark); }
         // O Apagar do painel, no fim da aba Item, dá para clicar: a aba rola, e o aviso do Kiwi embaixo não o cobre.
         const hit = await p.evaluate((sel) => {
           const b = document.querySelector<HTMLElement>(sel)!;
@@ -506,6 +518,7 @@ try {
         await p.waitForSelector(`${pane} .kn-cal-notice[data-undo]`);
         assert.match(await focused(), /kn-cal-undo/, `${lang}: o foco vai ao Desfazer`);
         await p.screenshot({ path: join(shots, "apagado-desfazer.png") });
+        { const dark = await ifDark(p, theme, pane, `${lang}: o Apagado com o Desfazer`); if (dark) checks.push(dark); }
         await p.keyboard.press("Enter");
         await until(async () => (await lineOf(D)).includes(`@ ${day(0)} 09:00`), "o Desfazer");
         await p.waitForSelector(item(D));
@@ -1043,7 +1056,8 @@ try {
         await invoke("settings.set", { language: lang });
       const shots = join(out, lang);
       steps.phase("janela", lang);
-      const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme: "light", width: 1300, height: 800, motion: false, browser: "webkit", ...pageClock, query: { section: "calendar", ...todayQuery } });
+      const theme = lang === "en" ? "dark" : "light";
+      const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme, width: 1300, height: 800, motion: false, browser: "webkit", ...pageClock, query: { section: "calendar", ...todayQuery } });
       steps.run("7", lang);
       const p = w.page;
       try {
@@ -1074,6 +1088,7 @@ try {
         assert.ok(said.includes(`Você disse: "${pedido}"`), `${lang}: a resposta da barra: ${said}`);
         assert.equal(await p.locator(`${ASK} .kn-cal-ask-asked`).innerText(), pedido);
         await p.screenshot({ path: join(shots, "barra-resposta.png") });
+        { const dark = await ifDark(p, theme, pane, `${lang}: a resposta da barra do Kiwi`); if (dark) checks.push(dark); }
         checks.push(`${lang}: a barra do Kiwi: o ⌘K foca (ouvindo), o Enter manda (pensando) e a resposta "Você disse: …" fica debaixo dela`);
         // Respondendo: o /lento escreve em 20 pedaços; a barra mostra o texto chegando, com o Parar.
         await input.fill("/lento");

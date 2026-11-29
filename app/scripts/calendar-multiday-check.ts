@@ -11,6 +11,7 @@ import { type Page, webkit } from "playwright-core";
 import { addDays } from "../src/shared/calendar.ts";
 import { connect, request } from "./cli";
 import { NOW, pageClock } from "./calendar-today";
+import { ifDark } from "./calendar-dark";
 import { openWindow, type UiContext } from "./ui-page";
 
 const app = resolve(import.meta.dir, "..");
@@ -135,6 +136,7 @@ try {
       );
       await p.mouse.move(2, 2);
       await p.screenshot({ path: join(shots, "semana-barras.png") });
+      { const dark = await ifDark(p, theme, pane, `${lang}: a Semana com as barras`); if (dark) checks.push(dark); }
       checks.push(`${lang}: na Semana, a viagem (3 dias) e o plantão (28 h) são barras de 3 pedaços encostados, cada uma na sua linha; o show de 22:00–02:00 fica na grade`);
 
       // O cartão diz o 1º e o último dia.
@@ -198,6 +200,7 @@ try {
       oneBar(await pieces(p, `${main} .kn-cal-month`, t.trip), 4, `${lang}: a viagem no Mês`);
       oneBar(await pieces(p, `${main} .kn-cal-month`, t.shift), 3, `${lang}: o plantão no Mês`);
       await p.screenshot({ path: join(shots, "mes-barras.png") });
+      { const dark = await ifDark(p, theme, pane, `${lang}: o Mês com as barras`); if (dark) checks.push(dark); }
       checks.push(`${lang}: no Mês, a viagem (4 dias) e o plantão (3 dias) são barras na mesma linha em cada dia`);
 
       // Na Agenda: uma linha por dia, com "dia 2 de 3" no plantão (que o arrastar levou para d(2)..d(4)).
@@ -239,6 +242,7 @@ try {
       assert.ok(spare >= 0, `${lang}: "${widest}" cabe na coluna (${spare} px)`);
       await row.scrollIntoViewIfNeeded();
       await p.screenshot({ path: join(shots, "agenda-dias.png") });
+      { const dark = await ifDark(p, theme, pane, `${lang}: a Agenda com os dias`); if (dark) checks.push(dark); }
       checks.push(`${lang}: na Agenda, o plantão tem uma linha em cada um dos 3 dias, com "${DAY_OF[lang]}" no do meio, e a hora "${lines.text}" numa linha só; os ${cols.length} títulos começam no mesmo x`);
 
       // No Dia do meio do plantão: o pedaço daquele dia, na faixa de cima e com o título (na grade, o título ficava na
@@ -253,6 +257,7 @@ try {
       assert.equal((await piece.locator("b").first().textContent())?.trim(), t.shift, `${lang}: no Dia, o pedaço do plantão tem o título`);
       assert.equal(await p.locator(`${main} .kn-cal-col[data-day="${d(3)}"] .kn-cal-item:has-text("${t.shift}")`).count(), 0, `${lang}: no Dia, o plantão não está na grade`);
       await p.screenshot({ path: join(shots, "dia-plantao.png") });
+      { const dark = await ifDark(p, theme, pane, `${lang}: o Dia com o plantão`); if (dark) checks.push(dark); }
       checks.push(`${lang}: no Dia ${d(3)}, o plantão é um pedaço na faixa de cima, com o título, e não está na grade`);
 
       // 11.8. O "+ Novo" com o fim antes do começo: a madrugada seguinte, com o (+1 dia) ao lado, e o Criar ligado.
@@ -264,6 +269,7 @@ try {
       await p.fill(`${form} input[name="end"]`, "01:00");
       await p.waitForSelector(`${form} .kn-cal-new-next`);
       await p.screenshot({ path: join(shots, "novo-madrugada.png") });
+      { const dark = await ifDark(p, theme, pane, `${lang}: o + Novo da madrugada`); if (dark) checks.push(dark); }
       const create = p.locator(`${form} button.kn-cal-primary`);
       assert.equal(await create.isDisabled(), false, `${lang}: o Criar fica ligado com o fim depois da meia-noite`);
       await create.click();
