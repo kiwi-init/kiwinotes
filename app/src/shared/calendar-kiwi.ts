@@ -22,6 +22,8 @@ export interface SuggestItem {
   title: string;
   /** ISO local: `2026-11-27T10:00`, ou `2026-11-27` no dia todo. */
   start: string;
+  /** O fim, como no `CalendarItem`: a hora, ou o último dia (incluído) no dia todo de vários dias. */
+  end?: string | null;
   allDay: boolean;
   done?: boolean;
   notify: CalendarKiwiNotify;
@@ -115,10 +117,13 @@ export function isoLocal(ms: number, allDay: boolean): string {
 const keyOf = (rule: SuggestRule, i: SuggestItem) => `${rule}|${i.source?.path ?? i.id}|${i.title}|${i.repeat ? `🔁 ${i.repeat}` : i.start}`;
 const open = (i: SuggestItem) => !i.done && !i.readOnly;
 
-/** Já passou: a hora, ou o dia inteiro no dia todo. */
+/**
+ * Já passou: o fim, quando há, ou a hora; no dia todo, o último dia inteiro. O item de vários dias ainda em andamento
+ * (a pintura de domingo a quarta, o plantão das 22h às 2h) não ficou para trás (T34758).
+ */
 function overdue(i: SuggestItem, now: number): boolean {
-  const s = startMs(i.start);
-  return i.allDay ? dayOf(s) < dayOf(now) : s < now;
+  const last = startMs(i.allDay ? (i.end ?? i.start).slice(0, 10) : (i.end ?? i.start));
+  return i.allDay ? dayOf(last) < dayOf(now) : last < now;
 }
 
 /** O aviso que cabe no tempo que falta: na véspera com mais de um dia, 30 min antes com mais de 30 min, senão na hora. */

@@ -74,6 +74,19 @@ describe("a sugestão da vez", () => {
     expect(s.accept.patch).toEqual({ start: "2026-11-27" });
   });
 
+  test("o item de vários dias ainda em andamento não ficou para trás; acabado, sim (T34758)", () => {
+    // A pintura de terça a sexta, numa quinta: em andamento.
+    expect(suggestion([item({ title: "Pintar a cerca", start: "2026-11-24", end: "2026-11-27" })], NOW, "pt")?.rule).not.toBe("overdue");
+    // O plantão das 14h às 16h, às 15h: em andamento; o das 10h às 14h30, já acabou.
+    expect(suggestion([item({ title: "Plantão", start: "2026-11-26T14:00", end: "2026-11-26T16:00" })], NOW, "pt")?.rule).not.toBe("overdue");
+    expect(suggestion([item({ title: "Plantão", start: "2026-11-25T22:00", end: "2026-11-26T16:00" })], NOW, "pt")?.rule).not.toBe("overdue");
+    expect(suggestion([item({ title: "Revisão", start: "2026-11-26T10:00", end: "2026-11-26T14:30" })], NOW, "pt")?.rule).toBe("overdue");
+    // A pintura de segunda a quarta, numa quinta: acabou, e a barra inteira passa para amanhã.
+    const done = suggestion([item({ title: "Pintar a cerca", start: "2026-11-23", end: "2026-11-25" })], NOW, "pt")!;
+    expect(done.rule).toBe("overdue");
+    expect(done.accept.patch).toEqual({ start: "2026-11-27" });
+  });
+
   test("a reunião gravada (só leitura) nunca é sugestão", () => {
     expect(suggestion([item({ title: "Gravada", start: "2026-11-25T10:00", kind: "reminder", readOnly: true })], NOW, "pt")).toBeNull();
   });
