@@ -774,3 +774,57 @@
 .kn-cal-repeat-says { margin: 0; }
 /* Com o "Personalizar…" aberto, o + Novo fica mais alto que a janela baixa: rola por dentro. */
 .kn-cal-newform { max-height: calc(100% - 74px); overflow-y: auto; box-sizing: border-box; }
+
+/* As folhas do teclado (T34762): a lista dos atalhos (`?`) e o "ir para uma data" (`G`), com o mesmo vidro do "+ Novo". */
+.kn-cal-sheet {
+  position: absolute;
+  z-index: 31;
+  top: 54px;
+  right: 20px;
+  padding: 14px 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-float, 0 18px 50px rgb(0 0 0 / 0.35));
+  color: var(--text);
+}
+.kn-cal-sheet:focus { outline: none; }
+.kn-cal-sheet:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.kn-cal-sheet h3 { margin: 0 0 10px; font-size: 15px; }
+/* As duas partes lado a lado, para a lista caber na janela baixa sem rolar. */
+.kn-cal-keys { width: max-content; max-width: calc(100% - 40px); max-height: calc(100% - 74px); overflow-y: auto; box-sizing: border-box; }
+.kn-cal-keys-cols { display: grid; grid-template-columns: auto auto; gap: 0 24px; }
+.kn-cal-keys dl { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; }
+.kn-cal-keys dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; align-items: center; }
+.kn-cal-keys dl > div { display: contents; }
+.kn-cal-keys dt { margin: 0; white-space: nowrap; }
+.kn-cal-keys dd { margin: 0; font-size: 13px; white-space: nowrap; }
+.kn-cal-keys kbd {
+  display: inline-block;
+  min-width: 22px;
+  padding: 1px 6px;
+  /* A fonte do sistema: a do Mac desenha o ⌫, o ⌘ e as setas como nas teclas; a mono trocava o ⌫ e juntava ←→ em ↔. */
+  font: 600 12px/18px system-ui, -apple-system, sans-serif;
+  text-align: center;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+}
+.kn-cal-keys > p { margin: 0; font-size: 12px; }
+.kn-cal-goto { width: 260px; }
+.kn-cal-goto form { display: flex; flex-direction: column; gap: 10px; }
+.kn-cal-goto input {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 5px 8px;
+}
+.kn-cal-goto .kn-cal-acts { justify-content: flex-end; }
+.kn-cal-keys section + section { padding-left: 24px; border-left: 1px solid var(--border); }
+/* Na janela estreita, uma parte embaixo da outra. */
+@media (max-width: 760px) { .kn-cal-keys-cols { grid-template-columns: 1fr; } .kn-cal-keys dd { white-space: normal; } .kn-cal-keys section + section { padding-left: 0; border-left: 0; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); } }
+.kn-cal-keys h4 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--text-2); }
