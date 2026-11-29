@@ -23,7 +23,7 @@ Fontes das referências:
 |---|---|---|---|---|
 | 1.1 | Ir para hoje pela tecla | Google `t`, Mac ⌘T, Teams ⌘T | a tecla T, fora de campo de texto, e o botão "Hoje" (`keys.test.ts`, `calendar-keys-check`) | cumpre (T34762) |
 | 1.2 | Período anterior e próximo pela tecla | Google `k`/`j`, Mac ⌘← e ⌘→, Teams ⌥⌘← e ⌥⌘→ | J e K, ou → e ← fora da escolha da vista e do item com o foco, e os botões ‹ e › (`keys.test.ts`, `calendar-keys-check`) | cumpre (T34762) |
-| 1.3 | Trocar a vista pela tecla | Google `d` `w` `m` `a` (ou 1 a 5), Mac ⌘1 a ⌘4, Teams ⌃⌘1 a ⌃⌘5 | D, W, M e A (e Y, quando o Ano existir), sem ⌘ e só fora de campo de texto (lead #34756); cada botão diz a tecla no `aria-keyshortcuts` (`keys.test.ts`, `calendar-keys-check`) | cumpre (T34762) |
+| 1.3 | Trocar a vista pela tecla | Google `d` `w` `m` `a` (ou 1 a 5), Mac ⌘1 a ⌘4, Teams ⌃⌘1 a ⌃⌘5 | D, W, M, A e Y (o Ano, T34785), sem ⌘ e só fora de campo de texto (lead #34756); cada botão diz a tecla no `aria-keyshortcuts` (`keys.test.ts`, `calendar-keys-check`) | cumpre (T34762) |
 | 1.4 | Novo item pela tecla | Google `c`, Mac ⌘N, Teams ⌘N | a tecla C abre o "+ Novo", com o foco no título (`calendar-keys-check`) | cumpre (T34762) |
 | 1.5 | Ir para uma data | Google `g`, Mac ⇧⌘T | a tecla G abre o "ir para uma data": o Enter vai ao dia, o Esc fecha (`calendar-keys-check`) | cumpre (T34762) |
 | 1.6 | Apagar o item escolhido com Delete, com Desfazer | Google Delete e `z`, Mac Delete e ⌘Z | Delete ou ⌫ apaga o item com o foco, o do painel largo ou o do cartão (numa repetição, só aquela vez), e nunca dentro de um campo. O Desfazer recebe o foco (Enter desfaz), e o ⌘Z também desfaz | cumpre (T34745): `calendar-ui-check` 3c, em pt e en; `calendar.delete e calendar.restore` em `src/bun/calendar.test.ts`; `quem edita e a tecla Delete` em `ui/calendar/edit.test.tsx` |
@@ -52,7 +52,7 @@ Fontes das referências:
 | # | Comportamento | Nas referências | No Kiwi hoje | Estado |
 |---|---|---|---|---|
 | 3.1 | A linha do agora, que anda sozinha | nas três | a linha vermelha anda a cada minuto, e o "hoje" muda à meia-noite | cumpre |
-| 3.2 | Abrir já rolado para perto da hora atual | nas três | abre 2 h antes do agora, e começa às 7:00 no mínimo | cumpre |
+| 3.2 | Abrir já rolado para perto da hora atual | nas três | com hoje à vista, abre com a linha do agora a um terço da altura, como o "Hoje" (3.4); num período sem hoje, abre às 7:30, no começo do dia útil (`gestures.test.ts`, `calendar-gestures-check`) | cumpre (T34768) |
 | 3.3 | Hoje destacado na cabeça e no Mês | nas três | `data-today` na cabeça do dia, na coluna e na célula do Mês | cumpre |
 | 3.4 | O "Hoje" também rola até a hora atual | Google e Mac | o "Hoje" (o botão e a tecla T) e a abertura de um período com hoje rolam até a linha do agora, a um terço da altura, mesmo já na semana de hoje (`gestures.test.ts`, `calendar-gestures-check`) | cumpre (T34768) |
 
@@ -171,15 +171,18 @@ A varredura da snug-puma achou estes bugs, e o lead os repartiu no #34802. Cada 
 | #534 | O Sim de uma sugestão do Kiwi que falha ao gravar some por 7 dias | P3 | T34753 |
 
 A varredura final (T34758), com todas as partes no branch, achou e corrigiu mais 12, cada um com o teste que falha sem a correção:
-- o rascunho do criar no vazio fica lado a lado com o item do mesmo horário (#35348);
-- o ⌘+, o ⌘− e o ⌘0 de um arquivo das Notas só valem com ele à vista;
-- no Mês, o item que passa da meia-noite fica no dia em que começa, e o sem fim não vai ao dia seguinte (#533);
-- o cartão do item fecha quando o período ou a vista mudam;
-- o Kiwi não chama de atrasado o item de vários dias ainda em andamento, nem oferece aviso para ele;
-- a atrasada diz o dia e a hora do fim, e a de dia todo não promete "amanhã, 9h";
-- o achado da busca que o filtro esconde ganha o aviso e o Mostrar;
-- o Desfazer não põe o trecho depois do fim da nota;
-- o Desfazer de duas notas (a troca de projeto) não fica pela metade.
+1. o rascunho do criar no vazio fica lado a lado com o item do mesmo horário (#35348);
+2. o ⌘+, o ⌘− e o ⌘0 de um arquivo das Notas só valem com ele à vista;
+3. no Mês, o item que passa da meia-noite fica no dia em que começa (#533);
+4. no Mês, o item sem fim não vai ao dia seguinte;
+5. o cartão do item fecha quando o período ou a vista mudam;
+6. o Kiwi não chama de atrasado o item de vários dias ainda em andamento;
+7. nem oferece aviso para ele, como se fosse um prazo;
+8. a atrasada diz o dia e a hora do fim, não os do começo;
+9. a atrasada de dia todo não promete "amanhã, 9h";
+10. o achado da busca que o filtro esconde ganha o aviso e o Mostrar;
+11. o Desfazer não põe o trecho depois do fim da nota;
+12. o Desfazer de duas notas (a troca de projeto) não fica pela metade.
 
 Dois achados dela viraram tasks: o ⌘Z também desfaz o criar (T36278, linha 1.12) e as sugestões do Kiwi respeitam o filtro (T36281).
 
@@ -194,7 +197,7 @@ Dois achados dela viraram tasks: o ⌘Z também desfaz o criar (T36278, linha 1.
 As partes do spec #34706:
 - **A, a tela:** T34741 (9.2 a 9.4) e T34737 (10.1, 10.2 e 10.8);
 - **B, editar à mão:** T34745 (1.6 e 11.1 a 11.3) e T34748 (2.3 a 2.5, 10.9 e o aviso da 11.7);
-- **C, o Kiwi:** T34753 (11.4 e 12.1 a 12.3) e T34755 (12.4).
+- **C, o Kiwi:** T34753 (11.4 e 12.1 a 12.3), T34755 e T35285 (12.4: a barra, e a resposta dela que fica só na barra).
 
 As que a régua achou, e o lead abriu (#34756):
 - **T34762:** os atalhos de teclado e a lista do `?` (1.1 a 1.5 e 1.10);
@@ -203,9 +206,13 @@ As que a régua achou, e o lead abriu (#34756):
 - **T34768:** o "Hoje" rola até o agora, deslizar, a pinça e a transição (3.4, 4.2, 4.3 e 13.2);
 - **T34771:** o VoiceOver, 12 h ou 24 h e o 1º dia da semana do sistema (6.2, 7.2 e 7.3);
 - **T34775:** as repetições novas (11.5 e a repetição da 11.7);
-- **T34778:** buscar itens (1.11);
+- **T34778:** buscar itens (1.11), e o T35736, a busca pelo começo de cada palavra;
 - **T34781:** os itens de vários dias (10.4 e 11.8);
 - **T34785:** a vista do Ano (10.7);
 - **T34789:** os roteiros no escuro e o teste de 500 itens (8.2 e 13.3).
+
+Os ajustes da janela estreita (9.5 a 9.7: o painel largo, a barra de cima e o cartão do hover) vieram no T35144.
+
+A 10.5 (o filtro por tipo e por projeto, T32408) já valia na `main` de onde saiu o branch.
 
 As linhas que a snug-puma achou (#34801) entraram nessas tasks (lead, #34834): a 9.4 no T34741, a 10.8 no T34737, a 10.9 e o aviso da 11.7 no T34748, a repetição da 11.7 no T34775 e a 11.8 no T34781.
