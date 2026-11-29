@@ -24,7 +24,7 @@ import type { OpenTarget } from "./file-view.ts";
 import type { AliasWarning } from "../store/aliasCheck.ts";
 import type { DictionaryTerm } from "../store/dictionary.ts";
 import type { HistoryEntry, HistoryPage } from "../store/history.ts";
-import type { CalendarCreate, CalendarDelete, CalendarDuplicate, CalendarItem, CalendarItems, CalendarSource, CalendarUndo, CalendarUpdate, CalendarUpdated } from "./calendar.ts";
+import type { CalendarCreate, CalendarDelete, CalendarDuplicate, CalendarItem, CalendarItems, CalendarSearchResult, CalendarSource, CalendarUndo, CalendarUpdate, CalendarUpdated } from "./calendar.ts";
 import type { HomePending, HomeToday, HomeWeek } from "./home.ts";
 import type { AgentMeetingSettings, AppSettings } from "../store/settings.ts";
 import type { Snippet } from "../store/snippets.ts";
@@ -361,7 +361,10 @@ export type { NoteModel };
 // 1.113.0 (T34767, spec #34706): desfazer, refazer e duplicar. O `calendar.update` ganha o `undo`: com `true`, o item
 //   volta com o trecho de cada nota que mudou, para o `calendar.restore` (que desfaz qualquer um, não só o do
 //   apagar). O `calendar.duplicate` novo copia a linha e o texto dela logo abaixo. Só acréscimo.
-export const UI_CONTRACT_VERSION = "1.113.0";
+// 1.114.0 (T34778, spec #34706): a busca. O `calendar.search` novo acha os itens de todas as notas, sem limite de
+//   período, pelo título, pelo projeto, pelo texto e por quem estava na reunião (sem acento nem maiúscula, cada
+//   palavra), e devolve até 30, os de hoje em diante primeiro. Só acréscimo.
+export const UI_CONTRACT_VERSION = "1.114.0";
 
 /** A voz do Kiwi pelo ElevenLabs nos Ajustes (T31628): só se há chave, nunca ela. */
 export interface ElevenLabsStatus {
@@ -784,6 +787,13 @@ export interface UiCapabilities {
    * sem data e as pastas de primeiro nível (os projetos). Tudo local.
    */
   "calendar.items": { args: { from: string; to: string }; result: CalendarItems };
+  /**
+   * Busca itens (1.114.0, T34778) em todas as notas, sem limite de período: cada palavra de `query` (até 200 caracteres)
+   * no título, no projeto, no texto do item ou em quem estava, sem acento nem maiúscula. Até 30 achados, os de hoje em
+   * diante primeiro (do mais perto) e depois os passados (do mais novo), com o `total`. Numa repetição, a próxima vez.
+   * Sem as pendências sem data. Tudo local.
+   */
+  "calendar.search": { args: { query: string }; result: CalendarSearchResult };
   /**
    * Cria um item: uma linha em `<projeto>/Pendências.md` (ou `Calendário.md` na raiz), ou uma nota com `agenda:` no
    * tipo `note`. E_NOT_FOUND num projeto que não existe.
@@ -1485,6 +1495,7 @@ export const UI_CAPABILITIES = [
   "home.pending",
   "home.week",
   "calendar.items",
+  "calendar.search",
   "calendar.create",
   "calendar.update",
   "calendar.duplicate",

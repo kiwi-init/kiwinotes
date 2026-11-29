@@ -267,7 +267,17 @@ export const CALENDAR_LIMITS = {
   /** A duração mais longa de um item com hora: o `calendar.create` e o `calendar.update` recusam mais, e o esticar
    *  da tela para nela (#480). */
   spanHours: 24,
+  /** A busca (T34778): o pedido mais longo e quantos achados voltam. */
+  searchQuery: 200,
+  searchHits: 30,
 } as const;
+
+/** O que o `calendar.search` devolve (T34778): os achados, já na ordem, e quantos havia ao todo. */
+export interface CalendarSearchResult {
+  /** Cada um é uma vez à vista na grade: numa repetição, a próxima a partir de hoje (o id com `~AAAA-MM-DD`). */
+  items: CalendarItem[];
+  total: number;
+}
 
 /** O que o `calendar.source` devolve: o texto da nota e a linha do item (0-based; `null` na nota inteira). */
 export interface CalendarSource {
@@ -412,6 +422,33 @@ export function itemTextOf(text: string, line: number | null): string {
   if (!kids.length) return "";
   const cut = Math.min(...kids.map((l) => /^[ \t]*/.exec(l)![0].length));
   return kids.map((l) => l.slice(cut)).join("\n");
+}
+
+// ---------------------------------------------------------------- a busca (T34778, régua 1.11)
+
+/** Para comparar: minúsculas e sem acento, então "reuniao" acha "Reunião" e "ORÇAMENTO" acha "orçamento". */
+export function foldText(s: string): string {
+  return s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
+}
+
+/** As palavras do pedido, dobradas; vazio quando não há o que buscar. */
+export function searchTerms(query: string): string[] {
+  return foldText(query.slice(0, CALENDAR_LIMITS.searchQuery)).split(/\s+/).filter(Boolean);
+}
+
+/** O item acha quando cada palavra está no título, no projeto, no texto ou em quem estava (em qualquer ordem). */
+export function searchHit(terms: readonly string[], it: Pick<CalendarItem, "title" | "project" | "people">, text = ""): boolean {
+  if (!terms.length) return false;
+  const hay = foldText([it.title, it.project ?? "", text, ...(it.people ?? [])].join("\n"));
+  return terms.every((t) => hay.includes(t));
+}
+
+/** A ordem dos achados: os de hoje em diante primeiro, do mais perto ao mais longe; depois os passados, do mais novo. */
+export function searchOrder(hits: CalendarItem[], today: string): CalendarItem[] {
+  const day = (i: CalendarItem) => i.start.slice(0, 10);
+  const ahead = hits.filter((i) => day(i) >= today).sort((a, b) => toMs(a.start) - toMs(b.start) || a.title.localeCompare(b.title, "pt-BR"));
+  const past = hits.filter((i) => day(i) < today).sort((a, b) => toMs(b.start) - toMs(a.start) || a.title.localeCompare(b.title, "pt-BR"));
+  return [...ahead, ...past];
 }
 
 // ---------------------------------------------------------------- datas
