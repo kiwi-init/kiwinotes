@@ -4,14 +4,12 @@ Esta régua diz o que a aba Calendário tem de fazer para chegar ao nível do Te
 
 ## Como ler
 
-Cada linha diz o que as referências fazem e o que o Kiwi faz hoje. A última coluna diz como está a linha:
+Cada linha diz o que as referências fazem e o que o Kiwi faz. A última coluna diz como está a linha:
 
-- **cumpre:** já vale hoje, na `main` de onde saiu o branch (7b6354e6);
-- **falta A**, **falta B** ou **falta C** (com a task): ainda não vale, e a parte com essa letra no spec #34706 fecha a linha. A é a tela, B é editar à mão e C é o Kiwi no Calendário;
-- **falta: T<n>:** ainda não vale, e a task que a régua pediu ao lead fecha a linha;
+- **cumpre:** vale no Kiwi, e a linha diz o teste ou o roteiro que prova. A task que fechou cada linha está no fim, em "As tasks que fecharam a régua"; a linha que não está lá já valia na `main` de onde saiu o branch (7b6354e6);
 - **n/a:** não se aplica, e a linha diz o porquê.
 
-Quando uma parte fecha uma linha, o mesmo PR troca a linha para "cumpre" e diz qual teste ou roteiro prova isso.
+No começo, as linhas que não valiam diziam "falta", com a parte do spec #34706 ou a task que as fecharia. Hoje nenhuma linha diz "falta": todas cumprem, ou são n/a.
 
 Fontes das referências:
 - [Google Agenda, atalhos de teclado](https://support.google.com/calendar/answer/37034);
@@ -159,9 +157,9 @@ Fontes das referências:
 
 ## Os bugs da varredura (T34758)
 
-A varredura da snug-puma achou estes bugs. Cada um se corrige no PR da parte do dono, com `Refs #n`, e quem fecha a issue é o PR único, o #525. O lead repartiu no #34802, e o #527 vem primeiro.
+A varredura da snug-puma achou estes bugs, e o lead os repartiu no #34802. Cada um se corrigiu na parte do dono, com `Refs #n`, e quem fecha a issue é o PR único, o #525.
 
-| Issue | O bug | Gravidade | A task |
+| Issue | O bug | Gravidade | Corrigido em |
 |---|---|---|---|
 | #527 | Trocar o título de um item apaga o resto da linha da nota (`[[links]]`, outras tags) | P1 | T34745 |
 | #528 | Dar hora a um item de dia todo responde ok, e nada muda | P2 | T34753 |
@@ -172,34 +170,42 @@ A varredura da snug-puma achou estes bugs. Cada um se corrige no PR da parte do 
 | #533 | No Mês e na Agenda, o item que passa da meia-noite mostra o começo no dia seguinte | P3 | T34781 e T34758 |
 | #534 | O Sim de uma sugestão do Kiwi que falha ao gravar some por 7 dias | P3 | T34753 |
 
+A varredura final (T34758), com todas as partes no branch, achou e corrigiu mais 12, cada um com o teste que falha sem a correção:
+- o rascunho do criar no vazio fica lado a lado com o item do mesmo horário (#35348);
+- o ⌘+, o ⌘− e o ⌘0 de um arquivo das Notas só valem com ele à vista;
+- no Mês, o item que passa da meia-noite fica no dia em que começa, e o sem fim não vai ao dia seguinte (#533);
+- o cartão do item fecha quando o período ou a vista mudam;
+- o Kiwi não chama de atrasado o item de vários dias ainda em andamento, nem oferece aviso para ele;
+- a atrasada diz o dia e a hora do fim, e a de dia todo não promete "amanhã, 9h";
+- o achado da busca que o filtro esconde ganha o aviso e o Mostrar;
+- o Desfazer não põe o trecho depois do fim da nota;
+- o Desfazer de duas notas (a troca de projeto) não fica pela metade.
+
+Dois achados dela viraram tasks: o ⌘Z também desfaz o criar (T36278, linha 1.12) e as sugestões do Kiwi respeitam o filtro (T36281).
+
 ## n/a
 
 - **O fuso horário de cada item:** o Kiwi é local, num fuso só, o do Mac.
 - **Convidados, salas, respostas e entrar na reunião (o Teams):** o Kiwi não tem contas nem rede, pelo ADR 0011.
 - **Imprimir (Mac ⌘P):** o Calendário vem das notas, e a nota já se imprime nas Notas.
 
-## As "falta" e as tasks
+## As tasks que fecharam a régua
 
-Cada "falta" tem a task que a fecha. As partes do spec:
-- **A, a tela:** T34741 (9.2 e 9.3) e T34737 (10.1 e 10.2);
-- **B, editar à mão:** T34745 (1.6 e 11.1 a 11.3) e T34748 (2.3 a 2.5);
+As partes do spec #34706:
+- **A, a tela:** T34741 (9.2 a 9.4) e T34737 (10.1, 10.2 e 10.8);
+- **B, editar à mão:** T34745 (1.6 e 11.1 a 11.3) e T34748 (2.3 a 2.5, 10.9 e o aviso da 11.7);
 - **C, o Kiwi:** T34753 (11.4 e 12.1 a 12.3) e T34755 (12.4).
 
-As que a régua achou e o lead abriu (#34756):
-- **T34762:** os atalhos de teclado e a lista do `?` (1.1 a 1.5 e 1.10), já cumpre;
+As que a régua achou, e o lead abriu (#34756):
+- **T34762:** os atalhos de teclado e a lista do `?` (1.1 a 1.5 e 1.10);
 - **T34765:** as setas, o arrastar entre o dia todo e as horas, e o Esc (1.7, 1.8, 2.7 e 2.8);
-- **T34767:** desfazer e refazer tudo, e duplicar (1.12 e 11.6);
-- **T34768:** o "Hoje" rola até o agora, deslizar, a pinça e a transição (3.4, 4.2, 4.3 e 13.2), já cumpre;
+- **T34767:** desfazer e refazer, e duplicar (1.12 e 11.6); o criar entrou com o T36278;
+- **T34768:** o "Hoje" rola até o agora, deslizar, a pinça e a transição (3.4, 4.2, 4.3 e 13.2);
 - **T34771:** o VoiceOver, 12 h ou 24 h e o 1º dia da semana do sistema (6.2, 7.2 e 7.3);
-- **T34775:** as repetições novas (11.5);
+- **T34775:** as repetições novas (11.5 e a repetição da 11.7);
 - **T34778:** buscar itens (1.11);
-- **T34781:** os itens de vários dias (10.4);
+- **T34781:** os itens de vários dias (10.4 e 11.8);
 - **T34785:** a vista do Ano (10.7);
-- **T34789:** os roteiros no escuro e o teste de 500 itens (8.2 e 13.3), já cumpre.
+- **T34789:** os roteiros no escuro e o teste de 500 itens (8.2 e 13.3).
 
-As linhas que a snug-puma achou (#34801) entraram em tasks que já existiam (lead, #34834):
-- 9.4, o painel lateral cede espaço na janela estreita: T34741;
-- 10.8, o teto da faixa do dia todo: T34737, no PR à parte do #530 e do #532;
-- 10.9, avisar ao criar um item escondido pelo filtro: T34748;
-- 11.7, o aviso e a repetição no "+ Novo": T34748 (o aviso) e T34775 (a repetição);
-- 11.8, o fim depois da meia-noite no "+ Novo": T34781.
+As linhas que a snug-puma achou (#34801) entraram nessas tasks (lead, #34834): a 9.4 no T34741, a 10.8 no T34737, a 10.9 e o aviso da 11.7 no T34748, a repetição da 11.7 no T34775 e a 11.8 no T34781.
