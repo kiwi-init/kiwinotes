@@ -142,7 +142,7 @@ const STEPS: StepSpec[] = [
   { id: "3", what: "o hover, o ⤢ e o ⤡, e o aviso livre (T34753)" },
   { id: "3a", what: "lado a lado, o +N e o Dia estreito (ponto 9)" },
   { id: "3b", what: "o filtro por projeto e por tipo (T32408)" },
-  { id: "3d", what: "o rodapé do + Novo (#492)" },
+  { id: "3d", what: "o rodapé do + Novo, também com o nome que já existe (#492, #517)" },
   { id: "3c", what: "editar à mão, apagar e o Desfazer, e a repetição (T34745)" },
   { id: "5", what: "criar no vazio e a borda de cima (T34748)" },
   { id: "4a", what: "arrastar e esticar", langs: ["pt"] },
@@ -431,11 +431,24 @@ try {
         await p.selectOption(`${pane} .kn-cal-newform select[name="project"]`, "Projeto X");
         const note = lang === "pt" ? "Vira a nota Projeto X/Plano Q1.md." : "Becomes the note Projeto X/Plano Q1.md.";
         assert.equal(await where(), note, `${lang}: o rodapé da Nota (#492)`);
+        // O nome que já existe (#517, T36556): a Projeto X/Pendências.md existe, e o create daria "Pendências 2.md".
+        await p.fill(`${pane} .kn-cal-newform input[name="title"]`, "Pendências");
+        const taken = lang === "pt" ? "Vira a nota Projeto X/Pendências 2.md." : "Becomes the note Projeto X/Pendências 2.md.";
+        await p
+          .waitForFunction(([sel, want]) => document.querySelector<HTMLElement>(sel)?.innerText === want, [`${pane} .kn-cal-newform .kn-cal-where`, taken] as const, { timeout: 3_000 })
+          .catch(async () => assert.fail(`${lang}: o rodapé com o nome que já existe (#517): ${await where()}`));
+        await p.screenshot({ path: join(shots, "novo-nota-nome-livre.png") });
+        // De volta a um nome livre, o rodapé volta ao do título na hora, sem o " 2" de antes: a resposta era de outro
+        // título (lida logo depois da tecla, antes da resposta nova chegar), e segue assim quando ela chega.
+        await p.fill(`${pane} .kn-cal-newform input[name="title"]`, "Plano: Q1");
+        assert.equal(await where(), note, `${lang}: o rodapé não fica com o nome livre de outro título`);
+        await p.waitForTimeout(400);
+        assert.equal(await where(), note, `${lang}: o rodapé de volta ao nome livre, com a resposta nova`);
         await p.screenshot({ path: join(shots, "novo-nota.png") });
         { const dark = await ifDark(p, theme, pane, `${lang}: o + Novo`); if (dark) checks.push(dark); }
         await p.locator(`${pane} .kn-cal-newform button.kn-cal-btn[type="button"]`).click();
         await p.waitForSelector(`${pane} .kn-cal-newform`, { state: "detached" });
-        checks.push(`${lang}: o + Novo diz "${note}" com o tipo Nota, e Calendário.md na pendência (#492)`);
+        checks.push(`${lang}: o + Novo diz "${note}" com o tipo Nota, "${taken}" quando o nome já existe (#517), e Calendário.md na pendência (#492)`);
       }
 
       // 3c. Editar à mão no cartão e no painel largo, e apagar com o Desfazer (T34745). No Dia de hoje, onde nada vai

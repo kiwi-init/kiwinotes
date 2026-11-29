@@ -9,7 +9,7 @@ import { type CalendarItem, parseWhen } from "../../src/shared/calendar.ts";
 import { setAppLocale } from "../src/i18n.ts";
 import { type DetailActions, HoverCard } from "./Detail.tsx";
 import { memorySource, nowOf, todayOf } from "./source.ts";
-import { NewItem, newEnd, nextHour, placeNear } from "./NewItem.tsx";
+import { freeKey, NewItem, newEnd, nextHour, placeNear, whereOf } from "./NewItem.tsx";
 import { AgendaList, columnStyle, columnsThatFit, type ItemHandlers, type ItemState, MonthGrid, TimeGrid } from "./views.tsx";
 import { viewRange } from "./model.ts";
 
@@ -315,5 +315,28 @@ describe("o hoje fixo dos roteiros (T35893)", () => {
       if (had) g.location = old;
       else delete g.location;
     }
+  });
+});
+
+describe("o nome livre da Nota no + Novo (#517, T36556)", () => {
+  test("o rodapé diz o nome que o main deu; sem ele, o do título", () => {
+    expect(whereOf("note", "Projeto X", "Plano", "Projeto X/Plano 2.md")).toEqual({ key: "calendar.new.whereNote", path: "Projeto X/Plano 2.md" });
+    expect(whereOf("note", "Projeto X", "Plano", null)).toEqual({ key: "calendar.new.whereNote", path: "Projeto X/Plano.md" });
+    // O nome livre não vale para os outros tipos nem para o título vazio.
+    expect(whereOf("task", "Projeto X", "Plano", "Projeto X/Plano 2.md").path).toBe("Projeto X/Pendências.md");
+    expect(whereOf("note", "", " ", "Plano 2.md")).toEqual({ key: "calendar.new.whereNoteBlank" });
+  });
+
+  test("a resposta vale só para o mesmo projeto e o mesmo título", () => {
+    expect(freeKey("Projeto X", "Plano ")).toBe(freeKey("Projeto X", "Plano"));
+    expect(freeKey("Projeto X", "Plano")).not.toBe(freeKey("", "Plano"));
+    expect(freeKey("Projeto X", "Plano")).not.toBe(freeKey("Projeto X", "Plano B"));
+  });
+
+  test("a fonte na memória conta as notas que já existem", async () => {
+    const mem = memorySource([], { "Projeto X/Plano.md": "# Plano", "Projeto X/Plano 2.md": "# Plano" });
+    expect(await mem.freeName("Projeto X", "Plano")).toBe("Projeto X/Plano 3.md");
+    expect(await mem.freeName(null, "Plano")).toBe("Plano.md");
+    expect(await mem.freeName("Projeto X", "Plano: Q1")).toBe("Projeto X/Plano Q1.md");
   });
 });

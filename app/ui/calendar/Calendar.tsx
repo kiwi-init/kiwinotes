@@ -1256,6 +1256,7 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
           end={creating.end}
           near={creating.near}
           projects={load.state === "ready" ? load.data.projects : []}
+          freeName={source.freeName}
           onCancel={() => setCreating(null)}
           onCreate={async (c) => {
             try {

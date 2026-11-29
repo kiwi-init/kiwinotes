@@ -428,6 +428,11 @@ function wordsOfEntry(e: Entry): Set<string> {
   return set;
 }
 
+/** O n-ésimo nome de uma nota nova na pasta: `Plano.md`, `Plano 2.md`, `Plano 3.md`… (o `create` e o `freeNotePath`). */
+function nthNotePath(dir: string, name: string, n: number): string {
+  return notePath(`${dir ? `${dir}/` : ""}${n === 1 ? name : `${name} ${n}`}.md`);
+}
+
 /** O trecho em volta do termo, sem o frontmatter (revisão #2654): uma busca por tag não mostra o `--- tags: … ---`. */
 function snippetAround(content: string, term: string): string {
   const fm = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(content);
@@ -1413,7 +1418,7 @@ export class Vault {
     if (model && content) throw new VaultError("E_BAD_ARGS", "give content or template, not both");
     const name = fileNameFor(title);
     for (let n = 1; n < 1000; n++) {
-      const p = notePath(`${dir ? `${dir}/` : ""}${n === 1 ? name : `${name} ${n}`}.md`);
+      const p = nthNotePath(dir, name, n);
       await this.refuseInPackage(p);
       if (this.notes.has(p) || (await exists(inside(this.root, p)))) continue;
       await mkdir(path.dirname(inside(this.root, p)), { recursive: true });
@@ -1421,6 +1426,21 @@ export class Vault {
       const entry = await this.write(p, text, null); // null: só se o arquivo ainda não existe
       if (!entry) continue;
       return { ...entry.meta, content: text };
+    }
+    throw new VaultError("E_EXISTS", `too many notes called ${name}`);
+  }
+
+  /**
+   * O caminho que o `create` daria agora a uma nota nova com este título nesta pasta: `Plano.md`, ou `Plano 2.md` se ela
+   * já existe (T36556, #517). Não cria nada: o "+ Novo" do Calendário diz o nome antes do Criar.
+   */
+  async freeNotePath(folder: unknown, title: unknown): Promise<string> {
+    const dir = folderPath(folder ?? "");
+    const name = fileNameFor(title);
+    for (let n = 1; n < 1000; n++) {
+      const p = nthNotePath(dir, name, n);
+      if (this.notes.has(p) || (await exists(inside(this.root, p)))) continue;
+      return p;
     }
     throw new VaultError("E_EXISTS", `too many notes called ${name}`);
   }

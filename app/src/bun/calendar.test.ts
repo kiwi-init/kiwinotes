@@ -420,6 +420,26 @@ describe("calendar.create", () => {
     expect(whereOf("task", "", "")).toEqual({ key: "calendar.new.where", path: "Calendário.md" });
   });
 
+  test("o nome livre da Nota é o que o create escreve, com \" 2\" quando o nome já existe, e não cria nada (#517, T36556)", async () => {
+    const { cal, read } = await open({ "Projeto X/Plano.md": "# Plano\n", "Plano.md": "# Plano\n" });
+    expect(await cal.freeName({ project: "Projeto X", title: "  Plano  " })).toEqual({ path: "Projeto X/Plano 2.md" });
+    expect(await cal.freeName({ project: null, title: "Plano" })).toEqual({ path: "Plano 2.md" });
+    expect(await cal.freeName({ project: "Projeto X", title: "Ideia nova" })).toEqual({ path: "Projeto X/Ideia nova.md" });
+    // Não criou nada: o próximo create da Nota escreve no nome que ele disse.
+    expect(() => read("Projeto X/Plano 2.md")).toThrow();
+    const made = await cal.create({ kind: "note", title: "Plano", project: "Projeto X", start: "2026-12-02" });
+    expect(made.source?.path).toBe("Projeto X/Plano 2.md");
+    // E o seguinte já é o " 3".
+    expect(await cal.freeName({ project: "Projeto X", title: "Plano" })).toEqual({ path: "Projeto X/Plano 3.md" });
+    // O título pelo nome de arquivo, como no create (os dois-pontos e a barra saem).
+    expect(await cal.freeName({ project: null, title: "Plano: Q1/Q2" })).toEqual({ path: whereOf("note", "", "Plano: Q1/Q2").path! });
+    // Os argumentos que o create recusa, ele também.
+    expect(await code(cal.freeName({ project: "Projeto Z", title: "Plano" }))).toBe("E_NOT_FOUND");
+    expect(await code(cal.freeName({ project: "Projeto X/Sub", title: "Plano" }))).toBe("E_BAD_ARGS");
+    expect(await code(cal.freeName({ project: null, title: " " }))).toBe("E_BAD_ARGS");
+    expect(await code(cal.freeName({ project: null, title: "Plano @ 2026-12-02" }))).toBe("E_BAD_ARGS");
+  });
+
   test("os argumentos errados e o projeto que não existe", async () => {
     const { cal } = await open({ "Projeto X/a.md": "" });
     expect(await code(cal.create({ kind: "reminder", title: "x", project: "Projeto Z", start: "2026-11-30" }))).toBe("E_NOT_FOUND");
