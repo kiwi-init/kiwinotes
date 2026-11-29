@@ -321,6 +321,12 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
     addEventListener("resize", close);
     return () => removeEventListener("resize", close);
   }, [hovering]);
+  // O período ou a vista mudam (as setas, J e K, o deslizar, o Hoje, D, W, M e A): o cartão fecha. Ele era de um item
+  // que saiu da tela, e ficava por cima da semana nova (T34758).
+  useEffect(() => {
+    clearTimeout(hideTimer.current);
+    setHover(null);
+  }, [range.from, range.to]);
 
   const showCard = (item: CalendarItem, el: HTMLElement) => {
     if (quietFocus.current === item.id) return;
