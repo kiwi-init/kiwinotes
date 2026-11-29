@@ -203,7 +203,7 @@ As que a régua achou, e o lead abriu (#34756):
 - **T34762:** os atalhos de teclado e a lista do `?` (1.1 a 1.5 e 1.10);
 - **T34765:** as setas, o arrastar entre o dia todo e as horas, e o Esc (1.7, 1.8, 2.7 e 2.8);
 - **T34767:** desfazer e refazer, e duplicar (1.12 e 11.6); o criar entrou com o T36278;
-- **T34768:** o "Hoje" rola até o agora, deslizar, a pinça e a transição (3.4, 4.2, 4.3 e 13.2);
+- **T34768:** abrir e o "Hoje" rolam até o agora, deslizar, a pinça e a transição (3.2, 3.4, 4.2, 4.3 e 13.2);
 - **T34771:** o VoiceOver, 12 h ou 24 h e o 1º dia da semana do sistema (6.2, 7.2 e 7.3);
 - **T34775:** as repetições novas (11.5 e a repetição da 11.7);
 - **T34778:** buscar itens (1.11), e o T35736, a busca pelo começo de cada palavra;
