@@ -125,6 +125,27 @@ describe("as vistas do Calendário", () => {
   });
 });
 
+describe("o item que passa da meia-noite (#533)", () => {
+  const show = item({ id: "n:c#1:s", kind: "meeting", title: "Show no galpão", start: "2026-12-04T22:00", end: "2026-12-05T02:00", notify: "none", source: null });
+  const cell = (html: string, d: string) => {
+    const i = html.indexOf(`data-day="${d}"`);
+    return html.slice(i, html.indexOf('data-day="', i + 10));
+  };
+
+  test("no Mês, fica só no dia em que começa, sem um \"22:00\" no dia seguinte", () => {
+    const html = renderToStaticMarkup(<MonthGrid days={viewRange("month", "2026-12-04").days} anchor="2026-12-04" items={[show]} today="2026-12-04" h={h} s={s} onDay={() => {}} />);
+    expect(cell(html, "2026-12-04")).toContain("Show no galpão");
+    expect(cell(html, "2026-12-05")).not.toContain("Show no galpão");
+  });
+
+  test("na Agenda, o item sem fim das 23:45 não aparece de novo no dia seguinte", () => {
+    const late = item({ id: "n:c#2:t", kind: "task", title: "Fechar o caixa", start: "2026-12-06T23:45", end: null, notify: "none", source: null });
+    const html = renderToStaticMarkup(<AgendaList days={viewRange("agenda", "2026-12-04").days} items={[late]} today="2026-12-04" h={h} s={s} />);
+    expect(html).toContain('data-day="2026-12-06"');
+    expect(html).not.toContain('data-day="2026-12-07"');
+  });
+});
+
 describe("criar no vazio (spec #34706, ponto 5)", () => {
   test("o rascunho aparece na coluna do dia, na hora marcada, com o horário", () => {
     const html = renderToStaticMarkup(<TimeGrid days={week.days} items={items} today="2026-11-25" now={now} h={h} s={s} draft={{ day: "2026-11-26", from: 9 * 60 + 30, to: 10 * 60 + 45 }} />);

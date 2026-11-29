@@ -418,7 +418,9 @@ export function MonthGrid({ days, anchor, items, today, h, s, onDay, draftDay }:
           const lanes = weeks[Math.floor(k / 7)]!.pieces[k % 7]!;
           const shownLanes = lanes.slice(0, MONTH_MAX);
           const hiddenBars = lanes.slice(MONTH_MAX).filter(Boolean).length;
-          const list = itemsOfDay(items, d).filter((i) => !isBar(i));
+          // O que só passa da meia-noite fica no dia em que começa, como no Google e no Mac: no dia seguinte, o "22:00"
+          // parecia um item novo daquele dia (#533). O de 24 h ou mais é uma barra.
+          const list = itemsOfDay(items, d).filter((i) => !isBar(i) && (i.allDay || i.start.slice(0, 10) === d));
           const room = Math.max(0, MONTH_MAX - shownLanes.length);
           const hidden = hiddenBars + Math.max(0, list.length - room);
           return (
