@@ -41,12 +41,12 @@ const D = "2026-12-02";
 const HOUR_PX = 48;
 const PATH = "Oficina/Desfazer.md";
 const TITLES = {
-  pt: { saw: "Afiar a serra", door: "Lixar a porta", gate: "Pintar o portão", renamed: "Pintar o portão de verde" },
-  en: { saw: "Sharpen the saw", door: "Sand the door", gate: "Paint the gate", renamed: "Paint the gate green" },
+  pt: { saw: "Afiar a serra", door: "Lixar a porta", gate: "Pintar o portão", renamed: "Pintar o portão de verde", made: "Furar a parede" },
+  en: { saw: "Sharpen the saw", door: "Sand the door", gate: "Paint the gate", renamed: "Paint the gate green", made: "Drill the wall" },
 } as const;
 const WORDS = {
-  pt: { undone: "Desfeito", redone: "Refeito", move: "mover", resize: "esticar", edit: "editar", del: "apagar", dup: "Duplicado" },
-  en: { undone: "Undone", redone: "Redone", move: "move", resize: "resize", edit: "edit", del: "delete", dup: "Duplicated" },
+  pt: { undone: "Desfeito", redone: "Refeito", move: "mover", resize: "esticar", edit: "editar", del: "apagar", dup: "Duplicado", create: "criar" },
+  en: { undone: "Undone", redone: "Redone", move: "move", resize: "resize", edit: "edit", del: "delete", dup: "Duplicated", create: "create" },
 } as const;
 const seed = (t: (typeof TITLES)["pt" | "en"]) =>
   `# Desfazer\n\n- [ ] ${t.saw} @ ${D} 09:00-10:00\n  - a lima fina\n- [ ] ${t.door} @ ${D} 13:00-14:00\n- [ ] ${t.gate} @ ${D} 16:00-17:00\n`;
@@ -56,6 +56,12 @@ const item = (title: string) => `${pane} .kn-cal-main .kn-cal-item:has-text("${t
 const note = async () => (await invoke<{ content: string }>("notes.get", { path: PATH })).content;
 const lines = async (title: string) => (await note()).split("\n").filter((l) => l.includes(`${title} @`));
 const lineOf = async (title: string) => (await lines(title))[0] ?? "";
+/** A nota que o + Novo do projeto Oficina faz nascer (T36278): o conteúdo, ou `null` se não existe. */
+const MADE = "Oficina/Pendências.md";
+const made = async () => {
+  const r = await ctx.send({ cmd: "invoke", cap: "notes.get", args: { path: MADE } });
+  return r.ok ? (r.value as { content: string }).content : null;
+};
 let page: Page | null = null;
 const notices = async () => (page ? await page.locator(`${pane} .kn-cal-notice`).allTextContents() : []);
 /** Espera a nota (ou a tela) chegar onde `ok` diz; a falha diz a nota, o aviso e o foco. */
@@ -226,6 +232,43 @@ try {
       await p.keyboard.press("Meta+z");
       await until(async () => (await note()) === start, `${lang}: ⌘Z do Duplicar do cartão`);
       checks.push(`${lang}: o Duplicar do cartão copia, e o ⌘Z tira a cópia`);
+
+      // 1.12 (T36278). O + Novo entra na pilha: mover a porta, criar no projeto Oficina (a nota Pendências nasce), e o
+      // ⌘Z tira só o item novo (a nota vai à lixeira, a porta segue movida); o ⇧⌘Z o traz; mais dois ⌘Z deixam tudo igual.
+      await p.locator(item(t.door)).first().focus();
+      await p.keyboard.press("Alt+ArrowDown");
+      await until(async () => (await lineOf(t.door)).includes(`@ ${D} 13:15-14:15`), `${lang}: ⌥↓ da porta antes do + Novo`);
+      await clear(p);
+      const form = `${pane} .kn-cal-newform`;
+      await p.locator(`${pane} .kn-cal-new`).click();
+      await p.waitForSelector(form);
+      await p.selectOption(`${form} select[name="project"]`, "Oficina");
+      await p.fill(`${form} input[name="day"]`, D);
+      await p.fill(`${form} input[name="time"]`, "11:00");
+      await p.locator(`${form} input[name="title"]`).focus();
+      await p.keyboard.type(t.made);
+      await p.keyboard.press("Enter");
+      await p.waitForSelector(form, { state: "detached" });
+      await until(async () => (await made())?.includes(`${t.made} @ ${D} 11:00`) ?? false, `${lang}: o + Novo cria na Oficina/Pendências.md`);
+      await p.waitForSelector(item(t.made));
+      const created = (await made())!;
+      await clear(p);
+      await p.keyboard.press("Meta+z");
+      await until(async () => (await made()) === null, `${lang}: o ⌘Z do + Novo leva a nota nova à lixeira`);
+      await says(new RegExp(`${w8.undone}: ${w8.create} “${esc(t.made)}”`), `${lang}: o aviso do Desfazer do criar`);
+      await p.waitForSelector(item(t.made), { state: "detached" });
+      assert.ok((await lineOf(t.door)).includes(`@ ${D} 13:15-14:15`), `${lang}: o ⌘Z do + Novo não mexe no mover de antes`);
+      await p.screenshot({ path: join(shots, "desfeito-criar.png") });
+      { const dark = await ifDark(p, theme, pane, `${lang}: o Desfeito do criar`); if (dark) checks.push(dark); }
+      await p.keyboard.press("Meta+Shift+z");
+      await until(async () => (await made()) === created, `${lang}: o ⇧⌘Z do + Novo traz a nota igual`);
+      await says(new RegExp(`${w8.redone}: ${w8.create} “${esc(t.made)}”`), `${lang}: o aviso do Refazer do criar`);
+      await p.waitForSelector(item(t.made));
+      await p.keyboard.press("Meta+z");
+      await until(async () => (await made()) === null, `${lang}: o ⌘Z depois do Refazer tira de novo`);
+      await p.keyboard.press("Meta+z");
+      await until(async () => (await note()) === start, `${lang}: o ⌘Z seguinte volta o mover de antes`);
+      checks.push(`${lang}: o + Novo entra na pilha: o ⌘Z tira só o item novo ("${w8.undone}: ${w8.create} …", a nota nova à lixeira), o ⇧⌘Z o traz, e o mover de antes fica para o ⌘Z seguinte`);
 
       assert.deepEqual(w.report.problems, [], "problemas na página");
     } finally {

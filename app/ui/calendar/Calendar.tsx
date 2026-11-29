@@ -1259,7 +1259,9 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
           onCancel={() => setCreating(null)}
           onCreate={async (c) => {
             try {
-              await source.create(c);
+              // O criar entra na pilha (T36278): o ⌘Z logo depois tira o item novo, não a mudança de antes.
+              const { undo: steps } = await source.create({ ...c, undo: true });
+              record(steps, t("calendar.act.create", { title: c.title }));
               setCreating(null);
               const made = { title: c.title, kind: c.kind, project: c.project ?? null };
               setHiddenNew(hiddenNotice(filter, made, "created"));

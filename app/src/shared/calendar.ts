@@ -302,6 +302,11 @@ export interface CalendarCreate {
   allDay?: boolean;
   notify?: CalendarNotify;
   repeat?: CalendarRepeat | null;
+  /**
+   * Com `true`, o item volta com o Desfazer (T36278), como no `calendar.update`: a linha nova sai da nota, e a nota que o
+   * criar fez nascer (a da raiz, a do projeto ou a com `agenda:`) vai para a lixeira.
+   */
+  undo?: boolean;
 }
 
 /**

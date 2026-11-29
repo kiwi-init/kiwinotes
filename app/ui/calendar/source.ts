@@ -11,7 +11,7 @@ export interface CalendarStore {
   search(query: string): Promise<CalendarSearchResult>;
   /** Muda um item; com `undo`, ele volta com o Desfazer do que gravou (T34767). */
   update(u: CalendarUpdate): Promise<CalendarUpdated>;
-  create(c: CalendarCreate): Promise<CalendarItem>;
+  create(c: CalendarCreate): Promise<CalendarUpdated>;
   /** Duplica um item logo abaixo dele (T34767, régua 11.6); com `undo`, como no `update`. */
   duplicate(d: CalendarDuplicate): Promise<CalendarUpdated>;
   /** Apaga um item (T34745) e devolve o Desfazer. */
@@ -110,21 +110,23 @@ export function memorySource(seed: CalendarItem[], texts: Record<string, string>
       });
     },
     async create(c) {
-      const item: CalendarItem = {
-        id: `n:Calendário.md#${list.length}:${++n}`, // i18n-ok: o arquivo que o main escreve (T32154)
-        kind: c.kind,
-        title: c.title,
-        project: c.project ?? null,
-        start: c.start,
-        end: c.end ?? null,
-        allDay: c.allDay ?? c.start.length === 10,
-        notify: c.notify ?? "none",
-        readOnly: false,
-        source: { path: c.project ? `${c.project}/Pendências.md` : "Calendário.md", line: 0, internal: false }, // i18n-ok: o arquivo que o main escreve (T32154)
-      };
-      list.push(item);
-      changed();
-      return { ...item };
+      return change("", (it) => it.source?.path ?? "", c.undo, async () => {
+        const item: CalendarItem = {
+          id: `n:Calendário.md#${list.length}:${++n}`, // i18n-ok: o arquivo que o main escreve (T32154)
+          kind: c.kind,
+          title: c.title,
+          project: c.project ?? null,
+          start: c.start,
+          end: c.end ?? null,
+          allDay: c.allDay ?? c.start.length === 10,
+          notify: c.notify ?? "none",
+          readOnly: false,
+          source: { path: c.project ? `${c.project}/Pendências.md` : "Calendário.md", line: 0, internal: false }, // i18n-ok: o arquivo que o main escreve (T32154)
+        };
+        list.push(item);
+        changed();
+        return { ...item };
+      });
     },
     async remove(d) {
       const series = d.id.replace(/~\d{4}-\d{2}-\d{2}$/, "");

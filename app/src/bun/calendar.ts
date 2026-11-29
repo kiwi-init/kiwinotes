@@ -532,7 +532,19 @@ export function calendarService(openSources: () => Promise<CalendarSources>, tod
     throw new CalendarError("E_CONFLICT", "the note changed while saving; read again");
   }
 
-  async function create(c: CalendarCreate): Promise<CalendarItem> {
+  async function create(c: CalendarCreate): Promise<CalendarUpdated> {
+    if (c && typeof c === "object" && c.undo !== undefined) {
+      if (typeof c.undo !== "boolean") throw new CalendarError("E_BAD_ARGS", "calendar.create: undo must be true or false");
+      const { undo: want, ...rest } = c;
+      if (!want) return createNow(rest);
+      // O id do item só existe depois: o Desfazer leva o dele (T36278).
+      const r = await undoable("", () => createNow(rest));
+      return r.undo ? { ...r.value, undo: r.undo.map((u) => ({ ...u, id: r.value.id })) } : r.value;
+    }
+    return createNow(c);
+  }
+
+  async function createNow(c: CalendarCreate): Promise<CalendarItem> {
     checkCreate(c);
     if (c.notify !== undefined) c = { ...c, notify: normalNotify(c.notify)! };
     const src = await sources();
