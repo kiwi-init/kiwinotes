@@ -30,6 +30,18 @@ export const reveal = (f: CalendarFilter, i: Pick<CalendarItem, "kind" | "projec
   projects: f.projects.filter((p) => p !== i.project),
 });
 
+/** O aviso de um item que o filtro esconde: o recém-criado, ou o achado da busca que abriu no painel (T34758). */
+export interface HiddenNotice {
+  title: string;
+  kind: CalendarKind;
+  project: string | null;
+  why: "created" | "found";
+}
+
+/** O aviso do item, ou `null` quando o filtro o deixa à mostra. */
+export const hiddenNotice = (f: CalendarFilter, i: Pick<CalendarItem, "title" | "kind" | "project">, why: HiddenNotice["why"]): HiddenNotice | null =>
+  passes(f, i) ? null : { title: i.title, kind: i.kind, project: i.project, why };
+
 /** Mostra ou esconde um projeto. */
 export const toggleProject = (f: CalendarFilter, p: string): CalendarFilter => ({
   ...f,

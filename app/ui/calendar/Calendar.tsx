@@ -6,12 +6,12 @@ import "./calendar.css";
 
 import { type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { addDays, type CalendarItem, type CalendarItems, type CalendarKind, type CalendarNotify, type CalendarUndo, type CalendarUpdate, redoOf } from "../../src/shared/calendar.ts";
+import { addDays, type CalendarItem, type CalendarItems, type CalendarNotify, type CalendarUndo, type CalendarUpdate, redoOf } from "../../src/shared/calendar.ts";
 import { kiwiFace } from "../notes/editor/kiwi-face.ts";
 import { useT } from "../src/i18n.ts";
 import { type DetailActions, HIDE_MS, HoverCard, PULSE_MS, type Rect, rectIn, WIDE_PX, WidePanel, type WideState } from "./Detail.tsx";
 import { actOf, cardHeld, editable, isOccurrence, pushStep, type Step, typing } from "./edit.ts";
-import { type CalendarFilter, filterStorage, passes, readFilter, reveal, shownProjects, toggleAllProjects, toggleKind, toggleProject, writeFilter } from "./filter.ts";
+import { type CalendarFilter, filterStorage, type HiddenNotice, hiddenNotice, passes, readFilter, reveal, shownProjects, toggleAllProjects, toggleKind, toggleProject, writeFilter } from "./filter.ts";
 import { periodTitle } from "./format.ts";
 import {
   ARROW_DIRS,
@@ -151,7 +151,7 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
     setNoticeInfo(info);
   };
   // O item recém-criado que o filtro esconde (régua 10.9): o aviso diz, e o "Mostrar" tira o filtro do tipo e do projeto dele.
-  const [hiddenNew, setHiddenNew] = useState<{ title: string; kind: CalendarKind; project: string | null } | null>(null);
+  const [hiddenNew, setHiddenNew] = useState<HiddenNotice | null>(null);
   const [face, setFace] = useState<string | null>(null);
   const [creating, setCreating] = useState<Creating | null>(null);
   // Cada abertura do "+ Novo" é um formulário novo: o clique noutro horário troca o dia e a hora dele.
@@ -746,6 +746,8 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
     if (open) setOpen(null);
     const day = hit.start.slice(0, 10);
     if (day < range.from || day >= range.to) setAnchor(day);
+    // O achado que o filtro esconde abre no painel, mas não está na grade: o aviso diz por quê e tem o Mostrar (T34758).
+    setHiddenNew(hiddenNotice(filter, hit, "found"));
   };
   // Um efeito passivo: a folha que fechou devolve o foco no passivo dela, que o React roda antes deste.
   useEffect(() => {
@@ -1168,7 +1170,7 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
       ) : null}
       {hiddenNew ? (
         <div className="kn-cal-notice" role="status" data-hidden-new="">
-          {t("calendar.createdHidden", { title: hiddenNew.title })}
+          {t(hiddenNew.why === "found" ? "calendar.foundHidden" : "calendar.createdHidden", { title: hiddenNew.title })}
           <button
             type="button"
             className="kn-cal-btn"
@@ -1260,7 +1262,7 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
               await source.create(c);
               setCreating(null);
               const made = { title: c.title, kind: c.kind, project: c.project ?? null };
-              setHiddenNew(passes(filter, made) ? null : made);
+              setHiddenNew(hiddenNotice(filter, made, "created"));
               if (c.start.slice(0, 10) < range.from || c.start.slice(0, 10) >= range.to) setAnchor(c.start.slice(0, 10));
               reload();
             } catch {
