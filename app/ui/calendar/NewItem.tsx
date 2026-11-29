@@ -1,6 +1,6 @@
 // O "+ Novo" da aba Calendário (T32155): título, tipo, projeto, dia e hora (sem hora, o dia todo). O item vai para
 // `<projeto>/Pendências.md`, ou `Calendário.md` na raiz sem projeto (o main decide, T32154). O tipo Nota vira uma nota
-// nova, `<projeto>/<título>.md`, e o rodapé diz essa (#492).
+// nova, `<projeto>/<título>.md`, e o rodapé diz essa (#492); com " 2" quando o nome já existe, pelo main (#517).
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -13,12 +13,18 @@ import { nowOf } from "./source.ts";
 
 const inFolder = (project: string, name: string) => `${project ? `${project}/` : ""}${name}.md`;
 
-/** O rodapé do "+ Novo": o arquivo que o `calendar.create` escreve. A Nota vira `<projeto>/<título>.md` (com " 2" se o nome já existe). */
-export function whereOf(kind: CalendarKind, project: string, title: string): { key: "calendar.new.where" | "calendar.new.whereNote" | "calendar.new.whereNoteBlank"; path?: string } {
+/**
+ * O rodapé do "+ Novo": o arquivo que o `calendar.create` escreve. A Nota vira `<projeto>/<título>.md`; `free` é o nome
+ * livre que o main deu para esse título (`Plano 2.md` quando a `Plano.md` existe; T36556, #517), e vale quando chega.
+ */
+export function whereOf(kind: CalendarKind, project: string, title: string, free?: string | null): { key: "calendar.new.where" | "calendar.new.whereNote" | "calendar.new.whereNoteBlank"; path?: string } {
   if (kind !== "note") return { key: "calendar.new.where", path: inFolder(project, project ? "Pendências" : "Calendário") }; // i18n-ok: o arquivo que o main escreve
   const name = noteFileName(title);
-  return name ? { key: "calendar.new.whereNote", path: inFolder(project, name) } : { key: "calendar.new.whereNoteBlank" };
+  return name ? { key: "calendar.new.whereNote", path: free ?? inFolder(project, name) } : { key: "calendar.new.whereNoteBlank" };
 }
+
+/** A pergunta do nome livre: o mesmo projeto e o mesmo título dão a mesma chave (a resposta velha não vale para outro). */
+export const freeKey = (project: string, title: string) => `${project}\n${title.trim()}`;
 
 /**
  * O fim do "+ Novo" (régua 11.8, T34781): antes do começo, é na madrugada seguinte (22:00–01:00), como na linha da nota;
@@ -65,7 +71,7 @@ export function createOf(f: { kind: CalendarKind; title: string; project: string
   };
 }
 
-export function NewItem({ day, time: startTime = "", end: endTime = "", near, projects, onCancel, onCreate }: { day: string; time?: string; end?: string; near?: Rect; projects: string[]; onCancel(): void; onCreate(c: CalendarCreate): void }) {
+export function NewItem({ day, time: startTime = "", end: endTime = "", near, projects, freeName, onCancel, onCreate }: { day: string; time?: string; end?: string; near?: Rect; projects: string[]; freeName?: (project: string | null, title: string) => Promise<string>; onCancel(): void; onCreate(c: CalendarCreate): void }) {
   const { t } = useT();
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState<CalendarKind>("task");
@@ -78,6 +84,24 @@ export function NewItem({ day, time: startTime = "", end: endTime = "", near, pr
   const [end, setEnd] = useState(endTime);
   // A repetição (T34775): `undefined` é o "Personalizar…" com algo faltando, e o Criar espera.
   const [repeat, setRepeat] = useState<CalendarRepeat | null | undefined>(null);
+  // O nome livre da Nota (#517): o main diz o que o create daria agora, um pouco depois da última tecla.
+  const [free, setFree] = useState<{ key: string; path: string } | null>(null);
+  const wantFree = kind === "note" && !!freeName && !!noteFileName(title) && !titleProblem(title);
+  useEffect(() => {
+    if (!wantFree) return;
+    const key = freeKey(project, title);
+    let live = true;
+    const timer = setTimeout(() => {
+      freeName!(project || null, title.trim()).then(
+        (path) => live && setFree({ key, path }),
+        () => {}, // sem a resposta, o rodapé segue com o nome do título
+      );
+    }, 120);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [wantFree, freeName, project, title]);
   const field = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => field.current?.focus(), []);
@@ -184,7 +208,7 @@ export function NewItem({ day, time: startTime = "", end: endTime = "", near, pr
         </div>
         {kind !== "note" ? <RepeatField value={repeat} day={date} onChange={setRepeat} /> : null}
         {(() => {
-          const w = whereOf(kind, project, title);
+          const w = whereOf(kind, project, title, free && free.key === freeKey(project, title) ? free.path : null);
           return <p className="kn-cal-muted kn-cal-where">{t(w.key, w.path ? { path: w.path } : undefined)}</p>;
         })()}
         <div className="kn-cal-acts">

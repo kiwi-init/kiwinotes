@@ -66,6 +66,8 @@ export interface CalendarVault extends HomeNotes {
   list(opts: { lazy: true }): { notes: NoteMeta[]; folders?: string[] };
   save(path: string, content: string, baseVersion: string): Promise<SaveResult>;
   create(folder: string, title: string, content: string): Promise<Note>;
+  /** O caminho que o `create` daria agora, sem criar (T36556): o rodapé do "+ Novo" do tipo Nota. */
+  freeNotePath(folder: string, title: string): Promise<string>;
   /** Só o Desfazer de uma nota que a ação criou (T34767): ela vai para a lixeira das Notas. */
   delete(path: string, baseVersion?: string): Promise<true>;
 }
@@ -830,7 +832,22 @@ export function calendarService(openSources: () => Promise<CalendarSources>, tod
     return r.undo ? { ...r.value, undo: r.undo } : r.value;
   }
 
-  return { items, search, create, update, duplicate, delete: remove, restore, source };
+  /**
+   * O arquivo que o tipo Nota do `create` escreveria agora (T36556, #517): `<projeto>/<título>.md`, ou com " 2" quando
+   * o nome já existe. A tela diz esse no rodapé do "+ Novo", sem precisar da lista de todas as notas.
+   */
+  async function freeName(a: { project: string | null; title: string }): Promise<{ path: string }> {
+    if (!a || typeof a !== "object") throw new CalendarError("E_BAD_ARGS", "calendar.freeName: give an object");
+    checkTitle(a.title, "calendar.freeName");
+    const project = a.project ?? null;
+    if (project !== null && (typeof project !== "string" || !project || project.includes("/")))
+      throw new CalendarError("E_BAD_ARGS", "calendar.freeName: project is a top-level folder name or null");
+    const src = await sources();
+    if (project !== null && !projectsOf(src).includes(project)) throw new CalendarError("E_NOT_FOUND", `no project ${project}`);
+    return { path: await src.notes.freeNotePath(project ?? "", a.title.trim()) };
+  }
+
+  return { items, search, create, update, duplicate, delete: remove, restore, source, freeName };
 }
 
 /** Os itens de uma nota, e o texto de cada item com data (as linhas recuadas embaixo dele, ou o corpo da nota). */

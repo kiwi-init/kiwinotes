@@ -277,6 +277,7 @@ export const api = {
     items: (from: string, to: string) => invoke("calendar.items", { from, to }),
     search: (query: string) => invoke("calendar.search", { query }),
     create: (args: UiCapabilities["calendar.create"]["args"]) => invoke("calendar.create", args),
+    freeName: (project: string | null, title: string) => invoke("calendar.freeName", { project, title }),
     update: (args: UiCapabilities["calendar.update"]["args"]) => invoke("calendar.update", args),
     duplicate: (args: UiCapabilities["calendar.duplicate"]["args"]) => invoke("calendar.duplicate", args),
     source: (id: string) => invoke("calendar.source", { id }),

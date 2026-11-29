@@ -4,6 +4,7 @@
 import type { CalendarCreate, CalendarDelete, CalendarDuplicate, CalendarItem, CalendarItems, CalendarSearchResult, CalendarSource, CalendarUndo, CalendarUpdate, CalendarUpdated } from "../../src/shared/calendar.ts";
 import { addDays, blockEndOf, bodyStartOf, CALENDAR_LIMITS, dayOf, itemTextOf, searchHit, searchOrder, searchTerms, toMs } from "../../src/shared/calendar.ts";
 import { api } from "../src/api.ts";
+import { noteFileName } from "../../src/shared/note-name.ts";
 
 export interface CalendarStore {
   items(from: string, to: string): Promise<CalendarItems>;
@@ -12,6 +13,8 @@ export interface CalendarStore {
   /** Muda um item; com `undo`, ele volta com o Desfazer do que gravou (T34767). */
   update(u: CalendarUpdate): Promise<CalendarUpdated>;
   create(c: CalendarCreate): Promise<CalendarUpdated>;
+  /** O arquivo que o tipo Nota do `create` escreveria agora (`Plano 2.md` se a `Plano.md` existe; T36556, #517). */
+  freeName(project: string | null, title: string): Promise<string>;
   /** Duplica um item logo abaixo dele (T34767, régua 11.6); com `undo`, como no `update`. */
   duplicate(d: CalendarDuplicate): Promise<CalendarUpdated>;
   /** Apaga um item (T34745) e devolve o Desfazer. */
@@ -128,6 +131,15 @@ export function memorySource(seed: CalendarItem[], texts: Record<string, string>
         return { ...item };
       });
     },
+    // Os nomes que já existem na memória: as notas de `texts` e as de onde os itens vêm (T36556).
+    async freeName(project, title) {
+      const taken = new Set([...Object.keys(texts), ...list.map((i) => i.source?.path ?? "")]);
+      const name = noteFileName(title);
+      for (let k = 1; ; k++) {
+        const p = `${project ? `${project}/` : ""}${k === 1 ? name : `${name} ${k}`}.md`;
+        if (!taken.has(p)) return p;
+      }
+    },
     async remove(d) {
       const series = d.id.replace(/~\d{4}-\d{2}-\d{2}$/, "");
       const k = list.findIndex((x) => x.id === d.id || x.id === series);
@@ -189,6 +201,7 @@ export function apiStore(): CalendarStore {
     update: (u) => api.calendar.update(u),
     duplicate: (d) => api.calendar.duplicate(d),
     create: (c) => api.calendar.create(c),
+    freeName: async (project, title) => (await api.calendar.freeName(project, title)).path,
     remove: (d) => api.calendar.delete(d),
     restore: (u) => api.calendar.restore(u),
     source: (id) => api.calendar.source(id),

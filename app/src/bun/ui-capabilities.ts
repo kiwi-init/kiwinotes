@@ -191,6 +191,7 @@ export interface CapabilityDeps {
     | "onExternalMoves" | "existing" | "tags" | "templates" | "notesContaining" | "onOtherFiles" | "root"
     | "daily" | "createFromLink" | "unlinkedMentions" | "linkMentions" | "trashList" | "trashEmpty" | "locateFile" | "embed"
     | "getCanvas" | "saveCanvas" | "createCanvas" | "renameCanvas" | "readFile" | "saveFile" | "createFile" | "deleteFile" | "renameFile"
+    | "freeNotePath"
   > &
     // O inode de cada nota (spec #9874): sem ele (os vaults de mentira), o projeto só segue o que o watcher viu. Sem o
     // `folderList` (spec #12918), o `notes.folders` tira as pastas do `list()`. Sem o `saveFileBytes` (T21107), a planilha e o docx (T21152) não gravam.
@@ -1757,6 +1758,10 @@ export function uiCapabilities(deps: CapabilityDeps,
     "calendar.create": async (args) => {
       const a = fields(args, "calendar.create", ["kind", "title", "project", "start", "end", "allDay", "notify", "repeat", "undo"]);
       return cal(() => calendar.create(a as unknown as CalendarCreate));
+    },
+    "calendar.freeName": async (args) => {
+      const a = fields(args, "calendar.freeName", ["project", "title"]);
+      return cal(() => calendar.freeName({ project: (a.project ?? null) as string | null, title: a.title as string }));
     },
     "calendar.update": async (args) => {
       const a = fields(args, "calendar.update", ["id", "title", "start", "end", "allDay", "done", "notify", "kind", "repeat", "only", "project", "text", "undo"]);

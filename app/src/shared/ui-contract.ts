@@ -372,7 +372,9 @@ export type { NoteModel };
 //   Calendário seguir o sistema. Só acréscimo.
 // 1.117.0 (T36278, spec #34706): desfazer o criar. O `calendar.create` ganha o `undo`: com `true`, o item volta com o
 //   Desfazer, como no `calendar.update` (a linha nova sai; a nota que nasceu na ação vai para a lixeira). Só acréscimo.
-export const UI_CONTRACT_VERSION = "1.117.0";
+// 1.118.0 (T36556, #517): o `calendar.freeName` novo diz o arquivo que o tipo Nota do `calendar.create` escreveria
+//   agora (`Plano 2.md` quando a `Plano.md` já existe), para o rodapé do "+ Novo". Não cria nada. Só acréscimo.
+export const UI_CONTRACT_VERSION = "1.118.0";
 
 /** A voz do Kiwi pelo ElevenLabs nos Ajustes (T31628): só se há chave, nunca ela. */
 export interface ElevenLabsStatus {
@@ -813,6 +815,12 @@ export interface UiCapabilities {
    * tipo `note`. E_NOT_FOUND num projeto que não existe.
    */
   "calendar.create": { args: CalendarCreate; result: CalendarUpdated };
+  /**
+   * O arquivo que o tipo `note` do `calendar.create` escreveria agora (1.118.0, T36556): `<projeto>/<título>.md`, ou
+   * com " 2", " 3"… quando o nome já existe. Não cria nada. E_NOT_FOUND num projeto que não existe; E_BAD_ARGS num título
+   * que o `create` recusa.
+   */
+  "calendar.freeName": { args: { project: string | null; title: string }; result: { path: string } };
   /**
    * Muda um item: só a linha dele na nota, pela versão. A linha que mudou de lugar é achada pelo texto; a que sumiu ou
    * mudou dá E_CONFLICT (leia de novo). E_READONLY numa reunião gravada.
@@ -1523,6 +1531,7 @@ export const UI_CAPABILITIES = [
   "calendar.items",
   "calendar.search",
   "calendar.create",
+  "calendar.freeName",
   "calendar.update",
   "calendar.duplicate",
   "calendar.delete",

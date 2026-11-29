@@ -99,6 +99,7 @@ const notesStub = {
   linkMentions: async () => null as never,
   trashList: () => ({ items: [] }),
   trashEmpty: async () => ({ trashed: 0 }),
+  freeNotePath: async (folder: string, title: string) => `${folder ? `${folder}/` : ""}${title}.md`,
 };
 
 function fakeDeps() {
