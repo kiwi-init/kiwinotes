@@ -25,7 +25,7 @@ import type { AliasWarning } from "../store/aliasCheck.ts";
 import type { DictionaryTerm } from "../store/dictionary.ts";
 import type { HistoryEntry, HistoryPage } from "../store/history.ts";
 import type { SystemClock } from "./system-clock.ts";
-import type { CalendarCreate, CalendarDelete, CalendarDuplicate, CalendarItem, CalendarItems, CalendarSearchResult, CalendarSource, CalendarUndo, CalendarUpdate, CalendarUpdated } from "./calendar.ts";
+import type { CalendarCreate, CalendarDelete, CalendarDuplicate, CalendarItems, CalendarSearchResult, CalendarSource, CalendarUndo, CalendarUpdate, CalendarUpdated } from "./calendar.ts";
 import type { HomePending, HomeToday, HomeWeek } from "./home.ts";
 import type { AgentMeetingSettings, AppSettings } from "../store/settings.ts";
 import type { Snippet } from "../store/snippets.ts";
@@ -370,7 +370,9 @@ export type { NoteModel };
 //   só na barra: o balão do canto, o gato e o gato da área de trabalho não a repetem. Só acréscimo.
 // 1.116.0 (T34771, spec #34706): o `app.clock` novo diz a hora (12 h ou 24 h) e o dia que abre a semana do macOS, para o
 //   Calendário seguir o sistema. Só acréscimo.
-export const UI_CONTRACT_VERSION = "1.116.0";
+// 1.117.0 (T36278, spec #34706): desfazer o criar. O `calendar.create` ganha o `undo`: com `true`, o item volta com o
+//   Desfazer, como no `calendar.update` (a linha nova sai; a nota que nasceu na ação vai para a lixeira). Só acréscimo.
+export const UI_CONTRACT_VERSION = "1.117.0";
 
 /** A voz do Kiwi pelo ElevenLabs nos Ajustes (T31628): só se há chave, nunca ela. */
 export interface ElevenLabsStatus {
@@ -810,7 +812,7 @@ export interface UiCapabilities {
    * Cria um item: uma linha em `<projeto>/Pendências.md` (ou `Calendário.md` na raiz), ou uma nota com `agenda:` no
    * tipo `note`. E_NOT_FOUND num projeto que não existe.
    */
-  "calendar.create": { args: CalendarCreate; result: CalendarItem };
+  "calendar.create": { args: CalendarCreate; result: CalendarUpdated };
   /**
    * Muda um item: só a linha dele na nota, pela versão. A linha que mudou de lugar é achada pelo texto; a que sumiu ou
    * mudou dá E_CONFLICT (leia de novo). E_READONLY numa reunião gravada.

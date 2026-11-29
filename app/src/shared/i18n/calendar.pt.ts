@@ -200,6 +200,7 @@ export const ptCalendar = {
   "calendar.act.edit": "editar “{title}”",
   "calendar.act.delete": "apagar “{title}”",
   "calendar.act.duplicate": "duplicar “{title}”",
+  "calendar.act.create": "criar “{title}”",
   "calendar.duplicated": "Duplicado: “{title}”. A cópia está logo abaixo, na mesma nota.",
   "calendar.edit.duplicate": "Duplicar",
   "calendar.edit.duplicateKey": "Duplicar (⌘D)",

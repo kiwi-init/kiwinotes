@@ -203,6 +203,7 @@ export const enCalendar: { readonly [K in keyof typeof ptCalendar]: Entry } = {
   "calendar.act.edit": "edit “{title}”",
   "calendar.act.delete": "delete “{title}”",
   "calendar.act.duplicate": "duplicate “{title}”",
+  "calendar.act.create": "create “{title}”",
   "calendar.duplicated": "Duplicated: “{title}”. The copy is right below it, in the same note.",
   "calendar.edit.duplicate": "Duplicate",
   "calendar.edit.duplicateKey": "Duplicate (⌘D)",

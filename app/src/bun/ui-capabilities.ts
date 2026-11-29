@@ -1755,7 +1755,7 @@ export function uiCapabilities(deps: CapabilityDeps,
       return cal(() => calendar.search({ query: a.query as string }));
     },
     "calendar.create": async (args) => {
-      const a = fields(args, "calendar.create", ["kind", "title", "project", "start", "end", "allDay", "notify", "repeat"]);
+      const a = fields(args, "calendar.create", ["kind", "title", "project", "start", "end", "allDay", "notify", "repeat", "undo"]);
       return cal(() => calendar.create(a as unknown as CalendarCreate));
     },
     "calendar.update": async (args) => {

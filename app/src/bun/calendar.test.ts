@@ -1325,6 +1325,59 @@ describe("desfazer, refazer e duplicar (T34767, régua 1.12 e 11.6)", () => {
     expect(await code(cal.update({ id: r.id, end: "2026-11-27T15:30", undo: "sim" as unknown as boolean }))).toBe("E_BAD_ARGS");
   });
 
+  test("criar (T36278): o Desfazer tira a linha nova e não mexe no resto; o Refazer a põe de volta", async () => {
+    const { cal, read } = await open({ "Projeto X/Pendências.md": PROJETO });
+    const P = "Projeto X/Pendências.md";
+    const made = await cal.create({ kind: "task", title: "Mandar a proposta", project: "Projeto X", start: "2026-11-30T10:00", undo: true });
+    const after = read(P);
+    expect(after).toBe(`${PROJETO}- [ ] Mandar a proposta @ 2026-11-30 10:00\n`);
+    expect(made.undo?.length).toBe(1);
+    expect(made.undo![0]!).toMatchObject({ id: made.id, path: P });
+    await undoAll(cal, made.undo!);
+    expect(read(P)).toBe(PROJETO);
+    expect(await find(cal, "2026-11-30", "Mandar a proposta")).toBeUndefined();
+    await redoAll(cal, made.undo!);
+    expect(read(P)).toBe(after);
+    expect((await find(cal, "2026-11-30", "Mandar a proposta")).id).toBe(made.id);
+  });
+
+  test("criar numa nota que ainda não existe, e a nota com agenda: o Desfazer a leva à lixeira, e o Refazer a traz (T36278)", async () => {
+    const { cal, read } = await open({ "Casa/Rotina.md": "# Rotina\n" });
+    const has = (rel: string) => {
+      try {
+        read(rel);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    for (const c of [
+      { kind: "reminder" as const, title: "Regar as plantas", project: "Casa", start: "2026-11-30T08:00", note: "Casa/Pendências.md" },
+      { kind: "task" as const, title: "Devolver o livro", project: null, start: "2026-11-30", note: "Calendário.md" },
+      { kind: "note" as const, title: "Pauta da reunião", project: "Casa", start: "2026-11-30T15:00", note: "Casa/Pauta da reunião.md" },
+    ]) {
+      const { note, ...args } = c;
+      const made = await cal.create({ ...args, undo: true });
+      const after = read(note);
+      expect(made.undo).toEqual([expect.objectContaining({ id: made.id, path: note, gone: "removed" })]);
+      await undoAll(cal, made.undo!);
+      expect(has(note)).toBe(false);
+      expect(await find(cal, "2026-11-30", c.title)).toBeUndefined();
+      await redoAll(cal, made.undo!);
+      expect(read(note)).toBe(after);
+      expect(await find(cal, "2026-11-30", c.title)).toBeDefined();
+    }
+    expect(read("Casa/Rotina.md")).toBe("# Rotina\n");
+  });
+
+  test("sem undo, o create volta só o item; undo que não é true ou false é recusado (T36278)", async () => {
+    const { cal } = await open({ "Projeto X/Pendências.md": PROJETO });
+    const r = await cal.create({ kind: "task", title: "Mandar a proposta", project: "Projeto X", start: "2026-11-30T10:00" });
+    expect("undo" in r).toBe(false);
+    expect("undo" in (await cal.create({ kind: "task", title: "Outra", start: "2026-11-30T11:00", undo: false }))).toBe(false);
+    expect(await code(cal.create({ kind: "task", title: "Mais uma", start: "2026-11-30T12:00", undo: "sim" as unknown as boolean }))).toBe("E_BAD_ARGS");
+  });
+
   test("mudar de projeto grava duas notas: o Desfazer volta as duas, do fim ao começo, e o Refazer refaz as duas", async () => {
     const { cal, read } = await open({ "Projeto X/Planejamento.md": PROJETO, "Projeto Y/Pendências.md": "# Projeto Y\n" });
     const it = await find(cal, "2026-11-27", "Revisar o orçamento");
