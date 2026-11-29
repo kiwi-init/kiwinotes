@@ -88,6 +88,7 @@ describe("catálogo", () => {
     "editor.callout.bug": "o nome do tipo do Obsidian",
     "agent.voice.provider.option.elevenLabs": "o nome do serviço",
     "calendar.view.agenda": "palavra igual nas duas",
+    "calendar.keys.agenda": "palavra igual nas duas (a tecla A, T34762)",
     "calendar.tab.item": "palavra igual nas duas",
     "calendar.more": "só o parâmetro",
     "calendar.notify.otherHint": "exemplos de antecedência, com as unidades que valem nas duas (m, h, d)",
