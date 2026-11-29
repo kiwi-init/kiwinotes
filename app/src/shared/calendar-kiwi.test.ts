@@ -79,15 +79,37 @@ describe("a sugestão da vez", () => {
 
   test("o item de vários dias ainda em andamento não ficou para trás; acabado, sim (T34758)", () => {
     // A pintura de terça a sexta, numa quinta: em andamento.
-    expect(suggestion([item({ title: "Pintar a cerca", start: "2026-11-24", end: "2026-11-27" })], NOW, "pt")?.rule).not.toBe("overdue");
+    // Nem atrasado nem prazo: o aviso seria para uma hora que já passou. Nada a sugerir.
+    expect(suggestion([item({ title: "Pintar a cerca", start: "2026-11-24", end: "2026-11-27" })], NOW, "pt")).toBeNull();
     // O plantão das 14h às 16h, às 15h: em andamento; o das 10h às 14h30, já acabou.
-    expect(suggestion([item({ title: "Plantão", start: "2026-11-26T14:00", end: "2026-11-26T16:00" })], NOW, "pt")?.rule).not.toBe("overdue");
-    expect(suggestion([item({ title: "Plantão", start: "2026-11-25T22:00", end: "2026-11-26T16:00" })], NOW, "pt")?.rule).not.toBe("overdue");
+    expect(suggestion([item({ title: "Plantão", start: "2026-11-26T14:00", end: "2026-11-26T16:00" })], NOW, "pt")).toBeNull();
+    expect(suggestion([item({ title: "Plantão", start: "2026-11-25T22:00", end: "2026-11-26T16:00" })], NOW, "pt")).toBeNull();
+    // A pintura de domingo a quarta, numa segunda às 10h, e o plantão das 22h às 2h, à 1h, em pt e en.
+    const monday = startMs("2026-11-23T10:00");
+    const night = startMs("2026-11-26T01:00");
+    for (const locale of ["pt", "en"] as const) {
+      expect(suggestion([item({ title: "Pintar a cerca", start: "2026-11-22", end: "2026-11-25" })], monday, locale)).toBeNull();
+      expect(suggestion([item({ title: "Plantão", start: "2026-11-25T22:00", end: "2026-11-26T02:00" })], night, locale)).toBeNull();
+    }
     expect(suggestion([item({ title: "Revisão", start: "2026-11-26T10:00", end: "2026-11-26T14:30" })], NOW, "pt")?.rule).toBe("overdue");
     // A pintura de segunda a quarta, numa quinta: acabou, e a barra inteira passa para amanhã.
     const done = suggestion([item({ title: "Pintar a cerca", start: "2026-11-23", end: "2026-11-25" })], NOW, "pt")!;
     expect(done.rule).toBe("overdue");
     expect(done.accept.patch).toEqual({ start: "2026-11-27" });
+  });
+
+  test("a atrasada de vários dias diz o dia e a hora do fim, não os do começo (T34758)", () => {
+    // A pintura de domingo a terça, numa quinta: ficou para trás na terça.
+    const paint = [item({ title: "Pintar a cerca", start: "2026-11-22", end: "2026-11-24" })];
+    expect(suggestion(paint, NOW, "pt")!.text).toBe("“Pintar a cerca” ficou para trás desde terça. Quer que eu passe para amanhã?");
+    expect(suggestion(paint, NOW, "en")!.text).toBe("“Pintar a cerca” has been overdue since Tuesday. Want me to move it to tomorrow?");
+    // O plantão das 22h de ontem às 2h de hoje, às 15h: era hoje, 2h.
+    const shift = [item({ title: "Plantão", start: "2026-11-25T22:00", end: "2026-11-26T02:00" })];
+    expect(suggestion(shift, NOW, "pt")!.text).toBe("“Plantão” era hoje, 2h, e ficou para trás. Quer que eu passe para amanhã, 9h?");
+    expect(suggestion(shift, NOW, "en")!.text).toBe("“Plantão” was due today, 2 AM. Want me to move it to tomorrow, 9 AM?");
+    // O das 20h de terça à 1h de quarta, numa quinta: desde ontem (a quarta do fim), não desde terça.
+    const late = [item({ title: "Revisão", start: "2026-11-24T20:00", end: "2026-11-25T01:00" })];
+    expect(suggestion(late, NOW, "pt")!.text).toBe("“Revisão” ficou para trás desde ontem. Quer que eu passe para amanhã, 9h?");
   });
 
   test("a reunião gravada (só leitura) nunca é sugestão", () => {
