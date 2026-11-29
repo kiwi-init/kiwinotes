@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type Page, webkit } from "playwright-core";
+import { ifDark } from "./calendar-dark";
 import { request } from "./cli";
 import { day, pageClock, todayEnv, todayQuery } from "./calendar-today";
 import { openWindow, type UiContext } from "./ui-page";
@@ -62,9 +63,10 @@ try {
   await invoke("notes.create", { folder: "Projeto X", title: "Pendências", content: `# Pendências\n\n- [ ] Revisar o orçamento @ ${day(0)} 10:00-11:30\n- [ ] Ligar para a Ana @ ${day(0)} 14:00-15:00\n` });
   await invoke("settings.set", { kiwicat: { overlay: false, show: true } });
 
-  for (const lang of ["pt", "en"] as const) {
+  // O pt no claro e o en no escuro, como os outros roteiros do Calendário (régua 8.2).
+  for (const [lang, theme] of [["pt", "light"], ["en", "dark"]] as const) {
     await invoke("settings.set", { language: lang });
-    const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme: "light", width: 1300, height: 800, motion: false, browser: "webkit", ...pageClock, query: { section: "calendar", ...todayQuery } });
+    const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme, width: 1300, height: 800, motion: false, browser: "webkit", ...pageClock, query: { section: "calendar", ...todayQuery } });
     const p = w.page;
     try {
       await p.waitForSelector(`${pane}:not([hidden]) .kn-cal[data-view="week"]`);
@@ -78,6 +80,7 @@ try {
       await p.waitForSelector(`${pane} .kn-cal-card[data-editing]`);
       await p.waitForFunction((s) => !!document.activeElement?.closest(s), `${pane} .kn-cal-card .kn-cal-editor`);
       await p.screenshot({ path: join(out, `${lang}-editando.png`) });
+      { const dark = await ifDark(p, theme, pane, `${lang}: o Dia com o cartão editando`); if (dark) checks.push(dark); }
       await p.keyboard.press("Escape");
       await gone(p, `${lang}: Esc editando`);
       assert.match(await focusedItem(p), /Revisar o orçamento/, `${lang}: o foco não voltou ao item`);
