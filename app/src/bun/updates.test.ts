@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -19,6 +19,7 @@ import {
   updatesOff,
   updatesView,
   verifyPrepared,
+  verifyUpdateApp,
   verifyUpdateTar,
   type LocalInfo,
   type UpdateCheck,
@@ -741,5 +742,79 @@ describe("verifyPrepared: a pasta preparada do Electrobun 2026.11.5 ou o tar (#2
       const so = path.join(dir, "so.prepared-bbbb");
       mkdirSync(path.join(so, "Contents"), { recursive: true });
       expect(verifyPrepared(so, { hash: "bbbb" }, adHoc)).toBe("the prepared update has 1 items, not 1 app");
+    }));
+});
+
+/**
+ * A árvore que o helper nativo de verdade deixa (T36714, spec #35624). A fixture não é montada à mão: o
+ * `scripts/update-rehearsal.ts --record` a grava do `--prepare-update` do Electrobun do pin. Os testes de antes
+ * montavam a pasta pela leitura do código do Electrobun, e foi assim que a 2026.11.16 recusou a 2026.11.17 (#521).
+ */
+describe("verifyPrepared na árvore gravada do helper real (T36714)", () => {
+  const recorded = JSON.parse(readFileSync(path.join(import.meta.dirname, "..", "..", "test", "fixtures", "electrobun-prepared.json"), "utf8")) as {
+    electrobun: string;
+    stage: string[];
+    contents: string[];
+    resources: string[];
+  };
+  const adHoc = (cmd: string, args: string[]) => {
+    const swapped = args.map((a) => (a.startsWith("=anchor") ? '=identifier "app.kiwinotes.desktop"' : a));
+    const r = spawnSync(cmd, swapped, { encoding: "utf8" });
+    return { code: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() };
+  };
+  /** O verificador da 2026.11.16 e da 2026.11.17 (o `verifyPrepared` antes do #523): a pasta conferida como o app. */
+  const verifyPreparedDe1117 = (prepared: string, hash: string) => verifyUpdateApp(prepared, { hash }, adHoc);
+  /** A pasta preparada com os itens da fixture, e o app de `makeApp` no lugar do item gravado. */
+  const fromRecording = (dir: string) => {
+    makeApp(dir);
+    const stage = path.join(dir, "Kiwi Notes.app.prepared-bbbb");
+    mkdirSync(stage);
+    for (const item of recorded.stage) spawnSync("ditto", [path.join(dir, "stage", "Kiwi Notes.app"), path.join(stage, item)]);
+    return stage;
+  };
+
+  test("a fixture é do Electrobun do pin: trocou o Electrobun, rode o ensaio de novo e grave a árvore", () => {
+    const pin = JSON.parse(readFileSync(path.join(import.meta.dirname, "..", "..", "hutch-pin.json"), "utf8")) as { electrobun: string };
+    expect(recorded.electrobun).toBe(pin.electrobun);
+    // O que o helper gravou: um item só, o .app, com o version.json dentro dele, e não na pasta.
+    expect(recorded.stage).toEqual(["Kiwi Notes.app"]);
+    expect(recorded.contents).toContain("Resources");
+    expect(recorded.resources).toContain("version.json");
+  });
+
+  test("o verificador da main aceita a árvore gravada, e o da 11.16 e da 11.17 recusa (#521)", () =>
+    withDir(async (dir) => {
+      const stage = fromRecording(dir);
+      expect(verifyPrepared(stage, { hash: "bbbb" }, adHoc)).toBeNull();
+      expect(verifyPreparedDe1117(stage, "bbbb")).toBe("the update has no readable version.json");
+    }));
+
+  test("o AppUpdates oferece a versão preparada na árvore gravada, pelo registro 2", () =>
+    withDir(async (dir) => {
+      const stage = fromRecording(dir);
+      const appData = path.join(dir, "appdata");
+      mkdirSync(path.join(appData, "self-extraction"), { recursive: true });
+      writeFileSync(
+        path.join(appData, "self-extraction", ".electrobun-prepared-update.json"),
+        JSON.stringify({ schema_version: 2, hash: "bbbb", version: "0.2.0", staging_path: stage }),
+      );
+      let info: UpdateCheck = { version: "", hash: "", updateAvailable: false, updateReady: false, error: "" };
+      const updater: UpdaterApi = {
+        getLocalInfo: async () => INFO,
+        checkForUpdate: async () => (info = { version: "0.2.0", hash: "bbbb", updateAvailable: true, updateReady: false, error: "" }),
+        downloadUpdate: async () => void (info = { ...info, updateReady: true }),
+        applyUpdate: async () => {},
+        updateInfo: () => info,
+        appDataFolder: async () => appData,
+      };
+      const ok = new AppUpdates({ updater, env: {}, log: () => {}, verify: (p, e) => verifyPrepared(p, e, adHoc) });
+      expect(await ok.check()).toEqual({ kind: "ready", version: "0.2.0", hash: "bbbb" });
+      // Com o verificador da 11.17, a mesma pasta é recusada e apagada: o erro do #521.
+      const logs: string[] = [];
+      info = { version: "", hash: "", updateAvailable: false, updateReady: false, error: "" };
+      const old = new AppUpdates({ updater, env: {}, log: (m) => logs.push(m), verify: (p, e) => verifyPreparedDe1117(p, e.hash) });
+      expect((await old.check()).kind).toBe("idle");
+      expect(logs.some((m) => m.includes("refused update 0.2.0 (bbbb): the update has no readable version.json"))).toBe(true);
+      expect(existsSync(stage)).toBe(false);
     }));
 });

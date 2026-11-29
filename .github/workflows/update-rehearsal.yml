@@ -1,0 +1,153 @@
+# O ensaio do atualizador com a assinatura Developer ID real (T36714, spec #35624, #544). Antes do tag, prova num runner
+# macOS que a última versão publicada (a que está instalada) baixa, prepara, confere e aplica a versão da `main`:
+#
+# - o build e a assinatura são os do release (`bun run build` e `scripts/release.ts`), com os mesmos segredos, só aqui
+#   dentro. A versão é a do próximo release como pré-versão (`2026.11.18-ensaio`), e o build sai sem feed;
+# - o `scripts/update-rehearsal.ts` instala a última versão num HOME temporário, serve a versão nova em
+#   `http://127.0.0.1`, roda o `AppUpdates` e o `verifyPrepared` de verdade com o requisito do Developer ID, e faz o
+#   `--apply-update`, que troca e reabre o app. No runner, isso não aparece na tela de ninguém;
+# - **nada é publicado**: nenhum release, tag ou feed, e o `latest` não muda. O app assinado fica como artifact por 1 dia.
+#
+# Só pelo "Run workflow", e quem dispara é o lead (#36719). O `release.yml` não muda: o bloco do keychain é o dele, linha
+# por linha, e o `scripts/update-rehearsal.test.ts` barra se os dois divergirem.
+
+name: update-rehearsal
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-rehearsal
+  cancel-in-progress: false
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.hutch
+          key: hutch-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/hutch-pin.json') }}
+
+      # As mesmas chaves do release.yml: o ensaio restaura o helper e a voz do cache da `main`.
+      - name: Swift toolchain id
+        id: swift
+        run: echo "id=$({ xcodebuild -version; swift --version 2>&1 | head -1; } | shasum | cut -c1-12)" >> "$GITHUB_OUTPUT"
+
+      - name: Helper cache
+        id: helper
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: app/.helper
+          key: helper-${{ runner.os }}-${{ runner.arch }}-${{ steps.swift.outputs.id }}-${{ hashFiles('native/Package.swift', 'native/Package.resolved', 'native/Sources/**', 'app/scripts/build-helper.ts') }}
+
+      - name: Voice cache
+        id: voice
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: app/.voice
+          key: voice-${{ runner.os }}-${{ runner.arch }}-${{ steps.swift.outputs.id }}-${{ hashFiles('native-voice/Package.swift', 'native-voice/Package.resolved', 'native-voice/Sources/**', 'native-voice/.swiftpm/**', 'app/scripts/build-voice.ts') }}
+
+      - name: Electrobun toolchain
+        timeout-minutes: 5
+        run: for i in 1 2 3; do bun run prepare:eb && exit 0; echo "electrobun prepare failed ($i of 3)"; [ "$i" -lt 3 ] && sleep 20; done; exit 1
+
+      # A versão nova: a da última publicada, um número acima, como pré-versão. Nunca a de um release.
+      - name: Rehearsal version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          version=$(bun scripts/update-rehearsal.ts version "${latest#v}")
+          echo "latest $latest, rehearsal $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        env:
+          KIWI_HELPER_CACHED: ${{ steps.helper.outputs.cache-hit == 'true' && '1' || '' }}
+          KIWI_VOICE_CACHED: ${{ steps.voice.outputs.cache-hit == 'true' && '1' || '' }}
+          # Sem feed: um app de ensaio nunca busca atualização.
+          KIWI_UPDATE_URL: ""
+          KIWI_VERSION: ${{ steps.version.outputs.version }}
+        run: bun run build
+
+      - name: Sign and notarize, like the release
+        shell: bash
+        env:
+          MAC_CERT_P12_BASE64: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          [ -n "$MAC_CERT_P12_BASE64" ] && [ -n "$APPLE_API_KEY_P8" ] || { echo "the rehearsal needs the signing and notary secrets"; exit 1; }
+          kc="$RUNNER_TEMP/kiwinotes-signing.keychain-db"
+          kcpass=$(openssl rand -base64 32)
+          security create-keychain -p "$kcpass" "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p "$kcpass" "$kc"
+          printf '%s' "$MAC_CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$MAC_CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security -f pkcs12 \
+            || { echo "the certificate didn't import: check MAC_CERT_P12_BASE64 and MAC_CERT_PASSWORD"; exit 1; }
+          rm -f "$RUNNER_TEMP/cert.p12"
+          # O intermediário Developer ID G2 da Apple (o que assina o certificado do jow), do repo e conferido pelo
+          # SHA-256: sem depender da rede. Baixar derrubou o run do tag v0.1.0-rc1 (curl: (6), run 41744305634), e o
+          # sistema só tem o G1 (#1699), então ele não pode faltar.
+          echo "f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a  build-config/DeveloperIDG2CA.cer" | shasum -a 256 -c - \
+            || { echo "build-config/DeveloperIDG2CA.cer isn't Apple's Developer ID G2 intermediate"; exit 1; }
+          security import build-config/DeveloperIDG2CA.cer -k "$kc" -T /usr/bin/codesign || true
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kcpass" "$kc" > /dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          ids=$(security find-identity -v -p codesigning "$kc")
+          [[ "$ids" == *"Developer ID Application"* ]] \
+            || { echo "no Developer ID Application identity in the certificate (export it from My Certificates, with its key)"; exit 1; }
+          printf '%s' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/apple-api-key.p8"
+          export EB_SIGN_KEYCHAIN="$kc" APPLE_API_KEY="$RUNNER_TEMP/apple-api-key.p8"
+          unset MAC_CERT_P12_BASE64 MAC_CERT_PASSWORD APPLE_API_KEY_P8
+          bun scripts/release.ts artifacts out
+
+      - name: Clean up the keychain and the key
+        if: always()
+        shell: bash
+        run: |
+          security delete-keychain "$RUNNER_TEMP/kiwinotes-signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/apple-api-key.p8"
+
+      # O ensaio: a última publicada, instalada num HOME temporário, atualiza para a versão assinada acima, com o
+      # requisito do Developer ID de verdade e o --apply-update.
+      - name: Update rehearsal
+        # bash com pipefail: o tee não esconde a falha do ensaio.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/update-rehearsal.ts --from latest --to out --apply 2>&1 | tee out/update-rehearsal.log
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: update-rehearsal-mac
+          retention-days: 1
+          path: |
+            app/out/*.tar.zst
+            app/out/*-update.json
+            app/out/update-rehearsal.log
+          if-no-files-found: warn
