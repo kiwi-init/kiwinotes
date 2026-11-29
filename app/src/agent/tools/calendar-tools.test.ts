@@ -232,9 +232,20 @@ describe("a ferramenta única", () => {
       "remind me on the 5th to renew the insurance",
     ])
       expect(tools(t), t).toEqual(expect.arrayContaining(["calendar_create", "calendar_update"]));
+    // O "lembre-me de …" sem dia também (o "-me" antes do "de").
+    expect(tools("lembre-me de ligar para a Ana")).toContain("calendar_create");
     // O lembrar sem dia nem hora segue sem o cartão.
     expect(tools("você lembra o nome da nota de ideias?")).not.toContain("calendar_create");
     expect(tools("lembra o que eu escrevi sobre o Projeto X")).not.toContain("calendar_create");
+    // A pergunta sobre o passado com um dia não é pedido de lembrete (rodada 1): nem o cartão, nem a linha do Kiwi.
+    for (const t of [
+      "você lembra o que eu escrevi na quinta?",
+      "lembra da reunião de sexta? resume pra mim",
+      "lembrei agora que amanhã tem prova, resume a nota de estudos",
+      "remind yourself of the Projeto X note from Monday and summarize it",
+      "me lembra o que eu escrevi na quinta?",
+    ])
+      expect(tools(t), t).not.toContain("calendar_create");
   });
 
   test("o caminho de cada id", () => {
