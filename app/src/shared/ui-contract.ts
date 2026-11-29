@@ -24,6 +24,7 @@ import type { OpenTarget } from "./file-view.ts";
 import type { AliasWarning } from "../store/aliasCheck.ts";
 import type { DictionaryTerm } from "../store/dictionary.ts";
 import type { HistoryEntry, HistoryPage } from "../store/history.ts";
+import type { SystemClock } from "./system-clock.ts";
 import type { CalendarCreate, CalendarDelete, CalendarDuplicate, CalendarItem, CalendarItems, CalendarSearchResult, CalendarSource, CalendarUndo, CalendarUpdate, CalendarUpdated } from "./calendar.ts";
 import type { HomePending, HomeToday, HomeWeek } from "./home.ts";
 import type { AgentMeetingSettings, AppSettings } from "../store/settings.ts";
@@ -367,7 +368,9 @@ export type { NoteModel };
 // 1.115.0 (T35285, spec #34706, ponto 7): de onde veio o pedido. O `agent.ask` aceita o `origin` ("calendar": a barra
 //   "Peça ao Kiwi" do Calendário), e cada `agent.turn` daquele pedido sai com ele. A resposta de um pedido da barra fica
 //   só na barra: o balão do canto, o gato e o gato da área de trabalho não a repetem. Só acréscimo.
-export const UI_CONTRACT_VERSION = "1.115.0";
+// 1.116.0 (T34771, spec #34706): o `app.clock` novo diz a hora (12 h ou 24 h) e o dia que abre a semana do macOS, para o
+//   Calendário seguir o sistema. Só acréscimo.
+export const UI_CONTRACT_VERSION = "1.116.0";
 
 /** A voz do Kiwi pelo ElevenLabs nos Ajustes (T31628): só se há chave, nunca ela. */
 export interface ElevenLabsStatus {
@@ -470,6 +473,11 @@ export interface UiCapabilities {
    * (a do macOS, lida uma vez ao abrir). Para trocar: `settings.set {language}`.
    */
   "app.locale": { args: Record<string, never>; result: AppLocale };
+  /**
+   * A hora e a semana do macOS (1.116.0, T34771): `hour12` (12 h ou 24 h) e `weekStart` (0 é domingo… 6 é sábado). O
+   * ajuste da pessoa ganha; sem ele, vale a região. Lido uma vez por processo, só com `defaults read`.
+   */
+  "app.clock": { args: Record<string, never>; result: SystemClock };
   /**
    * "Salvar diagnóstico" (1.25.0, T5350): um .txt com versões, permissões (só o estado), STT, quedas e o fim do log, sem
    * texto nem áudio. No app vai para ~/Downloads e aparece no Finder; no headless, para <dados>/diagnostics.
@@ -1427,6 +1435,7 @@ export const UI_CAPABILITIES = [
   "setup.done",
   "app.about",
   "app.locale",
+  "app.clock",
   "diagnostics.save",
   "diagnostics.slowFrame",
   "updates.check",

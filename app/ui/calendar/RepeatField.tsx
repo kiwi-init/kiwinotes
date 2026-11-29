@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { CALENDAR_REPEATS, type CalendarRepeat, type CalendarRepeatPreset, isDay, REPEAT_LIMITS, type RepeatRule, repeatOfRule, repeatRule } from "../../src/shared/calendar.ts";
 import { useT } from "../src/i18n.ts";
+import { useClock, weekOrder } from "./clock.ts";
 import { repeatLabel, weekdayNames } from "./format.ts";
 
 type Mode = "" | CalendarRepeatPreset | "custom";
@@ -21,7 +22,6 @@ export interface RepeatState {
 }
 
 /** Os dias da semana, de segunda a domingo, como o `Date.getDay` (0 = domingo). */
-const MONDAY_FIRST = [1, 2, 3, 4, 5, 6, 0] as const;
 
 /** O dia da semana de um dia (0 = domingo); sem um dia certo, a segunda. */
 const weekdayOf = (day: string) => (isDay(day) ? new Date(`${day}T12:00`).getDay() : 1);
@@ -84,6 +84,7 @@ export function resync(memo: RepeatMemo, value: CalendarRepeat | null | undefine
 
 export function RepeatField({ value, onChange, day }: { /** `null`: não repete; `undefined`: o "Personalizar…" com algo faltando. */ value: CalendarRepeat | null | undefined; onChange(r: CalendarRepeat | null | undefined): void; day: string }) {
   const { t, locale } = useT();
+  useClock();
   const [s, setS] = useState<RepeatState>(() => stateOf(value ?? null, day));
   const [memo, setMemo] = useState<RepeatMemo>({ seen: value, sent: [] });
   if (value !== memo.seen) {
@@ -157,7 +158,7 @@ export function RepeatField({ value, onChange, day }: { /** `null`: não repete;
           </div>
           {rule.unit === "w" ? (
             <div className="kn-cal-repeat-days" role="group" aria-label={t("calendar.repeat.onDays")}>
-              {MONDAY_FIRST.map((wd, i) => (
+              {weekOrder().map((wd, i) => (
                 <button
                   type="button"
                   key={wd}

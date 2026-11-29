@@ -34,6 +34,7 @@ import { type AppSettings, MAX_PINNED, type SettingsPatch,
 } from "../store/settings.ts";
 import { filePath, folderPath, notePath, VaultError } from "../notes/paths.ts";
 import type { CalendarCreate, CalendarDelete, CalendarDuplicate, CalendarUndo, CalendarUpdate } from "../shared/calendar.ts";
+import { DEFAULT_CLOCK, type SystemClock } from "../shared/system-clock.ts";
 import { CalendarError, calendarService, type CalendarVault } from "./calendar.ts";
 import { type AttachmentData, type Attachments, attachmentsFolder,
 } from "../notes/attachments.ts";
@@ -153,6 +154,8 @@ export interface CapabilityDeps {
    * fica em português.
    */
   systemLanguages?(): readonly string[];
+  /** A hora e a semana do macOS (1.116.0, T34771). Sem isto (os testes), 24 h e a segunda. */
+  systemClock?(): SystemClock;
   /** O idioma do app mudou (1.104.0): o `app.localeChanged` para todas as janelas. Sem isto (testes), nada. */
   localeChanged?(locale: AppLocale): void;
   /** "Salvar diagnóstico" (T5350). Sem isto (testes), o `diagnostics.save` dá E_NO_DIAGNOSTICS. */
@@ -976,6 +979,10 @@ export function uiCapabilities(deps: CapabilityDeps,
     "app.locale": async (args) => {
       noArgs(args, "app.locale");
       return appLocale((await deps.settings.load()).language, deps.systemLanguages?.() ?? []);
+    },
+    "app.clock": (args) => {
+      noArgs(args, "app.clock");
+      return deps.systemClock?.() ?? DEFAULT_CLOCK;
     },
     "diagnostics.save": async (args) => {
       noArgs(args, "diagnostics.save");

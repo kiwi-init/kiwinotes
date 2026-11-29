@@ -39,6 +39,7 @@ import {
   viewRange,
   wideCoversGrid,
 } from "./model.ts";
+import { startClock, useClock } from "./clock.ts";
 import { calendarKey, VIEW_KEY } from "./keys.ts";
 import { GoToDate, KeysHelp } from "./KeySheets.tsx";
 import { ItemSearch } from "./Search.tsx";
@@ -164,7 +165,11 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
     setFilterState(f);
     writeFilter(filterStorage(), f);
   };
-  const range = useMemo(() => viewRange(view, anchor), [view, anchor]);
+  // A semana do sistema (T34771): o `app.clock` chega depois do 1º desenho, e a Semana e o Mês se refazem com ele.
+  const { weekStart } = useClock();
+  useEffect(() => void startClock(), []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const range = useMemo(() => viewRange(view, anchor), [view, anchor, weekStart]);
   const root = useRef<HTMLDivElement>(null);
   const side = useRef<HTMLDivElement>(null);
 
