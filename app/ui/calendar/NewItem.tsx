@@ -2,7 +2,6 @@
 // `<projeto>/Pendências.md`, ou `Calendário.md` na raiz sem projeto (o main decide, T32154). O tipo Nota vira uma nota
 // nova, `<projeto>/<título>.md`, e o rodapé diz essa (#492).
 
-import { nowOf } from "./source.ts";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { addDays, CALENDAR_KINDS, CALENDAR_NOTIFY, type CalendarCreate, type CalendarKind, type CalendarNotify, type CalendarRepeat, DEFAULT_NOTIFY, titleProblem } from "../../src/shared/calendar.ts";
@@ -10,6 +9,7 @@ import { noteFileName } from "../../src/shared/note-name.ts";
 import { useT } from "../src/i18n.ts";
 import type { Rect } from "./Detail.tsx";
 import { RepeatField } from "./RepeatField.tsx";
+import { nowOf } from "./source.ts";
 
 const inFolder = (project: string, name: string) => `${project ? `${project}/` : ""}${name}.md`;
 

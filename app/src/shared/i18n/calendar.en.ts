@@ -160,6 +160,7 @@ export const enCalendar: { readonly [K in keyof typeof ptCalendar]: Entry } = {
   "calendar.new.end": "Until",
   "calendar.new.allDay": "All day",
   "calendar.createdHidden": "“{title}” was created, but the filter hides it.",
+  "calendar.foundHidden": "“{title}” is hidden by the filter.",
   "calendar.showIt": "Show it",
   "calendar.new.create": "Create",
   "calendar.new.cancel": "Cancel",

@@ -116,6 +116,8 @@ export function spanOf(item: Pick<CalendarItem, "start" | "end" | "allDay">): { 
 
 /** Se o item aparece no dia (o que passa da meia-noite aparece nos dois). */
 export function onDay(item: Pick<CalendarItem, "start" | "end" | "allDay">, day: string): boolean {
+  // O item com hora e sem fim é um momento: os 30 min padrão de um das 23:45 não o levam ao dia seguinte (#533).
+  if (!item.allDay && !item.end) return item.start.slice(0, 10) === day;
   const { start, end } = spanOf(item);
   return start < toMs(addDays(day, 1)) && end > toMs(day);
 }

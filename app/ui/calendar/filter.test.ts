@@ -2,7 +2,7 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { FILTER_STORAGE_KEY, NO_FILTER, passes, readFilter, reveal, shownProjects, toggleAllProjects, toggleKind, toggleProject, writeFilter } from "./filter.ts";
+import { FILTER_STORAGE_KEY, hiddenNotice, NO_FILTER, passes, readFilter, reveal, shownProjects, toggleAllProjects, toggleKind, toggleProject, writeFilter } from "./filter.ts";
 
 const memory = () => {
   const m = new Map<string, string>();
@@ -65,6 +65,15 @@ test("o Mostrar do item recém-criado tira do filtro só o tipo e o projeto dele
   expect(passes(r, made)).toBe(true);
   // Sem projeto: só o tipo sai.
   expect(reveal({ kinds: ["task"], projects: ["Casa"] }, { kind: "task", project: null })).toEqual({ kinds: [], projects: ["Casa"] });
+});
+
+test("o aviso do item escondido: o recém-criado e o achado da busca; à mostra, nada (T34758)", () => {
+  const f = { kinds: [], projects: ["Projeto X"] };
+  const hit = { title: "Revisar o contrato", kind: "task", project: "Projeto X" } as const;
+  expect(hiddenNotice(f, hit, "found")).toEqual({ ...hit, why: "found" });
+  expect(hiddenNotice(f, hit, "created")?.why).toBe("created");
+  expect(hiddenNotice(f, { ...hit, project: "Casa" }, "found")).toBeNull();
+  expect(hiddenNotice(NO_FILTER, hit, "found")).toBeNull();
 });
 
 describe("o filtro guardado", () => {

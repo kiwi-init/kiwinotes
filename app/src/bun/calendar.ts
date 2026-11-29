@@ -733,7 +733,11 @@ export function calendarService(openSources: () => Promise<CalendarSources>, tod
       const note = await src.notes.get(u.path).catch(() => null);
       if (!note) throw new CalendarError("E_NOT_FOUND", `no note ${u.path}`);
       const lines = note.content.split("\n");
-      const fits = (i: number) => i <= lines.length && (u.prev === null ? i === 0 : lines[i - 1] === u.prev) && u.added.every((l, k) => lines[i + k] === l);
+      // A nota que acaba em \n deixa um "" de sobra no fim do split: não é uma linha em branco, e depois dele não é lugar.
+      // Senão a linha em branco de cima (o `prev` mais comum) batia com ele, e o trecho ia para depois do fim, sem o \n
+      // final, em vez de dar E_CONFLICT (T34758).
+      const end = note.content.endsWith("\n") ? lines.length - 1 : lines.length;
+      const fits = (i: number) => i <= end && (u.prev === null ? i === 0 : lines[i - 1] === u.prev) && u.added.every((l, k) => lines[i + k] === l);
       let i = fits(u.at) ? u.at : -1;
       if (i < 0) {
         // A nota andou: o lugar mais perto do de antes onde o trecho e a linha de cima ainda batem.

@@ -6,12 +6,12 @@ import "./calendar.css";
 
 import { type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { addDays, type CalendarItem, type CalendarItems, type CalendarKind, type CalendarNotify, type CalendarUndo, type CalendarUpdate, redoOf } from "../../src/shared/calendar.ts";
+import { addDays, type CalendarItem, type CalendarItems, type CalendarNotify, type CalendarUndo, type CalendarUpdate } from "../../src/shared/calendar.ts";
 import { kiwiFace } from "../notes/editor/kiwi-face.ts";
 import { useT } from "../src/i18n.ts";
 import { type DetailActions, HIDE_MS, HoverCard, PULSE_MS, type Rect, rectIn, WIDE_PX, WidePanel, type WideState } from "./Detail.tsx";
-import { actOf, cardHeld, editable, isOccurrence, pushStep, type Step, typing } from "./edit.ts";
-import { type CalendarFilter, filterStorage, passes, readFilter, reveal, shownProjects, toggleAllProjects, toggleKind, toggleProject, writeFilter } from "./filter.ts";
+import { actOf, applyStep, cardHeld, editable, isOccurrence, pushStep, type Step, typing } from "./edit.ts";
+import { type CalendarFilter, filterStorage, type HiddenNotice, hiddenNotice, passes, readFilter, reveal, shownProjects, toggleAllProjects, toggleKind, toggleProject, writeFilter } from "./filter.ts";
 import { periodTitle } from "./format.ts";
 import {
   ARROW_DIRS,
@@ -151,7 +151,7 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
     setNoticeInfo(info);
   };
   // O item recém-criado que o filtro esconde (régua 10.9): o aviso diz, e o "Mostrar" tira o filtro do tipo e do projeto dele.
-  const [hiddenNew, setHiddenNew] = useState<{ title: string; kind: CalendarKind; project: string | null } | null>(null);
+  const [hiddenNew, setHiddenNew] = useState<HiddenNotice | null>(null);
   const [face, setFace] = useState<string | null>(null);
   const [creating, setCreating] = useState<Creating | null>(null);
   // Cada abertura do "+ Novo" é um formulário novo: o clique noutro horário troca o dia e a hora dele.
@@ -321,6 +321,12 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
     addEventListener("resize", close);
     return () => removeEventListener("resize", close);
   }, [hovering]);
+  // O período ou a vista mudam (as setas, J e K, o deslizar, o Hoje, D, W, M e A): o cartão fecha. Ele era de um item
+  // que saiu da tela, e ficava por cima da semana nova (T34758).
+  useEffect(() => {
+    clearTimeout(hideTimer.current);
+    setHover(null);
+  }, [range.from, range.to]);
 
   const showCard = (item: CalendarItem, el: HTMLElement) => {
     if (quietFocus.current === item.id) return;
@@ -429,12 +435,12 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
     from.current = from.current.slice(0, -1);
     setUndo(null);
     try {
-      if (back) for (const u of [...s.undo].reverse()) await source.restore(u);
-      else for (const u of s.undo) await source.restore(redoOf(u));
+      await applyStep(s, back, (u) => source.restore(u));
       (back ? future : past).current.push(s);
       setNotice(t(back ? "calendar.history.undone" : "calendar.history.redone", { what: s.what }), true);
     } catch {
-      // A nota mudou naquele trecho: a mudança sai da pilha, e as de antes ficam.
+      // A nota mudou naquele trecho: a mudança sai da pilha, inteira (o applyStep volta o que já tinha entrado), e as de
+      // antes ficam.
       setNotice(t(back ? "calendar.undoFailed" : "calendar.redoFailed"));
     } finally {
       reload();
@@ -740,6 +746,8 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
     if (open) setOpen(null);
     const day = hit.start.slice(0, 10);
     if (day < range.from || day >= range.to) setAnchor(day);
+    // O achado que o filtro esconde abre no painel, mas não está na grade: o aviso diz por quê e tem o Mostrar (T34758).
+    setHiddenNew(hiddenNotice(filter, hit, "found"));
   };
   // Um efeito passivo: a folha que fechou devolve o foco no passivo dela, que o React roda antes deste.
   useEffect(() => {
@@ -1162,7 +1170,7 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
       ) : null}
       {hiddenNew ? (
         <div className="kn-cal-notice" role="status" data-hidden-new="">
-          {t("calendar.createdHidden", { title: hiddenNew.title })}
+          {t(hiddenNew.why === "found" ? "calendar.foundHidden" : "calendar.createdHidden", { title: hiddenNew.title })}
           <button
             type="button"
             className="kn-cal-btn"
@@ -1254,7 +1262,7 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
               await source.create(c);
               setCreating(null);
               const made = { title: c.title, kind: c.kind, project: c.project ?? null };
-              setHiddenNew(passes(filter, made) ? null : made);
+              setHiddenNew(hiddenNotice(filter, made, "created"));
               if (c.start.slice(0, 10) < range.from || c.start.slice(0, 10) >= range.to) setAnchor(c.start.slice(0, 10));
               reload();
             } catch {
@@ -1330,6 +1338,4 @@ function ProjectPicker({ projects, filter, onChange }: { projects: readonly stri
   );
 }
 
-/** O fim do dia de hoje (o "+ Novo" sugere a próxima hora cheia). */
-export const nextHour = (now = new Date()) => `${String(Math.min(23, now.getHours() + 1)).padStart(2, "0")}:00`;
 export { addDays };

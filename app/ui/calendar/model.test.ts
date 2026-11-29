@@ -129,6 +129,16 @@ describe("a grade das horas", () => {
     expect(layoutDay([late], "2026-11-27")[0]).toMatchObject({ top: 0, bottom: 60 });
   });
 
+  test("o item sem fim fica só no dia dele, mesmo perto da meia-noite (#533)", () => {
+    // Os 30 min padrão de um item das 23:45 sem fim não o levam ao dia seguinte, nem na grade nem nas listas.
+    const late = item({ id: "x", start: "2026-12-06T23:45", end: null });
+    expect(onDay(late, "2026-12-06")).toBe(true);
+    expect(onDay(late, "2026-12-07")).toBe(false);
+    expect(itemsOfDay([late], "2026-12-07")).toEqual([]);
+    expect(layoutDay([late], "2026-12-07")).toEqual([]);
+    expect(layoutDay([late], "2026-12-06")[0]).toMatchObject({ top: 23 * 60 + 45, bottom: 24 * 60 });
+  });
+
   test("o dia todo não entra na grade das horas, e vem primeiro na lista do dia", () => {
     const all = item({ id: "aniv", start: "2026-11-27", allDay: true });
     const t = item({ id: "t", start: "2026-11-27T08:00" });

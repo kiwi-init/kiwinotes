@@ -136,6 +136,12 @@ function ItemBox({ item, h, s, style, children, className = "", piece }: { item:
 /** Abaixo disto, a caixa tem uma linha só: o item curto e o rascunho curto (meia hora tem 21 px). */
 const SHORT_PX = 34;
 const draftHeight = (d: Draft, hourPx: number) => Math.max(18, ((d.to - d.from) / 60) * hourPx - 3);
+/** O id do rascunho no arranjo do dia: nunca é o de um item de verdade. */
+const DRAFT_ID = "\u0000rascunho";
+/** O rascunho como um item, só para o arranjo lado a lado (`layoutDay`). */
+const draftItem = (day: string, d: Draft): CalendarItem => ({
+  id: DRAFT_ID, kind: "task", title: "", project: null, start: `${day}T${clockOf(d.from)}`, end: `${day}T${clockOf(d.to)}`, allDay: false, notify: "none", readOnly: true, source: null,
+});
 
 export function TimeGrid({ days, items, today, now, h, s, draft, nowTick = 0, scrollRef }: { days: string[]; items: CalendarItem[]; today: string; now: number; h: ItemHandlers; s: ItemState; draft?: Draft | null; nowTick?: number; scrollRef?: (el: HTMLDivElement | null) => void }) {
   const { t, locale } = useT();
@@ -249,19 +255,7 @@ export function TimeGrid({ days, items, today, now, h, s, draft, nowTick = 0, sc
                 h.onSlotDown(e, d, ((e.clientY - top) / hourPx) * 60);
               }}
             >
-              <DayColumn day={d} items={grid} fit={fit} last={di === days.length - 1} h={h} s={s} openMore={openMore} setOpenMore={setOpenMore} />
-              {draft && draft.day === d ? (
-                <div
-                  className={draftHeight(draft, hourPx) < SHORT_PX ? "kn-cal-draft kn-cal-draft-short" : "kn-cal-draft"}
-                  style={{ top: (draft.from / 60) * hourPx, height: draftHeight(draft, hourPx) }}
-                  aria-hidden="true"
-                >
-                  <b>{t("calendar.draft")}</b>
-                  <span>
-                    {clockOf(draft.from)}–{clockOf(draft.to)}
-                  </span>
-                </div>
-              ) : null}
+              <DayColumn day={d} items={grid} fit={fit} last={di === days.length - 1} h={h} s={s} openMore={openMore} setOpenMore={setOpenMore} draft={draft && draft.day === d ? draft : null} />
               {d === today && nowMin !== null ? <div className="kn-cal-now" style={{ top: (nowMin / 60) * hourPx }} /> : null}
             </div>
           ))}
@@ -272,13 +266,30 @@ export function TimeGrid({ days, items, today, now, h, s, draft, nowTick = 0, sc
 }
 
 /** Os itens com hora de um dia: lado a lado quando se cruzam, e o "+N" quando o dia é estreito demais para todos. */
-function DayColumn({ day, items, fit, last, h, s, openMore, setOpenMore }: { day: string; items: CalendarItem[]; fit: number; last: boolean; h: ItemHandlers; s: ItemState; openMore: string | null; setOpenMore(key: string | null): void }) {
+function DayColumn({ day, items, fit, last, h, s, openMore, setOpenMore, draft }: { day: string; items: CalendarItem[]; fit: number; last: boolean; h: ItemHandlers; s: ItemState; openMore: string | null; setOpenMore(key: string | null): void; draft: Draft | null }) {
   const { t } = useT();
   const hourPx = useHourPx();
-  const { shown, more } = fitColumns(layoutDay(items, day), fit);
+  // O rascunho do criar no vazio entra no arranjo como um item: lado a lado com o que já está no horário, em vez de
+  // cobri-lo (#35348). Se o dia estreito o mandasse para o "+N", ele volta à largura cheia, por cima.
+  const placed = layoutDay(draft ? [...items, draftItem(day, draft)] : items, day);
+  const { shown, more } = fitColumns(placed, fit);
+  const draftAt = shown.find((p) => p.item.id === DRAFT_ID);
   return (
     <>
+      {draft ? (
+        <div
+          className={draftHeight(draft, hourPx) < SHORT_PX ? "kn-cal-draft kn-cal-draft-short" : "kn-cal-draft"}
+          style={{ top: (draft.from / 60) * hourPx, height: draftHeight(draft, hourPx), ...(draftAt && draftAt.cols > 1 ? columnStyle(draftAt.col, draftAt.cols, draftAt.span) : null) }}
+          aria-hidden="true"
+        >
+          <b>{t("calendar.draft")}</b>
+          <span>
+            {clockOf(draft.from)}–{clockOf(draft.to)}
+          </span>
+        </div>
+      ) : null}
       {shown.map((p) => {
+        if (p.item.id === DRAFT_ID) return null;
         const top = (p.top / 60) * hourPx;
         const height = Math.max(18, ((p.bottom - p.top) / 60) * hourPx - 3);
         const short = height < SHORT_PX;
@@ -407,7 +418,9 @@ export function MonthGrid({ days, anchor, items, today, h, s, onDay, draftDay }:
           const lanes = weeks[Math.floor(k / 7)]!.pieces[k % 7]!;
           const shownLanes = lanes.slice(0, MONTH_MAX);
           const hiddenBars = lanes.slice(MONTH_MAX).filter(Boolean).length;
-          const list = itemsOfDay(items, d).filter((i) => !isBar(i));
+          // O que só passa da meia-noite fica no dia em que começa, como no Google e no Mac: no dia seguinte, o "22:00"
+          // parecia um item novo daquele dia (#533). O de 24 h ou mais é uma barra.
+          const list = itemsOfDay(items, d).filter((i) => !isBar(i) && (i.allDay || i.start.slice(0, 10) === d));
           const room = Math.max(0, MONTH_MAX - shownLanes.length);
           const hidden = hiddenBars + Math.max(0, list.length - room);
           return (

@@ -157,6 +157,7 @@ export const ptCalendar = {
   "calendar.new.end": "Até",
   "calendar.new.allDay": "Dia todo",
   "calendar.createdHidden": "“{title}” foi criado, mas o filtro esconde esse item.",
+  "calendar.foundHidden": "“{title}” está escondido pelo filtro.",
   "calendar.showIt": "Mostrar",
   "calendar.new.create": "Criar",
   "calendar.new.cancel": "Cancelar",

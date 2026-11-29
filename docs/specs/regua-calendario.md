@@ -169,7 +169,7 @@ A varredura da snug-puma achou estes bugs. Cada um se corrige no PR da parte do 
 | #530 | O Adiar numa vez de uma repetição move a série inteira | P2 | T34737, num PR à parte |
 | #531 | No "+ Novo", a hora vazia aparece como 12:30, e o item sai de dia todo | P2 | T34748 |
 | #532 | As Ligações listam uma repetição uma vez por dia | P3 | T34737, num PR à parte |
-| #533 | No Mês e na Agenda, o item que passa da meia-noite mostra o começo no dia seguinte | P3 | T34781 |
+| #533 | No Mês e na Agenda, o item que passa da meia-noite mostra o começo no dia seguinte | P3 | T34781 e T34758 |
 | #534 | O Sim de uma sugestão do Kiwi que falha ao gravar some por 7 dias | P3 | T34753 |
 
 ## n/a

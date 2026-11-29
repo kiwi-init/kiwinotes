@@ -1,7 +1,7 @@
 // Editar à mão (T34745, spec #34706, pontos 3 e 4): os campos de data e hora do cartão e do painel largo viram o
 // `start`, o `end` e o `allDay` do `calendar.update`. Sem React, para os testes.
 
-import { addDays, type CalendarItem, type CalendarUndo, type CalendarUpdate, isDay, lastDayOf } from "../../src/shared/calendar.ts";
+import { addDays, type CalendarItem, type CalendarUndo, type CalendarUpdate, isDay, lastDayOf, redoOf } from "../../src/shared/calendar.ts";
 
 /** O que os campos mostram: o dia, a hora de início e a de fim (`""` sem hora), o dia todo e o último dia. */
 export interface WhenFields {
@@ -100,6 +100,25 @@ export interface Step {
 /** A pilha depois de uma mudança nova: entra no fim, as mais velhas saem além de `HISTORY`, e o Refazer se esvazia. */
 export function pushStep(past: readonly Step[], step: Step): { past: Step[]; future: Step[] } {
   return { past: [...past, step].slice(-HISTORY), future: [] };
+}
+
+/**
+ * Desfaz (`back`, do último trecho ao primeiro) ou refaz um passo da pilha. Um passo pode mexer em duas notas (a troca
+ * de projeto tira a linha de uma e põe na outra): se um trecho dá erro, os que já entraram voltam, e o erro sobe. Senão
+ * o Desfazer da troca de projeto tirava a linha da nota nova e, sem lugar na velha, o item sumia das duas (T34758).
+ */
+export async function applyStep(s: Step, back: boolean, restore: (u: CalendarUndo) => Promise<unknown>): Promise<void> {
+  const pieces = back ? [...s.undo].reverse() : s.undo.map(redoOf);
+  const done: CalendarUndo[] = [];
+  try {
+    for (const u of pieces) {
+      await restore(u);
+      done.push(u);
+    }
+  } catch (e) {
+    for (const u of done.reverse()) await restore(redoOf(u)).catch(() => {});
+    throw e;
+  }
 }
 
 /** Uma vez de uma repetição (o id com `~AAAA-MM-DD`): o apagar pergunta se é só ela ou a série. */

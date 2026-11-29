@@ -319,11 +319,15 @@ export function useViewerZoom({ path, target, scale, set, min, max, pad, anchor,
     };
   }, [target, enabled, zoomBy]);
 
-  // O ⌘+, o ⌘− e o ⌘0. Só um arquivo fica aberto por vez, então a janela inteira escuta.
+  // O ⌘+, o ⌘− e o ⌘0. Só um arquivo fica aberto por vez, então a janela inteira escuta, mas só com ele à vista: as
+  // Notas ficam montadas, escondidas, quando o hub mostra outra aba, e o ⌘+ do Calendário (ou de qualquer outra aba)
+  // não pode mudar o zoom de uma nota que ninguém vê (T34758).
   useEffect(() => {
     if (!enabled) return;
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
+      const el = target.current;
+      if (!el || el.closest("[hidden]") || el.getClientRects().length === 0) return;
       const command = zoomCommand(e);
       if (!command) return;
       e.preventDefault();
@@ -334,7 +338,7 @@ export function useViewerZoom({ path, target, scale, set, min, max, pad, anchor,
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [enabled, zoomTo]);
+  }, [enabled, zoomTo, target]);
 
   return { zoomBy, zoomTo };
 }

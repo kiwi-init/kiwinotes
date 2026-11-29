@@ -159,9 +159,15 @@ try {
         await ask(p, "orçamento", ["Revisar o orçamento"]);
         await options(p).first().click();
         await opened(p, "Revisar o orçamento", `${tag}: clique com o filtro`);
+        // O aviso diz que o filtro o esconde, e o Mostrar o põe na grade (T34758).
+        const warn = p.locator(`${pane} .kn-cal-notice[data-hidden-new]`);
+        await warn.waitFor().catch(() => assert.fail(`${tag}: o achado escondido sem o aviso do filtro`));
+        assert.equal(await warn.evaluate((el) => el.firstChild?.textContent), lang === "pt" ? "“Revisar o orçamento” está escondido pelo filtro." : "“Revisar o orçamento” is hidden by the filter.", `${tag}: o texto do aviso`);
         await closeWide(p);
-        await task.click();
-        checks.push(`${tag}: a lupa abre a busca, o clique escolhe, e o item escondido pelo filtro abre também`);
+        await warn.locator("button.kn-cal-btn").click();
+        await p.waitForSelector(`${pane} .kn-cal-main .kn-cal-item:has-text("Revisar o orçamento")`);
+        await warn.waitFor({ state: "detached" });
+        checks.push(`${tag}: a lupa abre a busca, o clique escolhe, e o item escondido pelo filtro abre também, com o aviso e o Mostrar`);
 
         // 6. O Esc e o clique fora fecham, e o foco volta.
         await lupa.focus();
