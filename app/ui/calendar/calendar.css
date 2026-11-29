@@ -828,3 +828,36 @@
 /* Na janela estreita, uma parte embaixo da outra. */
 @media (max-width: 760px) { .kn-cal-keys-cols { grid-template-columns: 1fr; } .kn-cal-keys dd { white-space: normal; } .kn-cal-keys section + section { padding-left: 0; border-left: 0; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); } }
 .kn-cal-keys h4 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+
+/* A busca de itens (T34778, régua 1.11): o campo e a lista dos achados, por cima da grade, como as outras folhas. */
+.kn-cal-search { width: min(440px, calc(100% - 40px)); display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; }
+.kn-cal-search input {
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+.kn-cal-search input:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.kn-cal-search ul { list-style: none; margin: 0; padding: 0; max-height: min(380px, calc(100vh - 220px)); overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.kn-cal-search ul[hidden] { display: none; }
+.kn-cal-search li {
+  display: grid;
+  grid-template-columns: 10px 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 10px;
+  align-items: center;
+  padding: 6px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.kn-cal-search li[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
+.kn-cal-search-dot { grid-row: 1 / 3; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.kn-cal-search-title { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kn-cal-search li[data-done] .kn-cal-search-title { text-decoration: line-through; color: var(--text-2); }
+.kn-cal-search-when { font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kn-cal-search p { margin: 0; font-size: 12px; }
+.kn-cal-search p:empty { display: none; }
+.kn-cal-search-btn svg { display: block; }

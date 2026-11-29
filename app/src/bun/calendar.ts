@@ -25,6 +25,7 @@ import {
   type CalendarKind,
   type CalendarNotify,
   type CalendarRepeat,
+  type CalendarSearchResult,
   type CalendarSource,
   type CalendarUndo,
   type CalendarUpdate,
@@ -38,7 +39,11 @@ import {
   repeatDays,
   repeatOfRule,
   repeatRule,
+  itemTextOf,
   isDay,
+  searchHit,
+  searchOrder,
+  searchTerms,
   isDayTime,
   notifyAt,
   parseAgenda,
@@ -181,11 +186,12 @@ export function calendarService(openSources: () => Promise<CalendarSources>, tod
     return [...set].sort((a, b) => a.localeCompare(b, "pt-BR"));
   }
 
-  /** Os itens de uma nota (linhas e `agenda:`), com e sem data. */
-  function itemsOfNote(note: Note, where: Located): { dated: CalendarItem[]; undated: CalendarItem[] } {
+  /** Os itens de uma nota (linhas e `agenda:`), com e sem data, e o texto de cada item com data, para a busca. */
+  function itemsOfNote(note: Note, where: Located): NoteItems {
     const dated: CalendarItem[] = [];
     const undated: CalendarItem[] = [];
-    if (isMeetingNote(note.content)) return { dated, undated };
+    const texts: Record<string, string> = {};
+    if (isMeetingNote(note.content)) return { dated, undated, texts };
     const project = where.internal ? null : projectOf(note.path);
     const source = (line: number | null) => ({ path: note.path, line, internal: where.internal });
     const agenda = parseAgenda(frontmatterOf(note.content)?.agenda);
@@ -202,6 +208,7 @@ export function calendarService(openSources: () => Promise<CalendarSources>, tod
         readOnly: false,
         source: source(null),
       });
+      texts[`f:${note.path}`] = itemTextOf(note.content, null);
     }
     const raw = note.content.split("\n");
     for (const it of listItems(note.content, isMinutes(note.content))) {
@@ -235,8 +242,10 @@ export function calendarService(openSources: () => Promise<CalendarSources>, tod
         readOnly: false,
         source: source(it.line),
       });
+      const text = itemTextOf(note.content, it.line);
+      if (text) texts[id] = text;
     }
-    return { dated, undated };
+    return { dated, undated, texts };
   }
 
   /**
@@ -244,12 +253,13 @@ export function calendarService(openSources: () => Promise<CalendarSources>, tod
    * toda nota com uma caixa aberta; agora só lê a que mudou desde a última vez. O `save` e o vigia de arquivos trocam a
    * versão no índice, então a nota mudada (no app ou fora dele) é relida na conferência seguinte.
    */
-  const parsed = new Map<string, { version: string; got: { dated: CalendarItem[]; undated: CalendarItem[] } }>();
+  const parsed = new Map<string, { version: string; got: NoteItems }>();
 
   /** Todas as notas que podem ter um item: uma data na linha, uma caixa aberta ou o `agenda:`. */
-  async function readAll(src: CalendarSources): Promise<{ dated: CalendarItem[]; undated: CalendarItem[] }> {
+  async function readAll(src: CalendarSources): Promise<{ dated: CalendarItem[]; undated: CalendarItem[]; texts: Map<string, string> }> {
     const dated: CalendarItem[] = [];
     const undated: CalendarItem[] = [];
+    const texts = new Map<string, string>();
     const seen = new Set<string>();
     for (const where of vaults(src)) {
       const candidates = new Map<string, NoteMeta>();
@@ -272,6 +282,7 @@ export function calendarService(openSources: () => Promise<CalendarSources>, tod
         // Cópias: quem recebe os itens pode mudá-los, e o guardado tem de ficar como a nota está.
         dated.push(...cached.got.dated.map((it) => structuredClone(it)));
         undated.push(...cached.got.undated.map((it) => structuredClone(it)));
+        for (const [id, text] of Object.entries(cached.got.texts)) texts.set(id, text);
       }
     }
     // A nota que saiu das candidatas (apagada, ou sem caixa nem data) sai do guardado.
@@ -295,7 +306,7 @@ export function calendarService(openSources: () => Promise<CalendarSources>, tod
         source: { path: m.path, line: null, internal: src.meetings !== src.notes },
       });
     }
-    return { dated, undated };
+    return { dated, undated, texts };
   }
 
   async function items(args: { from: string; to: string }): Promise<CalendarItems> {
@@ -308,6 +319,23 @@ export function calendarService(openSources: () => Promise<CalendarSources>, tod
     out.sort((a, b) => toMs(a.start) - toMs(b.start) || a.title.localeCompare(b.title, "pt-BR") || a.id.localeCompare(b.id));
     undated.sort((a, b) => a.id.localeCompare(b.id));
     return { items: out, undated: undated.slice(0, CALENDAR_LIMITS.undated), projects: projectsOf(src) };
+  }
+
+  /**
+   * A busca (T34778, régua 1.11): em todas as notas, sem limite de período, pelo título, pelo projeto, pelo texto do item
+   * e por quem estava na reunião; sem acento nem maiúscula, cada palavra em qualquer ordem. Cada achado é a vez que a
+   * grade mostra: numa repetição, a próxima a partir de hoje (ou a primeira, se a série acabou). As pendências sem data
+   * ficam de fora: não têm dia para onde ir.
+   */
+  async function search(args: { query: string }): Promise<CalendarSearchResult> {
+    if (typeof args.query !== "string") throw new CalendarError("E_BAD_ARGS", "calendar.search: query must be a string");
+    const terms = searchTerms(args.query);
+    if (!terms.length) return { items: [], total: 0 };
+    const { dated, texts } = await readAll(await sources());
+    const now = today();
+    const hits = dated.filter((it) => searchHit(terms, it, texts.get(it.id))).map((it) => hitOf(it, now));
+    const all = searchOrder(hits, now);
+    return { items: all.slice(0, CALENDAR_LIMITS.searchHits), total: all.length };
   }
 
   /** Acha a nota e a linha do item pelo id; a linha que mudou de lugar, pelo hash. */
@@ -786,7 +814,28 @@ export function calendarService(openSources: () => Promise<CalendarSources>, tod
     return r.undo ? { ...r.value, undo: r.undo } : r.value;
   }
 
-  return { items, create, update, duplicate, delete: remove, restore, source };
+  return { items, search, create, update, duplicate, delete: remove, restore, source };
+}
+
+/** Os itens de uma nota, e o texto de cada item com data (as linhas recuadas embaixo dele, ou o corpo da nota). */
+interface NoteItems {
+  dated: CalendarItem[];
+  undated: CalendarItem[];
+  texts: Record<string, string>;
+}
+
+/**
+ * A vez de um item que a busca mostra: ele mesmo, ou, numa repetição, a próxima a partir de `today`, pulando as feitas
+ * (`⏭`). A série que já acabou mostra a primeira vez. O id é o da grade (`~AAAA-MM-DD`), para a tela abrir o mesmo.
+ */
+export function hitOf(it: CalendarItem, today: string): CalendarItem {
+  const rule = it.repeat && !it.done ? repeatRule(it.repeat) : null;
+  if (!rule) return it;
+  const first = it.start.slice(0, 10);
+  const skip = new Set(it.skip ?? []);
+  const next = repeatDays(rule, first, today, "9999-12-31", skip.size + 1).find((d) => !skip.has(d));
+  const day = next ?? repeatDays(rule, first, first, "9999-12-31", skip.size + 1).find((d) => !skip.has(d)) ?? first;
+  return occurrences(it, day, addDays(day, 1)).find((o) => o.id === `${it.id}~${day}`) ?? it;
 }
 
 

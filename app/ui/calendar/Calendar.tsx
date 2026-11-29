@@ -40,6 +40,7 @@ import {
 } from "./model.ts";
 import { calendarKey, VIEW_KEY } from "./keys.ts";
 import { GoToDate, KeysHelp } from "./KeySheets.tsx";
+import { ItemSearch } from "./Search.tsx";
 import { KiwiAskBox } from "./KiwiAsk.tsx";
 import { KiwiPanel } from "./KiwiPanel.tsx";
 import { trySave } from "./kiwi-panel.ts";
@@ -155,7 +156,7 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
     setCreateSeq((n) => n + 1);
   };
   // As folhas do teclado (T34762): a lista dos atalhos e o "ir para uma data".
-  const [sheet, setSheet] = useState<"help" | "goto" | null>(null);
+  const [sheet, setSheet] = useState<"help" | "goto" | "search" | null>(null);
   // O filtro por tipo e por projeto (T32408): vale nas quatro vistas e no painel do Kiwi, e fica no aparelho.
   const [filter, setFilterState] = useState<CalendarFilter>(() => readFilter(filterStorage()));
   const setFilter = (f: CalendarFilter) => {
@@ -187,10 +188,16 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
   }, [active]);
 
   const seq = useRef(0);
+  /** O período dos itens que estão na tela: a busca espera os do dia escolhido chegarem (T34778). */
+  const loadedFor = useRef("");
   const reload = useCallback(() => {
     const mine = ++seq.current;
     source.items(range.from, range.to).then(
-      (data) => mine === seq.current && setLoad({ state: "ready", data }),
+      (data) => {
+        if (mine !== seq.current) return;
+        loadedFor.current = `${range.from}|${range.to}`;
+        setLoad({ state: "ready", data });
+      },
       (e) => {
         console.error("[calendar]", e);
         if (mine === seq.current) setLoad((l) => (l.state === "ready" ? l : { state: "error" }));
@@ -644,6 +651,34 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
     el.focus();
   }, [shown]);
 
+  // ---------------------------------------------------------------- a busca (T34778, régua 1.11)
+
+  // O item escolhido na busca: a grade vai ao dia dele e, quando os itens daquele período chegam, ele ganha o foco e
+  // abre no painel largo, saindo dele. Fora da grade (o filtro o esconde, ou está no "+N" do Mês), abre saindo da lupa.
+  const searchBtn = useRef<HTMLButtonElement>(null);
+  const openWant = useRef<CalendarItem | null>(null);
+  const pick = (hit: CalendarItem) => {
+    openWant.current = hit;
+    setSheet(null);
+    setHover(null);
+    if (open) setOpen(null);
+    const day = hit.start.slice(0, 10);
+    if (day < range.from || day >= range.to) setAnchor(day);
+  };
+  // Um efeito passivo: a folha que fechou devolve o foco no passivo dela, que o React roda antes deste.
+  useEffect(() => {
+    const want = openWant.current;
+    if (!want || sheet || open || !root.current || load.state !== "ready" || loadedFor.current !== `${range.from}|${range.to}`) return;
+    const day = want.start.slice(0, 10);
+    if (day < range.from || day >= range.to) return;
+    openWant.current = null;
+    const el = [...root.current.querySelectorAll<HTMLElement>(".kn-cal-main .kn-cal-item[data-id]")].find((x) => x.dataset.id === want.id);
+    const fresh = items.find((i) => i.id === want.id) ?? want;
+    el?.focus();
+    expand(fresh, el ?? searchBtn.current ?? root.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown, sheet, open, load, range.from, range.to]);
+
   // ---------------------------------------------------------------- andar e mover pelo teclado (1.7, 1.8, T34765)
 
   // O ⌥ + seta grava a cada tecla. Com uma gravação no caminho, as teclas seguintes somam e vão juntas no item novo.
@@ -869,6 +904,12 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
         </div>
         <span className="kn-cal-sp" />
         <span className="kn-cal-tool-break" aria-hidden="true" />
+        <button ref={searchBtn} type="button" className="kn-cal-ic kn-cal-search-btn" aria-label={t("calendar.search.title")} title={`${t("calendar.search.title")} (/)`} aria-keyshortcuts="/" aria-haspopup="dialog" aria-expanded={sheet === "search"} onClick={() => setSheet((s) => (s === "search" ? null : "search"))}>
+          <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+            <circle cx="7" cy="7" r="4.6" />
+            <path d="M10.4 10.4 14 14" />
+          </svg>
+        </button>
         <div className="kn-cal-views" role="radiogroup" aria-label={t("calendar.views")}>
           {CALENDAR_VIEWS.map((v) => (
             <button type="button" role="radio" key={v} data-view={v} aria-keyshortcuts={VIEW_KEY[v]} aria-checked={view === v} onClick={() => setView(v)}>
@@ -1057,6 +1098,7 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
         />
       ) : null}
       {sheet === "help" ? <KeysHelp onClose={() => setSheet(null)} /> : null}
+      {sheet === "search" ? <ItemSearch search={(q) => source.search(q)} onPick={pick} onClose={() => setSheet(null)} /> : null}
       {sheet === "goto" ? (
         <GoToDate
           day={anchor}

@@ -274,6 +274,7 @@ export const api = {
   /** O Calendário (1.107.0, T32154): os itens de um período, criar, mudar e a nota de onde veio; `onChanged` quando muda. */
   calendar: {
     items: (from: string, to: string) => invoke("calendar.items", { from, to }),
+    search: (query: string) => invoke("calendar.search", { query }),
     create: (args: UiCapabilities["calendar.create"]["args"]) => invoke("calendar.create", args),
     update: (args: UiCapabilities["calendar.update"]["args"]) => invoke("calendar.update", args),
     duplicate: (args: UiCapabilities["calendar.duplicate"]["args"]) => invoke("calendar.duplicate", args),

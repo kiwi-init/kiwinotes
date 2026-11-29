@@ -37,6 +37,11 @@ describe("as teclas do Calendário", () => {
     expect(calendarKey(key("c"))).toEqual({ type: "new" });
     expect(calendarKey(key("g"))).toEqual({ type: "goto" });
     expect(calendarKey(key("?", { shiftKey: true }))).toEqual({ type: "help" });
+    // O `/` da busca (T34778), com ou sem o Shift (no ABNT2 ele sai com o Shift).
+    expect(calendarKey(key("/"))).toEqual({ type: "search" });
+    expect(calendarKey(key("/", { shiftKey: true }))).toEqual({ type: "search" });
+    expect(calendarKey(key("/", { metaKey: true }))).toBeNull();
+    expect(calendarKey(key("/", { target: el("INPUT", { type: "text" }) as never }))).toBeNull();
   });
 
   test("o Y só vale quando a vista do Ano existir (T34785)", () => {
@@ -56,7 +61,7 @@ describe("as teclas do Calendário", () => {
   });
 
   test("outras teclas, a tecla já tratada e a composição de acento não fazem nada", () => {
-    for (const k of ["x", "1", "Enter", " ", "Tab", "Escape", "ArrowUp", "/"]) expect(calendarKey(key(k))).toBeNull();
+    for (const k of ["x", "1", "Enter", " ", "Tab", "Escape", "ArrowUp", "\\"]) expect(calendarKey(key(k))).toBeNull();
     expect(calendarKey(key("t", { defaultPrevented: true }))).toBeNull();
     expect(calendarKey(key("t", { isComposing: true }))).toBeNull();
   });

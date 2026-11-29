@@ -6,11 +6,11 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { Vault } from "../notes/vault.ts";
-import { addDays, type CalendarItem, type CalendarUndo, dayOf, isCalendarNotify, isCalendarRepeat, itemTextOf, normalNotify, normalRepeat, notifyAt, notifyMinutes, notifyText, parseWhen, redoOf, repeatDays, repeatRule, rewriteWhen, titleProblem, toMs } from "../shared/calendar.ts";
+import { addDays, type CalendarItem, foldText, searchHit, searchOrder, searchTerms, type CalendarUndo, dayOf, isCalendarNotify, isCalendarRepeat, itemTextOf, normalNotify, normalRepeat, notifyAt, notifyMinutes, notifyText, parseWhen, redoOf, repeatDays, repeatRule, rewriteWhen, titleProblem, toMs } from "../shared/calendar.ts";
 import { translate } from "../shared/i18n/index.ts";
 import { tempDir } from "../../test/tmp.ts";
 import { whereOf } from "../../ui/calendar/NewItem.tsx";
-import { alertsBetween, calendarService, occurrences, setFrontmatter } from "./calendar.ts";
+import { alertsBetween, calendarService, hitOf, occurrences, setFrontmatter } from "./calendar.ts";
 import { startMs, suggestion } from "../shared/calendar-kiwi.ts";
 import { answerYes } from "../../ui/calendar/kiwi-panel.ts";
 
@@ -1425,5 +1425,118 @@ describe("desfazer, refazer e duplicar (T34767, régua 1.12 e 11.6)", () => {
     expect(await code(cal.duplicate({ id: items[0]!.id, undo: 1 as unknown as boolean }))).toBe("E_BAD_ARGS");
     expect(read("Projeto X/Planejamento.md")).toBe(PROJETO);
     expect(read("Projeto X/Pauta.md")).toBe(pauta);
+  });
+});
+
+describe("a busca (T34778, régua 1.11)", () => {
+  const BUSCA = {
+    "Projeto X/Pendências.md": `# Pendências
+
+- [ ] Revisar o orçamento @ 2026-12-04 10:00
+  Levar a planilha de custos
+- [x] Mandar o convite à Ana @ 2026-11-20
+- [ ] Revisão do contrato @ 2028-05-10
+- [ ] Escrever o roteiro
+- [ ] Ginástica @ 2026-11-02 07:00-08:00 #foco 🔁 semana ⏭ 2026-12-07
+- [ ] Aula de violão @ 2026-10-05 19:00 #lembrete 🔁 1w/2026-10-20
+`,
+    "Projeto Y/Conversa com a Bia.md": `---
+agenda: 2026-12-03 15:00-16:00
+---
+# Conversa com a Bia
+
+Falar sobre o lançamento.
+`,
+  };
+  const HOJE = { day: "2026-12-01" };
+  const titles = (r: { items: CalendarItem[] }) => r.items.map((i) => i.title);
+
+  test("acha pelo título sem acento nem maiúscula, cada palavra em qualquer ordem", async () => {
+    const { cal } = await open(BUSCA, { today: HOJE });
+    expect(titles(await cal.search({ query: "orcamento" }))).toEqual(["Revisar o orçamento"]);
+    expect(titles(await cal.search({ query: "ORÇAMENTO revisar" }))).toEqual(["Revisar o orçamento"]);
+    // "revis" está nos dois títulos: o de 2026 vem antes do de 2028.
+    expect(titles(await cal.search({ query: "  revis  " }))).toEqual(["Revisar o orçamento", "Revisão do contrato"]);
+    expect(titles(await cal.search({ query: "orçamento contrato" }))).toEqual([]);
+  });
+
+  test("acha pelo projeto e pelo texto do item: as linhas recuadas embaixo dele, ou o corpo da nota com agenda:", async () => {
+    const { cal } = await open(BUSCA, { today: HOJE });
+    expect(titles(await cal.search({ query: "planilha" }))).toEqual(["Revisar o orçamento"]);
+    expect(titles(await cal.search({ query: "lancamento" }))).toEqual(["Conversa com a Bia"]);
+    expect(titles(await cal.search({ query: "projeto y" }))).toEqual(["Conversa com a Bia"]);
+    // O texto da linha de outro item não conta: a "planilha" é só do orçamento.
+    expect(titles(await cal.search({ query: "planilha convite" }))).toEqual([]);
+  });
+
+  test("em todo o período, além dos 62 dias do calendar.items, e sem as pendências sem data", async () => {
+    const { cal } = await open(BUSCA, { today: HOJE });
+    const r = await cal.search({ query: "contrato" });
+    expect(r.items.map((i) => i.start)).toEqual(["2028-05-10"]);
+    expect(titles(await cal.search({ query: "roteiro" }))).toEqual([]);
+  });
+
+  test("a ordem: de hoje em diante, do mais perto; depois os passados, do mais novo", async () => {
+    const { cal } = await open(BUSCA, { today: HOJE });
+    const r = await cal.search({ query: "projeto x" });
+    expect(r.items.map((i) => `${i.title} ${i.start.slice(0, 10)}`)).toEqual([
+      "Revisar o orçamento 2026-12-04",
+      "Ginástica 2026-12-14",
+      "Revisão do contrato 2028-05-10",
+      "Mandar o convite à Ana 2026-11-20",
+      "Aula de violão 2026-10-05",
+    ]);
+    expect(r.total).toBe(5);
+  });
+
+  test("numa repetição, a próxima vez a partir de hoje, pulando a feita (⏭), com o id que a grade mostra", async () => {
+    const { cal } = await open(BUSCA, { today: HOJE });
+    const [hit] = (await cal.search({ query: "ginastica" })).items;
+    // A segunda 2026-12-07 está no ⏭: a próxima é a 2026-12-14, com a mesma hora e a mesma duração.
+    expect(hit!.start).toBe("2026-12-14T07:00");
+    expect(hit!.end).toBe("2026-12-14T08:00");
+    expect(hit!.id).toMatch(/~2026-12-14$/);
+    const week = await cal.items({ from: "2026-12-14", to: "2026-12-21" });
+    expect(week.items.map((i) => i.id)).toContain(hit!.id);
+    // A série que acabou (até 2026-10-20) mostra a primeira vez, também com o id da grade.
+    const [ended] = (await cal.search({ query: "violao" })).items;
+    expect(ended!.start).toBe("2026-10-05T19:00");
+    const oct = await cal.items({ from: "2026-10-05", to: "2026-10-12" });
+    expect(oct.items.map((i) => i.id)).toContain(ended!.id);
+  });
+
+  test("o pedido vazio não acha nada; o que não é texto é E_BAD_ARGS; até 30 achados, com o total", async () => {
+    const lines = Array.from({ length: 35 }, (_, k) => `- [ ] Tarefa exemplo ${k + 1} @ ${addDays("2026-12-02", k)}`);
+    const { cal } = await open({ ...BUSCA, "Projeto Z/Muitas.md": `# Muitas\n\n${lines.join("\n")}\n` }, { today: HOJE });
+    expect(await cal.search({ query: "   " })).toEqual({ items: [], total: 0 });
+    expect(await code(cal.search({ query: 42 as unknown as string }))).toBe("E_BAD_ARGS");
+    const r = await cal.search({ query: "tarefa exemplo" });
+    expect(r.items.length).toBe(30);
+    expect(r.total).toBe(35);
+    expect(r.items[0]!.title).toBe("Tarefa exemplo 1");
+  });
+});
+
+describe("a busca, as peças (T34778)", () => {
+  test("foldText tira o acento e a maiúscula; searchTerms divide e corta em 200 caracteres", () => {
+    expect(foldText("Reunião ÁGIL Ção")).toBe("reuniao agil cao");
+    expect(searchTerms("  Orçamento   Ana ")).toEqual(["orcamento", "ana"]);
+    expect(searchTerms("a".repeat(250))).toEqual(["a".repeat(200)]);
+    expect(searchTerms("")).toEqual([]);
+  });
+  test("searchHit: no título, no projeto, no texto ou em quem estava; sem palavras, nada", () => {
+    const it = { title: "Retrospectiva", project: "Projeto X", people: ["Ana Souza"] };
+    expect(searchHit(["ana"], it)).toBe(true);
+    expect(searchHit(["projeto", "retro"], it)).toBe(true);
+    expect(searchHit(["pauta"], it, "A pauta do mês")).toBe(true);
+    expect(searchHit(["pauta"], it)).toBe(false);
+    expect(searchHit([], it)).toBe(false);
+  });
+  test("searchOrder e hitOf sem repetição", () => {
+    const mk = (title: string, start: string): CalendarItem => ({ id: `n:a#0:${title}`, kind: "task", title, project: null, start, end: null, allDay: true, notify: "none", readOnly: false, source: null });
+    const out = searchOrder([mk("b", "2026-11-30"), mk("c", "2026-12-05"), mk("a", "2026-12-01"), mk("d", "2026-11-02")], "2026-12-01");
+    expect(out.map((i) => i.title)).toEqual(["a", "c", "b", "d"]);
+    const one = mk("x", "2026-12-09");
+    expect(hitOf(one, "2026-12-01")).toBe(one);
   });
 });

@@ -1,12 +1,14 @@
 // De onde a aba Calendário lê e para onde escreve (T32155). No app, as capacidades `calendar.*` do main (T32154); nos
 // testes, uma lista na memória. A tela só conhece esta interface.
 
-import type { CalendarCreate, CalendarDelete, CalendarDuplicate, CalendarItem, CalendarItems, CalendarSource, CalendarUndo, CalendarUpdate, CalendarUpdated } from "../../src/shared/calendar.ts";
-import { blockEndOf, bodyStartOf, dayOf, toMs } from "../../src/shared/calendar.ts";
+import type { CalendarCreate, CalendarDelete, CalendarDuplicate, CalendarItem, CalendarItems, CalendarSearchResult, CalendarSource, CalendarUndo, CalendarUpdate, CalendarUpdated } from "../../src/shared/calendar.ts";
+import { blockEndOf, bodyStartOf, CALENDAR_LIMITS, dayOf, itemTextOf, searchHit, searchOrder, searchTerms, toMs } from "../../src/shared/calendar.ts";
 import { api } from "../src/api.ts";
 
 export interface CalendarStore {
   items(from: string, to: string): Promise<CalendarItems>;
+  /** Busca em todas as notas, sem limite de período (T34778). */
+  search(query: string): Promise<CalendarSearchResult>;
   /** Muda um item; com `undo`, ele volta com o Desfazer do que gravou (T34767). */
   update(u: CalendarUpdate): Promise<CalendarUpdated>;
   create(c: CalendarCreate): Promise<CalendarItem>;
@@ -76,6 +78,13 @@ export function memorySource(seed: CalendarItem[], texts: Record<string, string>
   }
   return {
     list,
+    async search(query) {
+      // Como o main, sem as repetições: na memória, cada item já é uma vez.
+      const terms = searchTerms(query);
+      const text = (i: CalendarItem) => (i.source?.path && texts[i.source.path] !== undefined ? itemTextOf(texts[i.source.path]!, i.id.startsWith("f:") ? null : (i.source.line ?? 0)) : "");
+      const all = searchOrder(list.filter((i) => searchHit(terms, i, text(i))).map((i) => ({ ...i })), dayOf(Date.now()));
+      return { items: all.slice(0, CALENDAR_LIMITS.searchHits), total: all.length };
+    },
     async items(from, to) {
       const a = toMs(from);
       const b = toMs(to);
@@ -155,6 +164,7 @@ export function memorySource(seed: CalendarItem[], texts: Record<string, string>
 export function apiStore(): CalendarStore {
   return {
     items: (from, to) => api.calendar.items(from, to),
+    search: (query) => api.calendar.search(query),
     update: (u) => api.calendar.update(u),
     duplicate: (d) => api.calendar.duplicate(d),
     create: (c) => api.calendar.create(c),

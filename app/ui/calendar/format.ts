@@ -55,9 +55,9 @@ export function timeRange(item: Pick<CalendarItem, "start" | "end" | "allDay">, 
   return `${hm(item.start)}–${hm(item.end)}${endsNextDay(item) ? ` ${nextDay}` : ""}`;
 }
 
-/** "Qui, 26 nov · 10:00–11:00", ou "Sex, 27 nov · 11:00–11:00 (+1 dia)". */
-export function whenLine(item: Pick<CalendarItem, "start" | "end" | "allDay">, l: Locale, allDay: string, nextDay: string): string {
-  const day = cap(clean(fmt(l, { weekday: "short", day: "numeric", month: "short" }).format(at(item.start.slice(0, 10)))));
+/** "Qui, 26 nov · 10:00–11:00", ou "Sex, 27 nov · 11:00–11:00 (+1 dia)"; com `year`, "Qua, 10 de mai de 2028 · dia todo". */
+export function whenLine(item: Pick<CalendarItem, "start" | "end" | "allDay">, l: Locale, allDay: string, nextDay: string, year = false): string {
+  const day = cap(clean(fmt(l, { weekday: "short", day: "numeric", month: "short", ...(year ? { year: "numeric" as const } : {}) }).format(at(item.start.slice(0, 10)))));
   return `${day} · ${timeRange(item, allDay, nextDay)}`;
 }
 
