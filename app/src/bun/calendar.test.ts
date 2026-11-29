@@ -966,6 +966,23 @@ describe("calendar.delete e calendar.restore (T34745)", () => {
     expect(read("Projeto X/Planejamento.md")).toBe(mid);
   });
 
+  test("a linha em branco de cima não bate com o fim da nota: sem o lugar, E_CONFLICT, e a nota fica (T34758)", async () => {
+    const nota = "# Projeto X\n\n- [ ] Revisar o contrato @ 2026-12-03 10:00\n- [ ] Outra coisa @ 2026-12-04 10:00\n";
+    const { cal, read, write } = await open({ "Projeto X/Pendências.md": nota });
+    const it = (await cal.items({ from: "2026-12-03", to: "2026-12-04" })).items.find((i) => i.title === "Revisar o contrato")!;
+    const undo = await cal.delete({ id: it.id });
+    expect(undo.prev).toBe("");
+    // A linha em branco de cima virou texto: o único "" que sobra é o do fim do split.
+    const mid = "# Projeto X\nNotas do mês.\n- [ ] Outra coisa @ 2026-12-04 10:00\n";
+    await write("Projeto X/Pendências.md", mid);
+    expect(await code(cal.restore(undo))).toBe("E_CONFLICT");
+    expect(read("Projeto X/Pendências.md")).toBe(mid);
+    // Com a linha em branco no fim de verdade, o trecho volta depois dela, e o \n final fica.
+    await write("Projeto X/Pendências.md", mid + "\n");
+    await cal.restore(undo);
+    expect(read("Projeto X/Pendências.md")).toBe(mid + "\n- [ ] Revisar o contrato @ 2026-12-03 10:00\n");
+  });
+
   test("uma vez da repetição: só ela ganha o ⏭; sem only, sai a série; Desfazer volta cada um", async () => {
     const { cal, read } = await open({ "Projeto X/Planejamento.md": PROJETO });
     const rep = (await cal.items({ from: "2026-12-01", to: "2026-12-02" })).items.find((i) => i.title === "Bloco de escrita")!;
