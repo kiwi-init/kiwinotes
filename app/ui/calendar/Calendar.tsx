@@ -223,6 +223,14 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
   const [dragView, setDragView] = useState<Drag | null>(null);
 
   const keepCard = () => clearTimeout(hideTimer.current);
+  /** O Esc no cartão (T35642): fecha já, e o foco volta ao item da grade de onde ele abriu. */
+  const closeCard = () => {
+    const id = hover?.item.id;
+    clearTimeout(hideTimer.current);
+    setHover(null);
+    const el = id ? [...(root.current?.querySelectorAll<HTMLElement>(".kn-cal-main .kn-cal-item[data-id]") ?? [])].find((x) => x.dataset.id === id) : undefined;
+    el?.focus();
+  };
   const hideCard = () => {
     // Editando no cartão (T34745): ele fica enquanto o foco está nele, mesmo com o mouse fora. O `:hover` só conta quando
     // o timer dispara: no mouseleave, o WebKit ainda marca o cartão como `:hover`, e ele nunca sumiria.
@@ -1049,7 +1057,7 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
         </aside>
       </div>
       {hover && !open ? (
-        <HoverCard key={hover.key} item={hover.item} at={hover.at} face={face} a={actions} ctx={{ projects, source }} onExpand={(card) => expand(hover.item, card)} onEnter={keepCard} onLeave={hideCard} />
+        <HoverCard key={hover.key} item={hover.item} at={hover.at} face={face} a={actions} ctx={{ projects, source }} onExpand={(card) => expand(hover.item, card)} onEnter={keepCard} onLeave={hideCard} onClose={closeCard} />
       ) : null}
       {open ? (
         <WidePanel

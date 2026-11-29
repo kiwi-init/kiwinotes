@@ -166,7 +166,7 @@ function CardBody({ item, a, face, onExpand, edit, onEdit }: { item: CalendarIte
 }
 
 /** O cartão do hover, do lado do item que tem espaço; um só ⤢, no canto de cima (spec #32129). */
-export function HoverCard({ item, at, face, a, ctx, onExpand, onEnter, onLeave }: { item: CalendarItem; at: Rect; face: string | null; a: DetailActions; ctx: EditCtx; onExpand(card: HTMLElement): void; onEnter(): void; onLeave(): void }) {
+export function HoverCard({ item, at, face, a, ctx, onExpand, onEnter, onLeave, onClose }: { item: CalendarItem; at: Rect; face: string | null; a: DetailActions; ctx: EditCtx; onExpand(card: HTMLElement): void; onEnter(): void; onLeave(): void; onClose(): void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(false);
   // O "Editar" leva o foco para o título: dali, Tab passa pelos campos.
@@ -193,10 +193,14 @@ export function HoverCard({ item, at, face, a, ctx, onExpand, onEnter, onLeave }
         if (editing && !e.currentTarget.contains(e.relatedTarget as Node | null)) onLeave();
       }}
       onKeyDown={(e) => {
-        if (e.key === "Escape" && editing) {
-          setEditing(false);
-          onLeave();
-        }
+        // O Esc que ninguém dentro tratou (o campo mudado e a pergunta da repetição o seguram) fecha o cartão na hora,
+        // editando ou não (T35642, #35627). Antes, o `onLeave` via o foco ainda no campo e não escondia; o cartão
+        // encolhia sob o ponteiro, sem `mouseleave`, e ficava na tela.
+        if (e.key !== "Escape" || e.defaultPrevented) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setEditing(false);
+        onClose();
       }}
     >
       <CardBody item={item} a={a} face={face} onExpand={() => ref.current && onExpand(ref.current)} edit={editing ? ctx : null} onEdit={() => setEditing(true)} />
