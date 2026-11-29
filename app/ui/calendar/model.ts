@@ -3,9 +3,10 @@
 // só desenha o que sai daqui; os testes ficam em model.test.ts.
 
 import { clock } from "./clock.ts";
-import { addDays, CALENDAR_LIMITS, type CalendarItem, dayOf, dayTimeOf, lastDayOf, toMs } from "../../src/shared/calendar.ts";
+import { addDays, CALENDAR_KINDS, CALENDAR_LIMITS, type CalendarItem, type CalendarKind, dayOf, dayTimeOf, lastDayOf, toMs } from "../../src/shared/calendar.ts";
 
-export const CALENDAR_VIEWS = ["day", "week", "month", "agenda"] as const;
+// O Ano (T34785, régua 10.7) vem depois do Mês, como no Mac e no Google.
+export const CALENDAR_VIEWS = ["day", "week", "month", "year", "agenda"] as const;
 export type CalendarView = (typeof CALENDAR_VIEWS)[number];
 export const isCalendarView = (v: unknown): v is CalendarView => (CALENDAR_VIEWS as readonly unknown[]).includes(v);
 
@@ -37,7 +38,12 @@ export function viewRange(view: CalendarView, anchor: string): { days: string[];
   if (view === "day") [from, n] = [anchor, 1];
   else if (view === "week") [from, n] = [weekStartOf(anchor), 7];
   else if (view === "agenda") [from, n] = [anchor, AGENDA_DAYS];
-  else {
+  else if (view === "year") {
+    // O Ano (T34785): de 1º de janeiro a 31 de dezembro, sem bordas (cada mês em miniatura só mostra os dias dele).
+    const y = Number(anchor.slice(0, 4));
+    from = `${anchor.slice(0, 4)}-01-01`;
+    n = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? 366 : 365;
+  } else {
     // O Mês: 6 semanas a partir do dia que abre a semana do dia 1 (as bordas dos meses vizinhos aparecem).
     from = weekStartOf(`${anchor.slice(0, 7)}-01`);
     n = 42;
@@ -66,8 +72,32 @@ export function stepAnchor(view: CalendarView, anchor: string, dir: 1 | -1): str
   if (view === "day") return addDays(anchor, dir);
   if (view === "week") return addDays(anchor, 7 * dir);
   if (view === "agenda") return addDays(anchor, AGENDA_DAYS * dir);
+  if (view === "year") {
+    // O mesmo dia no ano vizinho; o 29 de fevereiro vira o 28.
+    const [y, m, d] = anchor.split("-").map(Number) as [number, number, number];
+    const last = new Date(y + dir, m, 0).getDate();
+    return dayOf(new Date(y + dir, m - 1, Math.min(d, last), 12).getTime());
+  }
   const [y, m] = anchor.split("-").map(Number) as [number, number];
   return dayOf(new Date(y, m - 1 + dir, 1, 12).getTime());
+}
+
+/**
+ * As marcas do Ano (T34785, régua 10.7): para cada dia de `from` a `to` (exclusivo) com algum item, os tipos que ele tem,
+ * na ordem dos tipos, e quantos itens. O item de vários dias marca cada dia dele; o que passa da meia-noite, os dois.
+ */
+export function dayMarks(items: readonly CalendarItem[], from: string, to: string): Map<string, { kinds: CalendarKind[]; count: number }> {
+  const seen = new Map<string, { kinds: Set<CalendarKind>; count: number }>();
+  for (const it of items) {
+    const { start, end } = spanOf(it);
+    for (let d = dayOf(start) < from ? from : dayOf(start); d < to && toMs(d) < end; d = addDays(d, 1)) {
+      const m = seen.get(d) ?? { kinds: new Set<CalendarKind>(), count: 0 };
+      m.kinds.add(it.kind);
+      m.count++;
+      seen.set(d, m);
+    }
+  }
+  return new Map([...seen].map(([d, m]) => [d, { kinds: CALENDAR_KINDS.filter((k) => m.kinds.has(k)), count: m.count }]));
 }
 
 /**

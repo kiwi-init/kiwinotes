@@ -507,6 +507,56 @@
 .kn-cal-cell .kn-cal-chip { display: flex; gap: 6px; align-items: baseline; }
 .kn-cal-cell .kn-cal-chip b { flex: 1; min-width: 0; }
 
+/* ---------------------------------------------------------------- o Ano (T34785, régua 10.7) */
+.kn-cal-year {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 18px 18px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+  gap: 18px 26px;
+  align-content: start;
+}
+.kn-cal-ymonth h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+.kn-cal-ymonth-name {
+  font: inherit;
+  color: var(--text);
+  background: none;
+  border: 0;
+  padding: 2px 6px;
+  margin-left: -6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.kn-cal-ymonth[data-current] .kn-cal-ymonth-name { color: var(--accent-text, var(--accent)); }
+.kn-cal-ymonth-name:hover { background: var(--surface-hover); }
+.kn-cal-ygrid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
+.kn-cal-ywd { font-size: 10px; color: var(--text-2); text-align: center; padding-bottom: 2px; }
+.kn-cal-yday {
+  font: inherit;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  padding: 2px 0 1px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  cursor: pointer;
+}
+.kn-cal-yday:hover { background: var(--surface-hover); }
+.kn-cal-yday[data-kind] { background: color-mix(in srgb, var(--c) 16%, transparent); font-weight: 600; }
+.kn-cal-yday[data-kind]:hover { background: color-mix(in srgb, var(--c) 28%, transparent); }
+.kn-cal-yday:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.kn-cal-yday-n { min-width: 18px; line-height: 18px; border-radius: 999px; text-align: center; }
+.kn-cal-yday[data-today] .kn-cal-yday-n { background: var(--accent); color: var(--on-accent); }
+.kn-cal-ydots { display: flex; gap: 2px; height: 4px; }
+.kn-cal-ydots i { width: 4px; height: 4px; border-radius: 50%; background: var(--c); }
+
 /* ---------------------------------------------------------------- a Agenda */
 .kn-cal-agenda { overflow: auto; padding: 8px 14px; }
 .kn-cal-agenda-day h3 { font-size: 13px; color: var(--text-2); margin: 12px 0 6px; }
@@ -701,17 +751,17 @@
  * A troca de período (13.2, T34768): a vista nova entra deslizando do lado para onde foi, em 200 ms. Cada passo troca o
  * nome da animação (`0` e `1`), para dois passos seguidos animarem os dois.
  */
-.kn-cal[data-slide="next0"] :is(.kn-cal-time, .kn-cal-month, .kn-cal-agenda) { animation: kn-cal-next-0 0.2s cubic-bezier(.2,.8,.2,1); }
-.kn-cal[data-slide="next1"] :is(.kn-cal-time, .kn-cal-month, .kn-cal-agenda) { animation: kn-cal-next-1 0.2s cubic-bezier(.2,.8,.2,1); }
-.kn-cal[data-slide="prev0"] :is(.kn-cal-time, .kn-cal-month, .kn-cal-agenda) { animation: kn-cal-prev-0 0.2s cubic-bezier(.2,.8,.2,1); }
-.kn-cal[data-slide="prev1"] :is(.kn-cal-time, .kn-cal-month, .kn-cal-agenda) { animation: kn-cal-prev-1 0.2s cubic-bezier(.2,.8,.2,1); }
+.kn-cal[data-slide="next0"] :is(.kn-cal-time, .kn-cal-month, .kn-cal-year, .kn-cal-agenda) { animation: kn-cal-next-0 0.2s cubic-bezier(.2,.8,.2,1); }
+.kn-cal[data-slide="next1"] :is(.kn-cal-time, .kn-cal-month, .kn-cal-year, .kn-cal-agenda) { animation: kn-cal-next-1 0.2s cubic-bezier(.2,.8,.2,1); }
+.kn-cal[data-slide="prev0"] :is(.kn-cal-time, .kn-cal-month, .kn-cal-year, .kn-cal-agenda) { animation: kn-cal-prev-0 0.2s cubic-bezier(.2,.8,.2,1); }
+.kn-cal[data-slide="prev1"] :is(.kn-cal-time, .kn-cal-month, .kn-cal-year, .kn-cal-agenda) { animation: kn-cal-prev-1 0.2s cubic-bezier(.2,.8,.2,1); }
 @keyframes kn-cal-next-0 { from { opacity: 0.3; transform: translateX(28px); } }
 @keyframes kn-cal-next-1 { from { opacity: 0.3; transform: translateX(28px); } }
 @keyframes kn-cal-prev-0 { from { opacity: 0.3; transform: translateX(-28px); } }
 @keyframes kn-cal-prev-1 { from { opacity: 0.3; transform: translateX(-28px); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .kn-cal[data-slide] :is(.kn-cal-time, .kn-cal-month, .kn-cal-agenda) { animation: none; }
+  .kn-cal[data-slide] :is(.kn-cal-time, .kn-cal-month, .kn-cal-year, .kn-cal-agenda) { animation: none; }
   .kn-cal-main,
   .kn-cal-side,
   .kn-cal[data-panel] .kn-cal-side,
