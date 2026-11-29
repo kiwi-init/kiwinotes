@@ -1532,6 +1532,20 @@ describe("a busca, as peças (T34778)", () => {
     expect(searchHit(["pauta"], it)).toBe(false);
     expect(searchHit([], it)).toBe(false);
   });
+  test("pelo começo de cada palavra (T35736): \"ana\" acha Ana e análise, não semana nem banana", () => {
+    const of = (title: string, text = "") => searchHit(searchTerms("ana"), { title, project: null }, text);
+    expect(of("Ligar para a Ana")).toBe(true);
+    expect(of("Análise de custos")).toBe(true);
+    expect(of("Revisão da semana")).toBe(false);
+    expect(of("Comprar banana")).toBe(false);
+    // Depois de pontuação ou de outra linha também é começo; no meio de uma palavra do texto, não.
+    expect(of("Café", "(Ana) confirmou")).toBe(true);
+    expect(of("Café", "Fala com a Mariana")).toBe(false);
+    // Cada palavra pelo começo, em qualquer ordem; um pedaço do começo basta.
+    expect(searchHit(searchTerms("orc rev"), { title: "Revisar o orçamento", project: null })).toBe(true);
+    expect(searchHit(searchTerms("visar"), { title: "Revisar o orçamento", project: null })).toBe(false);
+    expect(searchHit(searchTerms("x"), { title: "Café", project: "Projeto X" })).toBe(true);
+  });
   test("searchOrder e hitOf sem repetição", () => {
     const mk = (title: string, start: string): CalendarItem => ({ id: `n:a#0:${title}`, kind: "task", title, project: null, start, end: null, allDay: true, notify: "none", readOnly: false, source: null });
     const out = searchOrder([mk("b", "2026-11-30"), mk("c", "2026-12-05"), mk("a", "2026-12-01"), mk("d", "2026-11-02")], "2026-12-01");
