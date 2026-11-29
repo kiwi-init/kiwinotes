@@ -438,11 +438,12 @@ try {
           .waitForFunction(([sel, want]) => document.querySelector<HTMLElement>(sel)?.innerText === want, [`${pane} .kn-cal-newform .kn-cal-where`, taken] as const, { timeout: 3_000 })
           .catch(async () => assert.fail(`${lang}: o rodapé com o nome que já existe (#517): ${await where()}`));
         await p.screenshot({ path: join(shots, "novo-nota-nome-livre.png") });
-        // De volta a um nome livre, o rodapé volta ao do título, sem o " 2" de antes.
+        // De volta a um nome livre, o rodapé volta ao do título na hora, sem o " 2" de antes: a resposta era de outro
+        // título (lida logo depois da tecla, antes da resposta nova chegar), e segue assim quando ela chega.
         await p.fill(`${pane} .kn-cal-newform input[name="title"]`, "Plano: Q1");
-        await p
-          .waitForFunction(([sel, want]) => document.querySelector<HTMLElement>(sel)?.innerText === want, [`${pane} .kn-cal-newform .kn-cal-where`, note] as const, { timeout: 3_000 })
-          .catch(async () => assert.fail(`${lang}: o rodapé de volta ao nome livre: ${await where()}`));
+        assert.equal(await where(), note, `${lang}: o rodapé não fica com o nome livre de outro título`);
+        await p.waitForTimeout(400);
+        assert.equal(await where(), note, `${lang}: o rodapé de volta ao nome livre, com a resposta nova`);
         await p.screenshot({ path: join(shots, "novo-nota.png") });
         { const dark = await ifDark(p, theme, pane, `${lang}: o + Novo`); if (dark) checks.push(dark); }
         await p.locator(`${pane} .kn-cal-newform button.kn-cal-btn[type="button"]`).click();
