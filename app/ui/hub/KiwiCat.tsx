@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { catPalette } from "../../src/shared/kiwicat-colors";
 import { DEFAULT_SHORTCUTS, shortcutLabel } from "../../src/shared/shortcuts";
-import type { AgentStatus, AppSettings } from "../../src/shared/ui-contract";
+import { type AgentStatus, type AppSettings, turnInCorner } from "../../src/shared/ui-contract";
 import type { createKiwiCat } from "../kiwicat/cat";
 import { api, has } from "../src/api";
 import { CatActivity } from "./cat-state";
@@ -129,7 +129,8 @@ function CatMount({ busy, reduced, away, cor, voiceHint }: { busy: boolean; redu
       } catch { el.replaceChildren(); }
       finally { loading = false; }
     }
-    const off = api.agent.onTurn(e => { setAnswering(gate.current.event(e)); releaseAsk(); const previous = activity.state; activity.event(e); if (activity.state !== previous) state(); });
+    // O pedido da barra do Calendário tem o Kiwi dela, e a resposta fica só nela (T35285).
+    const off = api.agent.onTurn(e => { if (!turnInCorner(e)) return; setAnswering(gate.current.event(e)); releaseAsk(); const previous = activity.state; activity.event(e); if (activity.state !== previous) state(); });
     // A fala pelo Control (spec #9876): `ouvindo` com as ondas seguindo a voz; ao soltar as ondas somem na hora, e o
     // gato segue atento até o pedido começar. Cancelada ou vazia, ele volta ao repouso.
     let talking = false;

@@ -21,6 +21,7 @@ import { AgentService, AgentServiceError, cheapestModel, ECONOMY_INSTRUCTIONS, F
 import { ROUTINE_LABELS, routineDeclined, routineEconomyQuestion } from "./routines.ts";
 import { DEFAULT_AGENT_ROUTINES } from "../shared/agent-routines.ts";
 import type { AgentRoutineEvent } from "../shared/ui-contract.ts";
+import { turnInCorner } from "../shared/ui-contract.ts";
 import { DEFAULT_NOTE_MODEL, noteModelText, sanitizeNoteModel } from "./note-model.ts";
 import { PREFIX_RESEND_EVERY } from "./fixed-prefix.ts";
 import { instructionsText } from "./memory.ts";
@@ -3455,5 +3456,22 @@ describe("o Calendário pelo agente falso (spec #34706, T34753)", () => {
     } finally {
       a.vault.close();
     }
+  });
+});
+
+describe("de onde veio o pedido (T35285)", () => {
+  test("o pedido da barra do Calendário sai com o origin em todo evento; o seguinte, sem origin, sai sem", async () => {
+    const m = make();
+    await readyNow(m);
+    const { id } = await m.svc.ask("oi", { origin: "calendar" });
+    await until(() => m.turns.some((e) => e.id === id && e.type === "done"));
+    const bar = m.turns.filter((e) => e.id === id);
+    expect(bar.length).toBeGreaterThan(2);
+    expect(bar.every((e) => e.origin === "calendar")).toBe(true);
+    expect(bar.every((e) => !turnInCorner(e))).toBe(true);
+    // O pedido do gato (ou do atalho) vai ao balão do canto, como antes.
+    const cat = await askAndWait(m, "oi de novo");
+    expect(cat.every((e) => !("origin" in e))).toBe(true);
+    expect(cat.every((e) => turnInCorner(e))).toBe(true);
   });
 });

@@ -33,6 +33,7 @@ import { ptCatOverlay } from "../shared/i18n/catoverlay.pt.ts";
 import type { Command } from "../shared/ipc.ts";
 import { CAT_SIZE, type CatPosition, DEFAULT_CAT_POSITION } from "../shared/kiwicat-place.ts";
 import type { AgentSpeechUi, AgentStatus, AgentTurnEvent, AgentVoiceUi, AppSettings, BubbleLink } from "../shared/ui-contract.ts";
+import { turnInCorner } from "../shared/ui-contract.ts";
 
 /** Os tempos do roteiro, em ms. */
 export const OVERLAY_TIMES = {
@@ -260,6 +261,8 @@ export class CatOverlay {
 
   /** Um evento do agente (`agent.turn`). */
   turn(e: AgentTurnEvent): void {
+    // O pedido da barra do Calendário mostra a resposta só nela (T35285): o gato da área de trabalho não o segue.
+    if (!turnInCorner(e)) return;
     const stepped = this.track(e);
     this.react(e);
     // O passo mudou (T33177): o balão do andamento troca o texto, no mesmo lugar.

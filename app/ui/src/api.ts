@@ -2,7 +2,7 @@
 // `window.engine.invoke(cap, args)`, que o preload da janela põe na página. Fora do app (Vite no navegador) não há
 // `window.engine`: as chamadas falham e as telas mostram o estado vazio.
 
-import type { CustomRoutineInput, HistoryEntry, UiCapabilities, UiCapability, UiEvents } from "../../src/shared/ui-contract.ts";
+import type { AgentAskOrigin, CustomRoutineInput, HistoryEntry, UiCapabilities, UiCapability, UiEvents } from "../../src/shared/ui-contract.ts";
 import type { CatVoiceId } from "../../src/shared/cat-voices.ts";
 
 export type { DictionaryTerm, HistoryEntry, HistoryPage, NoteMeta, SearchHit, Snippet } from "../../src/shared/ui-contract.ts";
@@ -179,7 +179,8 @@ export const api = {
     enable: (consent = false) => invoke("agent.enable", consent ? { consent: true } : {}),
     disable: () => invoke("agent.disable", {}),
     download: () => invoke("agent.download", {}),
-    ask: (text: string) => invoke("agent.ask", { text }),
+    /** `origin` (T35285): a barra do Calendário marca o pedido dela, e o balão do canto não o mostra. */
+    ask: (text: string, origin?: AgentAskOrigin) => invoke("agent.ask", origin ? { text, origin } : { text }),
     cancel: () => invoke("agent.cancel", {}),
     remove: () => invoke("agent.remove", {}),
     configure: (o: UiCapabilities["agent.configure"]["args"]) => invoke("agent.configure", o),
