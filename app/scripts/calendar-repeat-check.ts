@@ -88,6 +88,11 @@ async function novo(p: Page, lang: "pt" | "en", shots: string, title: string, ch
   await p.selectOption(`${form} select[name="unit"]`, "w");
   const pressed = () => p.locator(`${form} [data-weekday][aria-pressed="true"]`).evaluateAll((els) => els.map((e) => e.getAttribute("data-weekday")));
   assert.deepEqual(await pressed(), ["1"], `${lang}: o Personalizar… abre com a segunda do começo marcada`);
+  // O Dia muda com o Personalizar… aberto (T35521): o dia marcado segue o começo novo, ida e volta.
+  await p.fill(`${form} input[name="day"]`, day(mon + 1));
+  for (let n = 0; JSON.stringify(await pressed()) !== '["2"]'; n++) { assert.ok(n < 30, `${lang}: com a terça no Dia, a terça marcada: ${await pressed()}`); await Bun.sleep(100); }
+  await p.fill(`${form} input[name="day"]`, day(mon));
+  for (let n = 0; JSON.stringify(await pressed()) !== '["1"]'; n++) { assert.ok(n < 30, `${lang}: de volta à segunda: ${await pressed()}`); await Bun.sleep(100); }
   await p.locator(`${form} [data-weekday="3"]`).click();
   assert.deepEqual(await pressed(), ["1", "3"]);
   await p.locator(`${form} input[name="ends"][value="count"]`).check();
@@ -107,7 +112,7 @@ async function novo(p: Page, lang: "pt" | "en", shots: string, title: string, ch
   await p.waitForSelector(form, { state: "detached" });
   await lineUntil(title, new RegExp(`- \\[ \\] ${title} @ ${day(mon)} 🔁 2w:mo,we/10x`), "o Criar grava a regra");
   assert.deepEqual(await times(title), [day(mon), day(mon + 2), day(mon + 14), day(mon + 16)], `${lang}: as vezes de "${says}"`);
-  checks.push(`${lang}: o + Novo mostra as repetições prontas e, com a segunda do começo já marcada, monta "${says}", em claro e escuro; o "até" vazio desliga o Criar; a linha leva 🔁 2w:mo,we/10x, e as vezes caem na seg e na qua, pulando uma semana`);
+  checks.push(`${lang}: o + Novo mostra as repetições prontas e, com a segunda do começo já marcada (que segue o Dia: terça e de volta, T35521), monta "${says}", em claro e escuro; o "até" vazio desliga o Criar; a linha leva 🔁 2w:mo,we/10x, e as vezes caem na seg e na qua, pulando uma semana`);
 }
 
 /** A Semana da próxima segunda: criar fora da semana à vista já leva até lá; senão, o › anda uma semana. */

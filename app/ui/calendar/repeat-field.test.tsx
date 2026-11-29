@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { setAppLocale } from "../src/i18n.ts";
 import { createOf, NewItem } from "./NewItem.tsx";
-import { modeOf, RepeatField, repeatOfForm, resync, ruleFor, stateOf } from "./RepeatField.tsx";
+import { followDay, modeOf, RepeatField, repeatOfForm, resync, ruleFor, stateOf } from "./RepeatField.tsx";
 
 afterEach(() => setAppLocale({ setting: "auto", locale: "pt", system: "pt" }));
 
@@ -84,5 +84,25 @@ describe("o campo da repetição: o dia do começo e o valor que muda por fora (
     expect(resync(meio.memo, "3d", "2026-12-01")).toEqual({ memo: { seen: "3d", sent: [] }, state: null });
     // O "Personalizar…" com algo faltando (undefined, o + Novo) não refaz nada.
     expect(resync(memo, undefined, "2026-12-01").state).toBeNull();
+  });
+});
+
+describe("o dia marcado segue o Dia novo (T35521, #35519)", () => {
+  // 2026-12-05 é um sábado; 2026-12-07, uma segunda.
+  const w = { every: 1, unit: "w" as const, days: [6], until: null, count: null };
+  test("só o dia do começo marcado: passa para o dia da semana do começo novo, e a regra gravada é a mesma", () => {
+    const moved = followDay(w, "2026-12-05", "2026-12-07");
+    expect(moved?.days).toEqual([1]);
+    expect(repeatOfForm(moved!, "never", "", 10, "2026-12-07")).toBe("weekly");
+    // Sem o ajuste, a tela mostraria o sábado e gravaria "toda semana", que no item de segunda são as segundas.
+    expect(repeatOfForm(w, "never", "", 10, "2026-12-05")).toBe("weekly");
+  });
+  test("os dias que a pessoa escolheu ficam, e fora da semana nada muda", () => {
+    expect(followDay({ ...w, days: [6, 3] }, "2026-12-05", "2026-12-07")).toBeNull();
+    expect(followDay({ ...w, days: [3] }, "2026-12-05", "2026-12-07")).toBeNull();
+    expect(followDay({ ...w, unit: "m", days: [] }, "2026-12-05", "2026-12-07")).toBeNull();
+    expect(followDay(w, "2026-12-05", "2026-12-05")).toBeNull();
+    // Outro sábado: o mesmo dia da semana, nada a trocar.
+    expect(followDay(w, "2026-12-05", "2026-12-12")).toBeNull();
   });
 });
