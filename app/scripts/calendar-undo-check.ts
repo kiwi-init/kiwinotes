@@ -8,13 +8,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type Page, webkit } from "playwright-core";
 import { connect, request } from "./cli";
+import { NOW, pageClock } from "./calendar-today";
 import { openWindow, type UiContext } from "./ui-page";
 
 const app = resolve(import.meta.dir, "..");
 const data = mkdtempSync(join(tmpdir(), "kiwi-cal-undo-"));
 const out = resolve(process.argv[2] ?? mkdtempSync(join(tmpdir(), "kiwi-cal-undo-shots-")));
 async function cli(args: string[]) {
-  const p = Bun.spawn([process.execPath, join(app, "scripts/cli.ts"), ...args, "--data", data], { cwd: app, stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawn([process.execPath, join(app, "scripts/cli.ts"), ...args, "--data", data], { cwd: app, stdout: "pipe", stderr: "pipe", env: { ...process.env, KIWI_TODAY: D } });
   const t = (await new Response(p.stdout).text()) + (await new Response(p.stderr).text());
   assert.equal(await p.exited, 0, t);
 }
@@ -99,7 +100,7 @@ try {
     await invoke("settings.set", { language: lang });
     const shots = join(out, lang);
     mkdirSync(shots, { recursive: true });
-    const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme, width: 1300, height: 860, motion: false, browser: "webkit", query: { day: D } });
+    const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme, width: 1300, height: 860, motion: false, browser: "webkit", ...pageClock, query: { day: D, time: NOW } });
     const p = w.page;
     page = p;
     try {

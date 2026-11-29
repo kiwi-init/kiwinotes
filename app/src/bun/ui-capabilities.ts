@@ -35,7 +35,7 @@ import { type AppSettings, MAX_PINNED, type SettingsPatch,
 import { filePath, folderPath, notePath, VaultError } from "../notes/paths.ts";
 import type { CalendarCreate, CalendarDelete, CalendarDuplicate, CalendarUndo, CalendarUpdate } from "../shared/calendar.ts";
 import { DEFAULT_CLOCK, type SystemClock } from "../shared/system-clock.ts";
-import { CalendarError, calendarService, type CalendarVault } from "./calendar.ts";
+import { CalendarError, calendarService, type CalendarToday, type CalendarVault } from "./calendar.ts";
 import { type AttachmentData, type Attachments, attachmentsFolder,
 } from "../notes/attachments.ts";
 import { openMode } from "../shared/attachments.ts";
@@ -156,6 +156,8 @@ export interface CapabilityDeps {
   systemLanguages?(): readonly string[];
   /** A hora e a semana do macOS (1.116.0, T34771). Sem isto (os testes), 24 h e a segunda. */
   systemClock?(): SystemClock;
+  /** O "hoje" do Calendário, `AAAA-MM-DD`. Sem isto (o app), o relógio; o headless fixa com `KIWI_TODAY` (T35893). */
+  calendarToday?: CalendarToday;
   /** O idioma do app mudou (1.104.0): o `app.localeChanged` para todas as janelas. Sem isto (testes), nada. */
   localeChanged?(locale: AppLocale): void;
   /** "Salvar diagnóstico" (T5350). Sem isto (testes), o `diagnostics.save` dá E_NO_DIAGNOSTICS. */
@@ -418,7 +420,7 @@ export function uiCapabilities(deps: CapabilityDeps,
     const live = deps.meetings?.live() ?? NOT_RECORDING;
     const { locale } = appLocale((await deps.settings.load()).language, deps.systemLanguages?.() ?? []);
     return { notes, meetings: deps.meetingsVault ? await deps.meetingsVault() : notes, liveSession: live.recording ? live.session : null, locale };
-  });
+  }, deps.calendarToday);
   /** O erro do Calendário com o código dele, para a tela (E_CONFLICT: ler de novo). */
   const cal = async <T>(run: () => Promise<T>): Promise<T> => {
     try {

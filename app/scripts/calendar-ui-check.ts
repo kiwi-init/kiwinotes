@@ -26,6 +26,7 @@ import { webkit, type Page } from "playwright-core";
 import { fakeRegistry } from "../src/agent/fake/registry";
 import { Steps, type StepSpec } from "./check-steps";
 import { connect, request } from "./cli";
+import { at, day, now, pageClock, todayEnv, todayQuery } from "./calendar-today";
 import { openWindow, type UiContext } from "./ui-page";
 
 const app = resolve(import.meta.dir, "..");
@@ -40,7 +41,7 @@ const registry = fakeRegistry([
 ]);
 const packages = join(data, "packages.json");
 writeFileSync(packages, JSON.stringify(registry.pinned));
-const env = { ...process.env, KIWI_FAKE_AGENT: "1", KIWI_FAKE_AGENT_THINK_MS: "1500", KIWI_ADAPTER_REGISTRY: registry.url, KIWI_ADAPTER_PACKAGES: packages };
+const env = { ...process.env, ...todayEnv, KIWI_FAKE_AGENT: "1", KIWI_FAKE_AGENT_THINK_MS: "1500", KIWI_ADAPTER_REGISTRY: registry.url, KIWI_ADAPTER_PACKAGES: packages };
 
 async function cli(args: string[]) {
   const p = Bun.spawn([process.execPath, join(app, "scripts/cli.ts"), ...args, "--data", data], { cwd: app, stdout: "pipe", stderr: "pipe", env });
@@ -65,18 +66,6 @@ async function invoke(cap: string, args: unknown = {}) {
   return r.value as any;
 }
 
-/** A data de hoje mais `n` dias, como `AAAA-MM-DD`, no fuso do Mac (o calendário mostra a hora local). */
-const day = (n = 0) => {
-  const d = new Date();
-  d.setDate(d.getDate() + n);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
-const at = (n: number, h: number) => {
-  const d = new Date();
-  d.setDate(d.getDate() + n);
-  d.setHours(h, 0, 0, 0);
-  return d.toISOString();
-};
 
 const VIEWS = ["day", "week", "month", "agenda"] as const;
 const CROWD = ["Ensaio do coral", "Aula de violão", "Consulta do Rex", "Ligar para a Carla", "Pagar a luz"];
@@ -182,7 +171,7 @@ try {
     const shots = join(out, lang);
     mkdirSync(shots, { recursive: true });
     steps.phase("janela", lang);
-    const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme: "light", width: 1300, height: 800, motion: false, browser: "webkit", query: { section: "home" } });
+    const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme: "light", width: 1300, height: 800, motion: false, browser: "webkit", ...pageClock, query: { section: "home", ...todayQuery } });
     const p = w.page;
     try {
       // 1. A aba vem depois de Ditado e abre na Semana, com o painel do Kiwi.
@@ -913,7 +902,12 @@ try {
           const habitos = async () => (await invoke("notes.get", { path: "Casa/Hábitos.md" })).content as string;
           const water = `${pane} .kn-cal-item[data-path="Casa/Hábitos.md"][data-id$="~${day(2)}"]`;
           await p.waitForSelector(water);
-          assert.ok((await p.locator(`${pane} .kn-cal-item:has-text("Tomar água")`).count()) >= 10, "a série na Agenda");
+          // A Agenda lê os 14 dias depois da troca: até lá, a lista ainda é a da Semana, que já tem a vez de depois de
+          // amanhã. Espera a série inteira, e não só o 1º item (T35893).
+          const series = `${pane} .kn-cal-item:has-text("Tomar água")`;
+          const count = ([s, t]: readonly [string, string]) => [...document.querySelectorAll(s)].filter((e) => e.textContent?.includes(t)).length >= 10;
+          await p.waitForFunction(count, [`${pane} .kn-cal-item`, "Tomar água"] as const, { timeout: 5_000 })
+            .catch(async () => assert.fail(`a série na Agenda: ${await p.locator(series).count()} vezes`));
           await hoverCard(p, "Café com a Ana");
           await p.locator(`${pane} .kn-cal-card .kn-cal-expand`).click();
           await wide(p, "open");
@@ -993,7 +987,7 @@ try {
           const before = (await p.locator(`${pane} .kn-cal`).getAttribute("data-view")) as (typeof VIEWS)[number];
           await view(p, "month");
           await p.locator(`${pane} .kn-cal-tool > .kn-cal-ic`, { hasText: "›" }).click();
-          const n = new Date();
+          const n = now();
           const first = `${new Date(n.getFullYear(), n.getMonth() + 1, 1).getFullYear()}-${String(((n.getMonth() + 1) % 12) + 1).padStart(2, "0")}-01`;
           await p.locator(`${pane} .kn-cal-new`).click();
           assert.equal(await p.inputValue(`${pane} .kn-cal-newform input[name="day"]`), first, `${lang}: o + Novo no Mês seguinte sugere o dia 1 (#491)`);
@@ -1049,7 +1043,7 @@ try {
         await invoke("settings.set", { language: lang });
       const shots = join(out, lang);
       steps.phase("janela", lang);
-      const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme: "light", width: 1300, height: 800, motion: false, browser: "webkit", query: { section: "calendar" } });
+      const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme: "light", width: 1300, height: 800, motion: false, browser: "webkit", ...pageClock, query: { section: "calendar", ...todayQuery } });
       steps.run("7", lang);
       const p = w.page;
       try {
@@ -1121,7 +1115,7 @@ try {
     steps.run("7", "vídeo");
     {
       const video = join(out, "video-barra");
-      const w = await openWindow(browser, ctx, { window: "hub", scale: 1, theme: "light", width: 1300, height: 800, motion: true, browser: "webkit", query: { section: "calendar" }, video });
+      const w = await openWindow(browser, ctx, { window: "hub", scale: 1, theme: "light", width: 1300, height: 800, motion: true, browser: "webkit", ...pageClock, query: { section: "calendar", ...todayQuery }, video });
       try {
         const p = w.page;
         const input = p.locator(`${ASK} .kn-cal-ask-input`);
@@ -1158,7 +1152,7 @@ try {
   // 6. O vídeo da animação: com movimento, a ida e a volta do painel largo.
   if (steps.run("6", "vídeo")) {
     const video = join(out, "video");
-    const w = await openWindow(browser, ctx, { window: "hub", scale: 1, theme: "light", width: 1300, height: 800, motion: true, browser: "webkit", query: { section: "calendar" }, video });
+    const w = await openWindow(browser, ctx, { window: "hub", scale: 1, theme: "light", width: 1300, height: 800, motion: true, browser: "webkit", ...pageClock, query: { section: "calendar", ...todayQuery }, video });
     try {
       const p = w.page;
       await p.waitForSelector(`${pane}:not([hidden]) .kn-cal[data-view="week"]`);

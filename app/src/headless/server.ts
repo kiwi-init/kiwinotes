@@ -266,6 +266,8 @@ export async function startHeadless(o: HeadlessOptions): Promise<{ stop(): Promi
     systemLanguages: () => envSystemLanguages() ?? [],
     // Nem a hora do Mac: o KIWI_SYSTEM_CLOCK (`12h,0`), ou 24 h e a segunda (T34771).
     systemClock: () => envSystemClock() ?? DEFAULT_CLOCK,
+    // Os roteiros do Calendário fixam o "hoje" (T35893): o KIWI_TODAY, `AAAA-MM-DD`. Sem ele, o relógio.
+    ...(/^\d{4}-\d{2}-\d{2}$/.test(process.env.KIWI_TODAY ?? "") ? { calendarToday: () => process.env.KIWI_TODAY! } : {}),
     localeChanged: (locale) => {
       // O main também (T28192): o rótulo do menu e o helper seguem a língua.
       mainLocale.set(locale.locale);

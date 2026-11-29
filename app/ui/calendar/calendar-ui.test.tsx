@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { type CalendarItem, parseWhen } from "../../src/shared/calendar.ts";
 import { setAppLocale } from "../src/i18n.ts";
 import { type DetailActions, HoverCard } from "./Detail.tsx";
-import { memorySource } from "./source.ts";
+import { memorySource, nowOf, todayOf } from "./source.ts";
 import { NewItem, newEnd, nextHour, placeNear } from "./NewItem.tsx";
 import { AgendaList, columnStyle, columnsThatFit, type ItemHandlers, type ItemState, MonthGrid, TimeGrid } from "./views.tsx";
 import { viewRange } from "./model.ts";
@@ -245,5 +245,38 @@ describe("o fim do + Novo depois da meia-noite (régua 11.8, T34781)", () => {
     expect(newEnd("2026-12-31", "23:00", "00:30")).toBe("2027-01-01T00:30");
     expect(newEnd("2026-12-02", "10:00", "10:00")).toBeNull();
     expect(newEnd("2026-12-02", "", "10:00")).toBeNull();
+  });
+});
+
+describe("o hoje fixo dos roteiros (T35893)", () => {
+  // Domingo, 29/11/2026, 23:59:30: perto da meia-noite, e no fim da semana.
+  const real = new Date(2026, 10, 29, 23, 59, 30).getTime();
+  test("sem ?day=, o relógio; com ?day=, o mesmo relógio naquele dia; com ?time=, naquela hora", () => {
+    expect(nowOf(real, "")).toBe(real);
+    expect(nowOf(real, "?section=calendar")).toBe(real);
+    expect(new Date(nowOf(real, "?day=2026-12-02")).toString()).toBe(new Date(2026, 11, 2, 23, 59, 30).toString());
+    expect(new Date(nowOf(real, "?day=2026-12-02&time=09:15")).toString()).toBe(new Date(2026, 11, 2, 9, 15, 30).toString());
+    // O dia mal escrito é ignorado, e a hora sem o dia também.
+    expect(nowOf(real, "?day=2026-12")).toBe(real);
+    expect(nowOf(real, "?time=09:15")).toBe(real);
+  });
+  test("o hoje é o dia do nowOf, e o relógio que passa da meia-noite segue no dia fixo", () => {
+    const next = real + 60_000; // 00:00:30 do dia seguinte, no relógio
+    expect(todayOf(nowOf(next, "?day=2026-12-02"))).toBe("2026-12-02");
+    expect(todayOf(next)).toBe("2026-11-30");
+  });
+  test("sem argumento, o hoje e o agora leem o ?day= e o ?time= da janela", () => {
+    const g = globalThis as { location?: unknown };
+    const had = "location" in g;
+    const old = g.location;
+    g.location = { search: "?section=calendar&day=2026-12-06&time=23:59" };
+    try {
+      expect(todayOf()).toBe("2026-12-06");
+      const at = new Date(nowOf());
+      expect([at.getDate(), at.getHours(), at.getMinutes()]).toEqual([6, 23, 59]);
+    } finally {
+      if (had) g.location = old;
+      else delete g.location;
+    }
   });
 });

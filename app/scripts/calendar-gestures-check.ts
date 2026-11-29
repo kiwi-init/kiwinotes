@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { webkit, type Page } from "playwright-core";
 import { connect, request } from "./cli";
+import { at, day as today, now, todayEnv, todayQuery } from "./calendar-today";
 import { openWindow, type UiContext } from "./ui-page";
 
 const app = resolve(import.meta.dir, "..");
@@ -26,7 +27,7 @@ async function start(lang: "pt" | "en") {
   const data = mkdtempSync(join(tmpdir(), `kiwi-cal-gestures-${lang}-`));
   writeFileSync(join(data, "settings.json"), JSON.stringify({ version: 1, firstRun: "done", language: lang }));
   const env = {
-    ...process.env, KIWI_FAKE_AGENT: "1", KIWI_SYSTEM_LANG: lang === "en" ? "en-US" : "pt-BR", KIWI_LANGUAGE_CHOICE: "1",
+    ...process.env, ...todayEnv, KIWI_FAKE_AGENT: "1", KIWI_SYSTEM_LANG: lang === "en" ? "en-US" : "pt-BR", KIWI_LANGUAGE_CHOICE: "1",
   };
   const cli = async (args: string[]) => {
     const p = Bun.spawn([process.execPath, join(app, "scripts/cli.ts"), ...args, "--data", data], { cwd: app, stdout: "pipe", stderr: "pipe", env });
@@ -55,9 +56,8 @@ async function start(lang: "pt" | "en") {
   };
   try {
     await cli(["start", "--no-helper"]);
-    const d = new Date();
-    const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    const at14 = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 14).toISOString();
+    const day = today();
+    const at14 = at(0, 14);
     await invoke("notes.create", { folder: "Projeto X", title: "Pendências", content: `# Pendências\n\n- [ ] Revisar o orçamento @ ${day} 10:00\n- [ ] Escolher o fornecedor\n` });
     await invoke("notes.create", { folder: "Reuniões", title: "Revisão do Projeto X", content: `---\ntype: meeting\ndate: "${day}"\nstart: "${at14}"\nduration: 1800\nparticipants: [Ana, Bruno]\n---\n\nPauta: o orçamento e a data da entrega.\n` });
   } catch (e) {
@@ -89,8 +89,9 @@ async function step(p: Page, lang: string, theme: "light" | "dark", motion: bool
   await p.waitForSelector(`${pane}:not([hidden]) .kn-cal`);
   await p.locator(`${pane} .kn-cal-views [data-view="week"]`).click();
   await p.waitForSelector(item("Revisão do Projeto X"));
-  // O relógio às 13h de hoje (o tique de um minuto da tela o pega): longe do fim do dia, o terço não cai no limite.
-  const d = new Date();
+  // O relógio às 13h de hoje (o tique de um minuto da tela o pega): longe do fim do dia, o terço não cai no limite. A
+  // hora vem do `?time=13:00` da janela (T35893); o relógio da página vai junto, no mesmo dia.
+  const d = now();
   await p.clock.setSystemTime(new Date(d.getFullYear(), d.getMonth(), d.getDate(), 13, 0));
   await p.clock.fastForward(61_000);
   await settle(p);
@@ -166,7 +167,7 @@ try {
     try {
       for (const [theme, motion] of [["light", true], ["dark", true], ["light", false]] as const) {
         if (only && !only.includes(`${lang}-${theme}${motion ? "" : "-still"}`)) continue;
-        const w = await openWindow(browser, s.ctx, { window: "hub", scale: 2, theme, width: 1300, height: 800, motion, clock: true, browser: "webkit", query: { section: "calendar" } });
+        const w = await openWindow(browser, s.ctx, { window: "hub", scale: 2, theme, width: 1300, height: 800, motion, clock: true, browser: "webkit", query: { section: "calendar", ...todayQuery, time: "13:00" } });
         try {
           checks.push(await step(w.page, lang, theme, motion));
         } finally {
