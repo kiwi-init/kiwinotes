@@ -5,10 +5,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { type CalendarItem, redoOf } from "../../src/shared/calendar.ts";
+import { type CalendarItem, type CalendarUndo, redoOf } from "../../src/shared/calendar.ts";
 import { setAppLocale } from "../src/i18n.ts";
 import { type DetailActions, WidePanel } from "./Detail.tsx";
-import { actOf, cardHeld, editable, fieldsOf, HISTORY, isOccurrence, pushStep, type Step, typing, whenPatch } from "./edit.ts";
+import { actOf, applyStep, cardHeld, editable, fieldsOf, HISTORY, isOccurrence, pushStep, type Step, typing, whenPatch } from "./edit.ts";
 import { ItemEditor } from "./Editor.tsx";
 import { memorySource } from "./source.ts";
 
@@ -216,6 +216,26 @@ describe("desfazer, refazer e duplicar na tela (T34767)", () => {
     expect(past[0]!.what).toBe("m5");
     expect(past.at(-1)!.what).toBe(`m${HISTORY + 4}`);
     expect(pushStep(past, s(99)).future).toEqual([]);
+  });
+
+  test("o passo de duas notas que falha no meio volta o que já tinha entrado, e o erro sobe (T34758)", async () => {
+    // A troca de projeto: sai de Projeto X, entra em Casa. O Desfazer começa por Casa; Projeto X mudou e recusa.
+    const tirou = { id: "n:x#2:a", path: "Projeto X/Pendências.md", at: 2, removed: ["- [ ] Revisar o contrato"], added: [], prev: "" };
+    const pos = { id: "n:x#2:a", path: "Casa/Pendências.md", at: 3, removed: [], added: ["- [ ] Revisar o contrato"], prev: "- [ ] Regar" };
+    const s: Step = { undo: [tirou, pos], what: "Revisar o contrato" };
+    const calls: string[] = [];
+    const restore = async (u: CalendarUndo) => {
+      calls.push(`${u.path} -${u.added.length} +${u.removed.length}`);
+      if (u.path.startsWith("Projeto X") && u.removed.length) throw Object.assign(new Error("a nota mudou"), { code: "E_CONFLICT" });
+    };
+    await expect(applyStep(s, true, restore)).rejects.toThrow("a nota mudou");
+    // Tirou de Casa, Projeto X recusou, e a linha voltou para Casa: o item não some das duas.
+    expect(calls).toEqual(["Casa/Pendências.md -1 +0", "Projeto X/Pendências.md -0 +1", "Casa/Pendências.md -0 +1"]);
+    // Sem erro: do último trecho ao primeiro no Desfazer, na ordem no Refazer, sem nada de volta.
+    calls.length = 0;
+    await applyStep(s, true, async (u) => void calls.push(u.path));
+    await applyStep(s, false, async (u) => void calls.push(u.path));
+    expect(calls).toEqual(["Casa/Pendências.md", "Projeto X/Pendências.md", "Projeto X/Pendências.md", "Casa/Pendências.md"]);
   });
 
   test("o Refazer é o mesmo trecho com o que saiu e o que entrou trocados", () => {

@@ -6,11 +6,11 @@ import "./calendar.css";
 
 import { type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { addDays, type CalendarItem, type CalendarItems, type CalendarNotify, type CalendarUndo, type CalendarUpdate, redoOf } from "../../src/shared/calendar.ts";
+import { addDays, type CalendarItem, type CalendarItems, type CalendarNotify, type CalendarUndo, type CalendarUpdate } from "../../src/shared/calendar.ts";
 import { kiwiFace } from "../notes/editor/kiwi-face.ts";
 import { useT } from "../src/i18n.ts";
 import { type DetailActions, HIDE_MS, HoverCard, PULSE_MS, type Rect, rectIn, WIDE_PX, WidePanel, type WideState } from "./Detail.tsx";
-import { actOf, cardHeld, editable, isOccurrence, pushStep, type Step, typing } from "./edit.ts";
+import { actOf, applyStep, cardHeld, editable, isOccurrence, pushStep, type Step, typing } from "./edit.ts";
 import { type CalendarFilter, filterStorage, type HiddenNotice, hiddenNotice, passes, readFilter, reveal, shownProjects, toggleAllProjects, toggleKind, toggleProject, writeFilter } from "./filter.ts";
 import { periodTitle } from "./format.ts";
 import {
@@ -435,12 +435,12 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
     from.current = from.current.slice(0, -1);
     setUndo(null);
     try {
-      if (back) for (const u of [...s.undo].reverse()) await source.restore(u);
-      else for (const u of s.undo) await source.restore(redoOf(u));
+      await applyStep(s, back, (u) => source.restore(u));
       (back ? future : past).current.push(s);
       setNotice(t(back ? "calendar.history.undone" : "calendar.history.redone", { what: s.what }), true);
     } catch {
-      // A nota mudou naquele trecho: a mudança sai da pilha, e as de antes ficam.
+      // A nota mudou naquele trecho: a mudança sai da pilha, inteira (o applyStep volta o que já tinha entrado), e as de
+      // antes ficam.
       setNotice(t(back ? "calendar.undoFailed" : "calendar.redoFailed"));
     } finally {
       reload();
