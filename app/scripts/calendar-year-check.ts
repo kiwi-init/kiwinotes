@@ -3,7 +3,8 @@
 // - A tecla Y abre o Ano: 12 meses, o título "2026", e os dias com itens tingidos pela cor do 1º tipo, um ponto por tipo.
 // - O de vários dias marca cada dia; o filtro por tipo vale no Ano também.
 // - As setas andam pelos dias (e não trocam o ano); o Enter abre o Dia; o nome do mês abre o Mês; › vai a 2027.
-// - Rola com a roda (o trackpad), como as outras vistas.
+// - Rola com a roda (o trackpad), e deslizar dois dedos para o lado troca o ano (T34768), entrando deslizando (en, com
+//   movimento) ou sem animar (pt, sem movimento).
 // `bun scripts/calendar-year-check.ts [pasta dos prints]`. Pegue `kiwi lock bench`.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -66,7 +67,7 @@ try {
     await invoke("settings.set", { language: lang });
     const shots = join(out, lang);
     mkdirSync(shots, { recursive: true });
-    const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme, width: 1300, height: 860, motion: false, browser: "webkit", query: { day: D, section: "calendar" } });
+    const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme, width: 1300, height: 860, motion: lang === "en", browser: "webkit", query: { day: D, section: "calendar" } });
     const p = w.page;
     try {
       await p.waitForSelector(`${pane}:not([hidden]) .kn-cal[data-view]`);
@@ -144,6 +145,20 @@ try {
       await p.locator(`${pane} [aria-keyshortcuts="K ArrowLeft"]`).click();
       await p.waitForFunction((s) => document.querySelector(s)?.textContent === "2026", `${pane} .kn-cal-title`);
       checks.push(`${lang}: › vai a 2027, com 15/2 e o fim do plantão marcados, e ‹ volta`);
+
+      // 6b. Deslizar dois dedos para o lado (4.2 e 13.2, T34768): um gesto, um ano; a inércia não troca de novo.
+      const yb = (await p.locator(year).boundingBox())!;
+      await p.mouse.move(yb.x + yb.width / 2, yb.y + 200);
+      for (let i = 0; i < 12; i++) await p.mouse.wheel(30, 0);
+      const anim = await p.evaluate((s) => getComputedStyle(document.querySelector(s)!).animationName, year);
+      await p.waitForFunction((s) => document.querySelector(s)?.textContent === "2027", `${pane} .kn-cal-title`);
+      if (lang === "en") assert.match(anim, /^kn-cal-next-[01]$/, `${lang}: o ano novo não entrou deslizando (${anim})`);
+      else assert.equal(anim, "none", `${lang}: sem movimento, a troca animou (${anim})`);
+      await p.waitForTimeout(400);
+      assert.equal(await title(p), "2027", `${lang}: a inércia trocou de novo`);
+      for (let i = 0; i < 12; i++) await p.mouse.wheel(-30, 0);
+      await p.waitForFunction((s) => document.querySelector(s)?.textContent === "2026", `${pane} .kn-cal-title`);
+      checks.push(`${lang}: deslizar para o lado vai a 2027 uma vez só (${anim}), e de volta a 2026`);
 
       // 7. Rola com a roda, como as outras vistas (numa janela baixa, os meses passam da altura).
       await p.setViewportSize({ width: 900, height: 560 });

@@ -751,17 +751,17 @@
  * A troca de período (13.2, T34768): a vista nova entra deslizando do lado para onde foi, em 200 ms. Cada passo troca o
  * nome da animação (`0` e `1`), para dois passos seguidos animarem os dois.
  */
-.kn-cal[data-slide="next0"] :is(.kn-cal-time, .kn-cal-month, .kn-cal-agenda) { animation: kn-cal-next-0 0.2s cubic-bezier(.2,.8,.2,1); }
-.kn-cal[data-slide="next1"] :is(.kn-cal-time, .kn-cal-month, .kn-cal-agenda) { animation: kn-cal-next-1 0.2s cubic-bezier(.2,.8,.2,1); }
-.kn-cal[data-slide="prev0"] :is(.kn-cal-time, .kn-cal-month, .kn-cal-agenda) { animation: kn-cal-prev-0 0.2s cubic-bezier(.2,.8,.2,1); }
-.kn-cal[data-slide="prev1"] :is(.kn-cal-time, .kn-cal-month, .kn-cal-agenda) { animation: kn-cal-prev-1 0.2s cubic-bezier(.2,.8,.2,1); }
+.kn-cal[data-slide="next0"] :is(.kn-cal-time, .kn-cal-month, .kn-cal-year, .kn-cal-agenda) { animation: kn-cal-next-0 0.2s cubic-bezier(.2,.8,.2,1); }
+.kn-cal[data-slide="next1"] :is(.kn-cal-time, .kn-cal-month, .kn-cal-year, .kn-cal-agenda) { animation: kn-cal-next-1 0.2s cubic-bezier(.2,.8,.2,1); }
+.kn-cal[data-slide="prev0"] :is(.kn-cal-time, .kn-cal-month, .kn-cal-year, .kn-cal-agenda) { animation: kn-cal-prev-0 0.2s cubic-bezier(.2,.8,.2,1); }
+.kn-cal[data-slide="prev1"] :is(.kn-cal-time, .kn-cal-month, .kn-cal-year, .kn-cal-agenda) { animation: kn-cal-prev-1 0.2s cubic-bezier(.2,.8,.2,1); }
 @keyframes kn-cal-next-0 { from { opacity: 0.3; transform: translateX(28px); } }
 @keyframes kn-cal-next-1 { from { opacity: 0.3; transform: translateX(28px); } }
 @keyframes kn-cal-prev-0 { from { opacity: 0.3; transform: translateX(-28px); } }
 @keyframes kn-cal-prev-1 { from { opacity: 0.3; transform: translateX(-28px); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .kn-cal[data-slide] :is(.kn-cal-time, .kn-cal-month, .kn-cal-agenda) { animation: none; }
+  .kn-cal[data-slide] :is(.kn-cal-time, .kn-cal-month, .kn-cal-year, .kn-cal-agenda) { animation: none; }
   .kn-cal-main,
   .kn-cal-side,
   .kn-cal[data-panel] .kn-cal-side,
