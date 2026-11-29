@@ -87,7 +87,7 @@ try {
     title: "Pendências",
     content: `# Pendências\n\n- [ ] Revisar o orçamento @ ${day(0)} 10:00\n  Levar a planilha de custos\n- [ ] Revisão do contrato @ ${far} 09:00\n- [x] Mandar o convite à Ana @ ${day(-40)}\n- [ ] Ginástica @ ${day(-13)} 07:00-08:00 #foco 🔁 semana\n`,
   });
-  await invoke("notes.create", { folder: "Projeto Y", title: "Conversa com a Bia", content: `---\nagenda: ${day(2)} 15:00-16:00\n---\n# Conversa com a Bia\n\nFalar sobre o lançamento.\n` });
+  await invoke("notes.create", { folder: "Projeto Y", title: "Conversa com a Bia", content: `---\nagenda: ${day(2)} 15:00-16:00\n---\n# Conversa com a Bia\n\nFalar sobre o lançamento na semana.\n` });
   await invoke("settings.set", { kiwicat: { overlay: false, show: true } });
 
   for (const lang of ["pt", "en"] as const) {
@@ -120,10 +120,12 @@ try {
         await ask(p, "planilha", ["Revisar o orçamento"]);
         await ask(p, "projeto y", ["Conversa com a Bia"]);
         await ask(p, "lancamento", ["Conversa com a Bia"]);
+        // Pelo começo de cada palavra (T35736): "ana" acha a Ana, e não a "semana" do texto da conversa.
+        await ask(p, "ana", ["Mandar o convite à Ana"]);
         await field(p).fill("zzz exemplo");
         await p.waitForFunction(([s, w]) => document.querySelector(s)?.textContent === w, [`${pane} .kn-cal-search [role="status"]`, lang === "pt" ? "Nada encontrado." : "Nothing found."] as const, { timeout: 4000 }).catch(async () => assert.fail(`${tag}: sem "Nada encontrado": ${await search(p).locator('[role="status"]').innerText()}`));
         assert.equal(await options(p).count(), 0);
-        checks.push(`${tag}: acha pelo título sem acento, pelo texto do item, pelo projeto e pelo corpo da nota; sem achado, "Nada encontrado"`);
+        checks.push(`${tag}: acha pelo título sem acento, pelo texto do item, pelo projeto e pelo corpo da nota, pelo começo de cada palavra; sem achado, "Nada encontrado"`);
 
         // 3. A ordem (de hoje em diante primeiro), ↑ e ↓ na lista, e o print.
         await ask(p, "projeto x", ["Revisar o orçamento", "Ginástica", "Revisão do contrato", "Mandar o convite à Ana"]);
