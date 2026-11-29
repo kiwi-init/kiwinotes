@@ -56,15 +56,15 @@ Fontes das referências:
 | 3.1 | A linha do agora, que anda sozinha | nas três | a linha vermelha anda a cada minuto, e o "hoje" muda à meia-noite | cumpre |
 | 3.2 | Abrir já rolado para perto da hora atual | nas três | abre 2 h antes do agora, e começa às 7:00 no mínimo | cumpre |
 | 3.3 | Hoje destacado na cabeça e no Mês | nas três | `data-today` na cabeça do dia, na coluna e na célula do Mês | cumpre |
-| 3.4 | O "Hoje" também rola até a hora atual | Google e Mac | só rola quando muda de semana. Se a pessoa já está na semana de hoje, a grade fica onde estava | falta: T34768 |
+| 3.4 | O "Hoje" também rola até a hora atual | Google e Mac | o "Hoje" (o botão e a tecla T) e a abertura de um período com hoje rolam até a linha do agora, a um terço da altura, mesmo já na semana de hoje (`gestures.test.ts`, `calendar-gestures-check`) | cumpre (T34768) |
 
 ## 4. Trackpad e pinça
 
 | # | Comportamento | Nas referências | No Kiwi hoje | Estado |
 |---|---|---|---|---|
 | 4.1 | Rolar a grade com dois dedos | nas três | a rolagem do próprio sistema | cumpre |
-| 4.2 | Deslizar dois dedos para o lado troca o período | Mac | não há | falta: T34768 |
-| 4.3 | A pinça (ou ⌘+ e ⌘−) muda a altura da hora | Mac: ⌘+ e ⌘− mudam o texto. A regra do trackpad do harry (#21198) pede a pinça | a altura da hora é fixa (`HOUR_PX` = 48) | falta: T34768 |
+| 4.2 | Deslizar dois dedos para o lado troca o período | Mac | deslizar para o lado em qualquer vista troca o período uma vez por gesto, e a inércia do trackpad não troca de novo (`gestures.test.ts`, `calendar-gestures-check`) | cumpre (T34768) |
+| 4.3 | A pinça (ou ⌘+ e ⌘−) muda a altura da hora | Mac: ⌘+ e ⌘− mudam o texto. A regra do trackpad do harry (#21198) pede a pinça | no Dia e na Semana, a pinça e o ⌘+, ⌘− e ⌘0 mudam a altura da hora entre 28 e 120 px, com o minuto embaixo do ponteiro parado, e ela fica guardada no aparelho (`gestures.test.ts`, `calendar-gestures-check`) | cumpre (T34768) |
 
 ## 5. Estados vazios, carregamento e erros
 
@@ -154,7 +154,7 @@ Fontes das referências:
 | # | Comportamento | Nas referências | No Kiwi hoje | Estado |
 |---|---|---|---|---|
 | 13.1 | Abrir e fechar o detalhe com animação | Mac e Teams | o painel largo cresce do item e volta para ele (550 e 600 ms), e o item pisca | cumpre |
-| 13.2 | A troca de período com transição | Mac (desliza) | a grade troca de uma vez | falta: T34768 |
+| 13.2 | A troca de período com transição | Mac (desliza) | a vista nova entra deslizando do lado para onde foi, em 200 ms, pelas setas, pelas teclas e pelo deslizar; com o "Reduzir movimento", sem animação (`calendar-gestures-check`) | cumpre (T34768) |
 | 13.3 | Com 500 itens, a tela abre, rola e arrasta sem travar | nas três | não há teste nem medida | falta: T34789 |
 
 ## Os bugs da varredura (T34758)
@@ -189,7 +189,7 @@ As que a régua achou e o lead abriu (#34756):
 - **T34762:** os atalhos de teclado e a lista do `?` (1.1 a 1.5 e 1.10), já cumpre;
 - **T34765:** as setas, o arrastar entre o dia todo e as horas, e o Esc (1.7, 1.8, 2.7 e 2.8);
 - **T34767:** desfazer e refazer tudo, e duplicar (1.12 e 11.6);
-- **T34768:** o "Hoje" rola até o agora, deslizar, a pinça e a transição (3.4, 4.2, 4.3 e 13.2);
+- **T34768:** o "Hoje" rola até o agora, deslizar, a pinça e a transição (3.4, 4.2, 4.3 e 13.2), já cumpre;
 - **T34771:** o VoiceOver, 12 h ou 24 h e o 1º dia da semana do sistema (6.2, 7.2 e 7.3);
 - **T34775:** as repetições novas (11.5);
 - **T34778:** buscar itens (1.11);

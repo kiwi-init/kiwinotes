@@ -48,7 +48,9 @@ import { KiwiPanel } from "./KiwiPanel.tsx";
 import { trySave } from "./kiwi-panel.ts";
 import { NewItem } from "./NewItem.tsx";
 import { apiStore, type CalendarStore, todayOf } from "./source.ts";
-import { AgendaList, type DragMode, type Draft, HOUR_PX, type ItemHandlers, type ItemState, MonthGrid, TimeGrid } from "./views.tsx";
+import { AgendaList, type DragMode, type Draft, HourContext, type ItemHandlers, type ItemState, minuteAt, MonthGrid, TimeGrid } from "./views.tsx";
+import { anchorHour, pinchHour, readHour, stepHour, SWIPE_IDLE, swipeStep, writeHour } from "./gestures.ts";
+import { pinchFactor, zoomCommand } from "../notes/files/zoom.ts";
 
 type Load = { state: "loading" } | { state: "ready"; data: CalendarItems } | { state: "error" };
 
@@ -171,6 +173,55 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const range = useMemo(() => viewRange(view, anchor), [view, anchor, weekStart]);
   const root = useRef<HTMLDivElement>(null);
+
+  // ---------------------------------------------------------------- a troca de período, o Hoje e a pinça (T34768)
+  // A troca de período desliza do lado para onde foi (13.2), e o "Reduzir movimento" a desliga (calendar.css). `n` troca
+  // a animação a cada passo, para dois passos seguidos animarem os dois.
+  const [slide, setSlide] = useState<{ dir: 1 | -1; n: number } | null>(null);
+  const slideTo = (dir: 1 | -1) => setSlide((s) => ({ dir, n: (s?.n ?? 0) + 1 }));
+  useEffect(() => {
+    if (!slide) return;
+    const id = setTimeout(() => setSlide(null), 260);
+    return () => clearTimeout(id);
+  }, [slide]);
+  const rangeRef = useRef(range);
+  rangeRef.current = range;
+  /** O período seguinte (1) ou o anterior (-1), pelas setas, pelo teclado ou pelo deslizar. */
+  const stepPeriod = (v: CalendarView, dir: 1 | -1) => {
+    setAnchor((a) => stepAnchor(v, a, dir));
+    slideTo(dir);
+  };
+  // O "Hoje" (3.4): vai ao período de hoje e, mesmo já nele, rola até a linha do agora (`nowTick`).
+  const [nowTick, setNowTick] = useState(0);
+  const goToday = () => {
+    const d = todayOf();
+    const r = rangeRef.current;
+    if (d < r.from || d >= r.to) slideTo(d < r.from ? -1 : 1);
+    setAnchor(d);
+    setNowTick((n) => n + 1);
+  };
+  // A altura da hora (4.3): a pinça e o ⌘+, ⌘− e ⌘0 a mudam, com o minuto embaixo dos dedos parado, e ela fica guardada.
+  const [hourPx, setHourPx] = useState(() => readHour(filterStorage()));
+  const hourRef = useRef(hourPx);
+  const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  scrollRef.current = scrollEl;
+  /** Onde a rolagem estava quando a altura começou a mudar, para o minuto embaixo dos dedos ficar parado. */
+  const anchorAt = useRef<{ y: number; from: number; top: number } | null>(null);
+  const zoomHour = (to: number, y: number | null) => {
+    if (to === hourRef.current) return;
+    const el = scrollRef.current;
+    if (el && !anchorAt.current) anchorAt.current = { y: y ?? el.clientHeight / 2, from: hourRef.current, top: el.scrollTop };
+    hourRef.current = to;
+    setHourPx(to);
+  };
+  useLayoutEffect(() => {
+    const a = anchorAt.current;
+    const el = scrollRef.current;
+    anchorAt.current = null;
+    if (a && el) el.scrollTop = anchorHour(a.top, a.y, a.from, hourPx);
+    writeHour(filterStorage(), hourPx);
+  }, [hourPx]);
   const side = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -552,7 +603,7 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
         clearTimeout(hideTimer.current);
         setHover(null);
       }
-      const minutes = view === "month" || view === "agenda" ? 0 : ((e.clientY - d.y) / HOUR_PX) * 60;
+      const minutes = view === "month" || view === "agenda" ? 0 : ((e.clientY - d.y) / hourRef.current) * 60;
       const over = d.mode === "move" ? dayAt(e.clientX, e.clientY) : null;
       const dd = over ? Math.round((Date.parse(`${over}T12:00`) - Date.parse(`${d.day}T12:00`)) / 86_400_000) : d.dd;
       // Entre a faixa do dia todo e as horas (2.7): o item com hora vira de dia todo, e o de dia todo ganha a hora sob o
@@ -565,7 +616,7 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
         const col = el?.closest<HTMLElement>(".kn-cal-col");
         // A barra com hora (24 h ou mais, T34781) já mora na faixa de cima: arrastá-la ali só a muda de dia, sem tirar a hora.
         if (item && !item.allDay && !isBar(item) && cell?.dataset.day) cross = { kind: "allDay", day: cell.dataset.day };
-        else if (item?.allDay && col?.dataset.day) cross = { kind: "timed", day: col.dataset.day, minute: ((e.clientY - col.getBoundingClientRect().top) / HOUR_PX) * 60 };
+        else if (item?.allDay && col?.dataset.day) cross = { kind: "timed", day: col.dataset.day, minute: minuteAt(col, e.clientY) };
       }
       const next = { ...d, dm: minutes, dd: d.mode === "move" ? dd : 0, cross };
       drag.current = next;
@@ -626,19 +677,19 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
       if (!s) return;
       if (!s.moved && Math.abs(e.clientY - s.y) < DRAG_START_PX) return;
       s.moved = true;
-      const minute = ((e.clientY - s.col.getBoundingClientRect().top) / HOUR_PX) * 60;
+      const minute = minuteAt(s.col, e.clientY);
       setLiveDraft({ day: s.day, ...slotSpan(s.start, minute, true) });
     };
     const up = (e: PointerEvent) => {
       const s = slot.current;
       if (!s) return;
       slot.current = null;
-      const minute = ((e.clientY - s.col.getBoundingClientRect().top) / HOUR_PX) * 60;
+      const minute = minuteAt(s.col, e.clientY);
       const span = slotSpan(s.start, s.moved ? minute : s.start, s.moved);
       const draft = { day: s.day, ...span };
       setLiveDraft(null);
       const near = root.current ? rectIn(s.col, root.current) : undefined;
-      create({ day: s.day, time: clockOf(span.from), end: clockOf(span.to), draft, near: near && { ...near, top: near.top + (span.from / 60) * HOUR_PX, height: ((span.to - span.from) / 60) * HOUR_PX } });
+      create({ day: s.day, time: clockOf(span.from), end: clockOf(span.to), draft, near: near && { ...near, top: near.top + (span.from / 60) * hourRef.current, height: ((span.to - span.from) / 60) * hourRef.current } });
     };
     addEventListener("pointermove", move);
     addEventListener("pointerup", up);
@@ -793,6 +844,86 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
   // arrastar e as janelas do hub (a busca, o onboarding) têm as teclas deles.
   const keyState = useRef({ active, busy: false, view });
   keyState.current = { active, busy: !!creating || !!sheet || !!open || !!dragView, view };
+  const goTodayRef = useRef(goToday);
+  goTodayRef.current = goToday;
+  const stepPeriodRef = useRef(stepPeriod);
+  stepPeriodRef.current = stepPeriod;
+
+  // Deslizar dois dedos para o lado troca o período (4.2, T34768), uma vez por gesto: a inércia do trackpad não troca
+  // de novo. Só na grade, sem nada aberto por cima, e não com a pinça (a rolagem com ctrl).
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    let swipe = SWIPE_IDLE;
+    const wheel = (e: WheelEvent) => {
+      const k = keyState.current;
+      if (e.ctrlKey || !k.active || k.busy || !(e.target as Element | null)?.closest?.(".kn-cal-main")) return;
+      const r = swipeStep(swipe, e.deltaX, e.deltaY, e.timeStamp || performance.now());
+      swipe = r.s;
+      if (r.step) stepPeriodRef.current(k.view, r.step);
+    };
+    el.addEventListener("wheel", wheel, { passive: true });
+    return () => el.removeEventListener("wheel", wheel);
+  }, []);
+
+  // A pinça na grade das horas (4.3): os gestos do WebKit no app, e a rolagem com ctrl fora dele (como nos arquivos,
+  // useViewerZoom.ts). Durante um gesto do WebKit, a rolagem com ctrl não conta duas vezes.
+  const zoomRef = useRef(zoomHour);
+  zoomRef.current = zoomHour;
+  useEffect(() => {
+    const el = scrollEl;
+    if (!el) return;
+    let gesture = false;
+    let base = hourRef.current;
+    const local = (e: { clientY: number }) => e.clientY - el.getBoundingClientRect().top;
+    const start = (e: Event) => {
+      e.preventDefault();
+      gesture = true;
+      base = hourRef.current;
+    };
+    const change = (e: Event) => {
+      e.preventDefault();
+      const g = e as Event & { scale: number; clientY: number };
+      if (!g.scale || !Number.isFinite(g.scale)) return;
+      zoomRef.current(pinchHour(base, g.scale), local(g));
+    };
+    const end = (e: Event) => {
+      e.preventDefault();
+      gesture = false;
+    };
+    const wheel = (e: WheelEvent) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      if (gesture) return;
+      zoomRef.current(pinchHour(hourRef.current, pinchFactor(e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY)), local(e));
+    };
+    el.addEventListener("gesturestart", start);
+    el.addEventListener("gesturechange", change);
+    el.addEventListener("gestureend", end);
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => {
+      el.removeEventListener("gesturestart", start);
+      el.removeEventListener("gesturechange", change);
+      el.removeEventListener("gestureend", end);
+      el.removeEventListener("wheel", wheel);
+    };
+  }, [scrollEl]);
+
+  // O ⌘+, o ⌘− e o ⌘0 no Dia e na Semana (4.3). Na captura e só com o Calendário à vista: o zoom de um arquivo aberto
+  // nas Notas (que fica montado, escondido) vê o `defaultPrevented` e não reage junto.
+  useEffect(() => {
+    if (!active) return;
+    const key = (e: KeyboardEvent) => {
+      const k = keyState.current;
+      if (e.defaultPrevented || k.busy || (k.view !== "day" && k.view !== "week")) return;
+      const command = zoomCommand(e);
+      if (!command) return;
+      e.preventDefault();
+      zoomRef.current(stepHour(hourRef.current, command === "in" ? 1 : command === "out" ? -1 : 0), null);
+    };
+    addEventListener("keydown", key, true);
+    return () => removeEventListener("keydown", key, true);
+  }, [active]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = keyState.current;
@@ -801,8 +932,8 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
       const act = calendarKey(e);
       if (!act) return;
       e.preventDefault();
-      if (act.type === "today") setAnchor(todayOf());
-      else if (act.type === "step") setAnchor((a) => stepAnchor(s.view, a, act.dir));
+      if (act.type === "today") goTodayRef.current();
+      else if (act.type === "step") stepPeriodRef.current(s.view, act.dir);
       else if (act.type === "view") setView(act.view);
       else if (act.type === "new") create({});
       else setSheet(act.type);
@@ -906,18 +1037,19 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
       data-compact={compact ? "" : undefined}
       data-kiwi-open={kiwiOpen ? "" : undefined}
       data-wide-over={wideOver ? "" : undefined}
+      data-slide={slide ? `${slide.dir > 0 ? "next" : "prev"}${slide.n % 2}` : undefined}
       data-tool-wrap={toolWrap ? "" : undefined}
       aria-label={t("calendar.aria")}
     >
       <div className="kn-cal-tool" ref={tool}>
         <h1 className="kn-cal-title">{periodTitle(view, range.days, anchor, locale)}</h1>
-        <button type="button" className="kn-cal-ic" aria-label={t("calendar.prev")} aria-keyshortcuts="K ArrowLeft" onClick={() => setAnchor((a) => stepAnchor(view, a, -1))}>
+        <button type="button" className="kn-cal-ic" aria-label={t("calendar.prev")} aria-keyshortcuts="K ArrowLeft" onClick={() => stepPeriod(view, -1)}>
           ‹
         </button>
-        <button type="button" className="kn-cal-btn" aria-keyshortcuts="T" onClick={() => setAnchor(today)}>
+        <button type="button" className="kn-cal-btn" aria-keyshortcuts="T" onClick={goToday}>
           {t("calendar.today")}
         </button>
-        <button type="button" className="kn-cal-ic" aria-label={t("calendar.next")} aria-keyshortcuts="J ArrowRight" onClick={() => setAnchor((a) => stepAnchor(view, a, 1))}>
+        <button type="button" className="kn-cal-ic" aria-label={t("calendar.next")} aria-keyshortcuts="J ArrowRight" onClick={() => stepPeriod(view, 1)}>
           ›
         </button>
         <span className="kn-cal-sp" />
@@ -1063,7 +1195,9 @@ export function Calendar({ active, source: given, onOpenNote, catColor }: { acti
           ) : view === "agenda" ? (
             <AgendaList days={range.days} items={shown} today={today} h={handlers} s={st} />
           ) : (
-            <TimeGrid days={gridDays} items={shown} today={today} now={now} h={handlers} s={st} draft={draft} />
+            <HourContext.Provider value={hourPx}>
+              <TimeGrid days={gridDays} items={shown} today={today} now={now} h={handlers} s={st} draft={draft} nowTick={nowTick} scrollRef={setScrollEl} />
+            </HourContext.Provider>
           )}
         </div>
         {/* O lugar do painel do Kiwi (T32156): ele estica embaixo do painel largo e contrai junto na volta. */}
