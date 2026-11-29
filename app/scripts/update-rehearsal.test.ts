@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { compareVersions, type LocalInfo } from "../src/bun/updates.ts";
 import { tempDir } from "../test/tmp.ts";
+import { stampVersion } from "./update-feed.ts";
 import { applyAllowed, channelRootFor, type Manifest, prepareRequest, rehearsalHash, rehearsalVersion, snapshot, snapshotDiff, stampRehearsalVersion } from "./update-rehearsal.ts";
 
 const LOCAL: LocalInfo = { identifier: "app.kiwinotes.desktop", channel: "stable", version: "2026.11.17", hash: "aaaa", baseUrl: "http://127.0.0.1:4000" };
@@ -68,6 +69,13 @@ describe("o ensaio do atualizador (T36714)", () => {
     expect(stampRehearsalVersion(pkg, "2026.11.18-ensaio")).toBe(pkg.replace('"2026.11.14"', '"2026.11.18-ensaio"'));
     expect(() => stampRehearsalVersion(pkg, "2026.11.18")).toThrow("não é uma versão de ensaio");
     expect(() => stampRehearsalVersion('{"name":"x"}', "2026.11.18-ensaio")).toThrow('não tem "version"');
+  });
+
+  test("o stamp do release segue recusando uma pré-versão: a guarda do caminho do tag não afrouxa", () => {
+    const pkg = `{\n  "version": "2026.11.14"\n}\n`;
+    expect(() => stampVersion(pkg, "v2026.11.18-ensaio")).toThrow("isn't vANO.MÊS.N");
+    expect(() => stampVersion(pkg, "2026.11.18-ensaio")).toThrow("isn't vANO.MÊS.N");
+    expect(stampVersion(pkg, "v2026.11.18")).toContain('"version": "2026.11.18"');
   });
 
   test("o --apply só no runner do CI: num Mac, ele reabriria o app na tela", () => {
