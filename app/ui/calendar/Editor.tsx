@@ -16,6 +16,8 @@ export interface EditorActions {
   edit(item: CalendarItem, patch: Omit<CalendarUpdate, "id">): Promise<void>;
   /** Apaga o item (ou só esta vez, numa repetição), com o Desfazer. */
   remove(item: CalendarItem, only?: boolean): void;
+  /** Duplica o item logo abaixo dele, na mesma nota (T34767, régua 11.6); só um item numa linha. */
+  duplicate(item: CalendarItem): void;
   setNotify(item: CalendarItem, n: CalendarNotify): void;
 }
 
@@ -351,6 +353,11 @@ export function ItemEditor({ item, projects, source, a, compact }: { item: Calen
         </label>
       ) : null}
       <div className="kn-cal-acts kn-cal-ed-acts">
+        {can.line ? (
+          <button type="button" className="kn-cal-btn" data-duplicate="" title={t("calendar.edit.duplicateKey")} onClick={() => a.duplicate(item)}>
+            {t("calendar.edit.duplicate")}
+          </button>
+        ) : null}
         {isOccurrence(item.id) ? (
           <>
             <button type="button" className="kn-cal-btn kn-cal-danger" data-delete="once" onClick={() => a.remove(item, true)}>

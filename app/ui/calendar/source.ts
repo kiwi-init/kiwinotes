@@ -1,17 +1,20 @@
 // De onde a aba Calendário lê e para onde escreve (T32155). No app, as capacidades `calendar.*` do main (T32154); nos
 // testes, uma lista na memória. A tela só conhece esta interface.
 
-import type { CalendarCreate, CalendarDelete, CalendarItem, CalendarItems, CalendarSource, CalendarUndo, CalendarUpdate } from "../../src/shared/calendar.ts";
+import type { CalendarCreate, CalendarDelete, CalendarDuplicate, CalendarItem, CalendarItems, CalendarSource, CalendarUndo, CalendarUpdate, CalendarUpdated } from "../../src/shared/calendar.ts";
 import { blockEndOf, bodyStartOf, dayOf, toMs } from "../../src/shared/calendar.ts";
 import { api } from "../src/api.ts";
 
 export interface CalendarStore {
   items(from: string, to: string): Promise<CalendarItems>;
-  update(u: CalendarUpdate): Promise<CalendarItem>;
+  /** Muda um item; com `undo`, ele volta com o Desfazer do que gravou (T34767). */
+  update(u: CalendarUpdate): Promise<CalendarUpdated>;
   create(c: CalendarCreate): Promise<CalendarItem>;
+  /** Duplica um item logo abaixo dele (T34767, régua 11.6); com `undo`, como no `update`. */
+  duplicate(d: CalendarDuplicate): Promise<CalendarUpdated>;
   /** Apaga um item (T34745) e devolve o Desfazer. */
   remove(d: CalendarDelete): Promise<CalendarUndo>;
-  /** Põe de volta o que um `remove` apagou. */
+  /** Põe de volta o que um `remove` apagou, ou o que um `undo` diz (o Refazer é o mesmo, trocado: `redoOf`). */
   restore(u: CalendarUndo): Promise<true>;
   /** O texto da nota de onde o item veio, para a aba "Nota" do painel largo. */
   source(id: string): Promise<CalendarSource | null>;
@@ -26,6 +29,51 @@ export function memorySource(seed: CalendarItem[], texts: Record<string, string>
   const subs = new Set<() => void>();
   const changed = () => subs.forEach((f) => f());
   let n = 0;
+  // O Desfazer na memória (T34767): a lista e as notas inteiras, antes e depois. O `restore` põe o `removed`.
+  const snap = () => JSON.stringify({ list, texts });
+  const put = (s: string) => {
+    const back = JSON.parse(s) as { list: CalendarItem[]; texts: Record<string, string> };
+    list.splice(0, list.length, ...back.list);
+    for (const k of Object.keys(texts)) delete texts[k];
+    Object.assign(texts, back.texts);
+  };
+  const token = (id: string, path: string, before: string): CalendarUndo => ({ id, path, at: 0, removed: [before], added: [snap()], prev: null });
+  const change = async (id: string, path: (it: CalendarItem) => string, want: boolean | undefined, run: () => Promise<CalendarItem>): Promise<CalendarUpdated> => {
+    const before = snap();
+    const out = await run();
+    return want ? { ...out, undo: [token(id, path(out), before)] } : out;
+  };
+  async function updateNow(u: CalendarUpdate): Promise<CalendarItem> {
+    const i = list.find((x) => x.id === u.id);
+    if (!i) throw Object.assign(new Error("mudou"), { code: "E_CONFLICT" });
+    if (u.project !== undefined) {
+      i.project = u.project;
+      i.source = { path: u.project ? `${u.project}/Pendências.md` : "Calendário.md", line: 0, internal: false }; // i18n-ok: o arquivo que o main escreve (T32154)
+      changed();
+      return { ...i };
+    }
+    if (u.text !== undefined) {
+      // O texto do item (T34745), como o main grava: numa linha, as de baixo com recuo; na nota com agenda:, o corpo.
+      const path = i.source?.path;
+      if (!path) throw Object.assign(new Error("sem nota"), { code: "E_BAD_ARGS" });
+      const lines = (texts[path] ?? "").split("\n");
+      const body = u.text.split("\n").filter((l) => l.trim());
+      if (i.id.startsWith("f:")) {
+        texts[path] = [...lines.slice(0, bodyStartOf(lines)), ...(bodyStartOf(lines) ? [""] : []), ...body, ""].join("\n");
+      } else {
+        const at = i.source!.line ?? 0;
+        const pad = `${/^[ \t]*/.exec(lines[at] ?? "")![0]}  `;
+        lines.splice(at + 1, blockEndOf(lines, at) - at - 1, ...body.map((l) => pad + l));
+        texts[path] = lines.join("\n");
+      }
+      changed();
+      return { ...i };
+    }
+    const { id: _id, repeat, text: _text, ...rest } = u;
+    Object.assign(i, rest, repeat === null ? { repeat: undefined } : repeat ? { repeat } : {});
+    changed();
+    return { ...i };
+  }
   return {
     list,
     async items(from, to) {
@@ -37,36 +85,20 @@ export function memorySource(seed: CalendarItem[], texts: Record<string, string>
       });
       return { items, undated: [], projects: [...new Set(list.map((i) => i.project).filter((p): p is string => !!p))].sort() };
     },
-    async update(u) {
-      const i = list.find((x) => x.id === u.id);
-      if (!i) throw Object.assign(new Error("mudou"), { code: "E_CONFLICT" });
-      if (u.project !== undefined) {
-        i.project = u.project;
-        i.source = { path: u.project ? `${u.project}/Pendências.md` : "Calendário.md", line: 0, internal: false }; // i18n-ok: o arquivo que o main escreve (T32154)
+    async update({ undo, ...u }) {
+      return change(u.id, (it) => it.source?.path ?? "", undo, () => updateNow(u));
+    },
+    async duplicate(d) {
+      return change(d.id, (it) => it.source?.path ?? "", d.undo, async () => {
+        const k = list.findIndex((x) => x.id === d.id || x.id === d.id.replace(/~\d{4}-\d{2}-\d{2}$/, ""));
+        const i = list[k];
+        if (!i) throw Object.assign(new Error("mudou"), { code: "E_CONFLICT" });
+        if (i.readOnly) throw Object.assign(new Error("só leitura"), { code: "E_READONLY" });
+        const copy: CalendarItem = { ...structuredClone(i), id: `${i.id.replace(/~.*$/, "")}+${++n}`, done: i.done === undefined ? undefined : false, repeat: undefined, skip: undefined };
+        list.splice(k + 1, 0, copy);
         changed();
-        return { ...i };
-      }
-      if (u.text !== undefined) {
-        // O texto do item (T34745), como o main grava: numa linha, as de baixo com recuo; na nota com agenda:, o corpo.
-        const path = i.source?.path;
-        if (!path) throw Object.assign(new Error("sem nota"), { code: "E_BAD_ARGS" });
-        const lines = (texts[path] ?? "").split("\n");
-        const body = u.text.split("\n").filter((l) => l.trim());
-        if (i.id.startsWith("f:")) {
-          texts[path] = [...lines.slice(0, bodyStartOf(lines)), ...(bodyStartOf(lines) ? [""] : []), ...body, ""].join("\n");
-        } else {
-          const at = i.source!.line ?? 0;
-          const pad = `${/^[ \t]*/.exec(lines[at] ?? "")![0]}  `;
-          lines.splice(at + 1, blockEndOf(lines, at) - at - 1, ...body.map((l) => pad + l));
-          texts[path] = lines.join("\n");
-        }
-        changed();
-        return { ...i };
-      }
-      const { id: _id, repeat, text: _text, ...rest } = u;
-      Object.assign(i, rest, repeat === null ? { repeat: undefined } : repeat ? { repeat } : {});
-      changed();
-      return { ...i };
+        return { ...copy };
+      });
     },
     async create(c) {
       const item: CalendarItem = {
@@ -91,18 +123,15 @@ export function memorySource(seed: CalendarItem[], texts: Record<string, string>
       const i = list[k];
       if (!i) throw Object.assign(new Error("mudou"), { code: "E_CONFLICT" });
       if (i.readOnly) throw Object.assign(new Error("só leitura"), { code: "E_READONLY" });
-      const before = { ...i };
+      const before = snap();
       const day = d.id.slice(series.length + 1);
       if (d.only && i.repeat && day) i.skip = [...(i.skip ?? []), day].sort();
       else list.splice(k, 1);
       changed();
-      return { id: d.id, path: i.source?.path ?? "", at: k, removed: [JSON.stringify(before)], added: list.includes(i) ? [JSON.stringify(i)] : [], prev: null };
+      return token(d.id, i.source?.path ?? "", before);
     },
     async restore(u) {
-      const back = JSON.parse(u.removed[0]!) as CalendarItem;
-      const k = list.findIndex((x) => x.id === back.id);
-      if (k >= 0) list[k] = back;
-      else list.splice(Math.min(u.at, list.length), 0, back);
+      put(u.removed[0]!);
       changed();
       return true;
     },
@@ -127,6 +156,7 @@ export function apiStore(): CalendarStore {
   return {
     items: (from, to) => api.calendar.items(from, to),
     update: (u) => api.calendar.update(u),
+    duplicate: (d) => api.calendar.duplicate(d),
     create: (c) => api.calendar.create(c),
     remove: (d) => api.calendar.delete(d),
     restore: (u) => api.calendar.restore(u),

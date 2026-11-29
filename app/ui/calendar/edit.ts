@@ -1,7 +1,7 @@
 // Editar à mão (T34745, spec #34706, pontos 3 e 4): os campos de data e hora do cartão e do painel largo viram o
 // `start`, o `end` e o `allDay` do `calendar.update`. Sem React, para os testes.
 
-import { addDays, type CalendarItem, type CalendarUpdate, isDay } from "../../src/shared/calendar.ts";
+import { addDays, type CalendarItem, type CalendarUndo, type CalendarUpdate, isDay } from "../../src/shared/calendar.ts";
 
 /** O que os campos mostram: o dia, a hora de início e a de fim (`""` sem hora) e o dia todo. */
 export interface WhenFields {
@@ -59,6 +59,27 @@ export const LINE_KINDS = ["meeting", "reminder", "task", "focus"] as const;
 export function editable(item: Pick<CalendarItem, "id" | "readOnly">): { any: boolean; line: boolean } {
   if (item.readOnly || item.id.startsWith("m:")) return { any: false, line: false };
   return { any: true, line: item.id.startsWith("n:") };
+}
+
+/** O nome da mudança no aviso do Desfazer (T34767): mover quando muda o começo, esticar quando só o fim, editar no resto. */
+export function actOf(u: { start?: unknown; end?: unknown }): "move" | "resize" | "edit" {
+  if (u.start !== undefined) return "move";
+  if (u.end !== undefined) return "resize";
+  return "edit";
+}
+
+/** As mudanças que o ⌘Z desfaz (T34767): as últimas, até este tanto. */
+export const HISTORY = 50;
+
+/** Uma mudança na pilha do Desfazer: os trechos das notas e o nome dela no aviso. */
+export interface Step {
+  undo: CalendarUndo[];
+  what: string;
+}
+
+/** A pilha depois de uma mudança nova: entra no fim, as mais velhas saem além de `HISTORY`, e o Refazer se esvazia. */
+export function pushStep(past: readonly Step[], step: Step): { past: Step[]; future: Step[] } {
+  return { past: [...past, step].slice(-HISTORY), future: [] };
 }
 
 /** Uma vez de uma repetição (o id com `~AAAA-MM-DD`): o apagar pergunta se é só ela ou a série. */

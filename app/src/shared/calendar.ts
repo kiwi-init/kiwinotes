@@ -321,6 +321,31 @@ export interface CalendarUpdate {
    * linha em branco acaba o bloco); numa nota com `agenda:`, o corpo inteiro. O frontmatter e a linha do item ficam.
    */
   text?: string;
+  /**
+   * O Desfazer (T34767): com `true`, o item volta com `undo`, o trecho de cada nota que a mudança gravou, na ordem em
+   * que gravou (duas notas quando o `project` leva a linha). O `calendar.restore` de cada um, do último ao primeiro,
+   * desfaz; o mesmo com `removed` e `added` trocados refaz.
+   */
+  undo?: boolean;
+}
+
+/** O item depois de um `calendar.update` ou de um `calendar.duplicate`, com o Desfazer quando ele foi pedido. */
+export type CalendarUpdated = CalendarItem & { undo?: CalendarUndo[] };
+
+/**
+ * Duplicar (T34767, régua 11.6): a linha do item e o texto recuado dela, logo abaixo, na mesma nota, com a caixa em
+ * aberto. Uma vez de uma repetição vira um item avulso naquela vez. `undo` como no `calendar.update`.
+ */
+export interface CalendarDuplicate {
+  id: string;
+  undo?: boolean;
+}
+
+/** O Refazer de um Desfazer (T34767): o mesmo trecho, com o que saiu e o que entrou trocados. */
+export function redoOf(u: CalendarUndo): CalendarUndo {
+  const out: CalendarUndo = { ...u, removed: u.added, added: u.removed };
+  if (u.gone) out.gone = u.gone === "removed" ? "added" : "removed";
+  return out;
 }
 
 /**
@@ -345,6 +370,11 @@ export interface CalendarUndo {
   removed: string[];
   added: string[];
   prev: string | null;
+  /**
+   * O lado em que a nota não existe (T34767): `"removed"`, a mudança criou a nota (a `Pendências.md` do projeto novo), e
+   * o Desfazer a apaga; `"added"`, o Refazer dela, que a cria de novo. Sem ele, a nota existe dos dois lados.
+   */
+  gone?: "removed" | "added";
 }
 
 /** O recuo de uma linha, com o tab valendo 4. */

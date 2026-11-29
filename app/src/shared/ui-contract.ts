@@ -24,7 +24,7 @@ import type { OpenTarget } from "./file-view.ts";
 import type { AliasWarning } from "../store/aliasCheck.ts";
 import type { DictionaryTerm } from "../store/dictionary.ts";
 import type { HistoryEntry, HistoryPage } from "../store/history.ts";
-import type { CalendarCreate, CalendarDelete, CalendarItem, CalendarItems, CalendarSource, CalendarUndo, CalendarUpdate } from "./calendar.ts";
+import type { CalendarCreate, CalendarDelete, CalendarDuplicate, CalendarItem, CalendarItems, CalendarSource, CalendarUndo, CalendarUpdate, CalendarUpdated } from "./calendar.ts";
 import type { HomePending, HomeToday, HomeWeek } from "./home.ts";
 import type { AgentMeetingSettings, AppSettings } from "../store/settings.ts";
 import type { Snippet } from "../store/snippets.ts";
@@ -358,7 +358,10 @@ export type { NoteModel };
 // 1.112.0 (T34775, spec #34706): as repetições novas. O `repeat` aceita, além de `daily` e `weekly`, `monthly`, `yearly`,
 //   `weekdays` e a regra montada: `2w:mo,we` (a cada 2 semanas, seg e qua), `3d/10x` (10 vezes), `1m/2026-12-31` (até o
 //   dia). O item volta com a forma curta (`1d` vira `daily`). O Feito na última vez da regra marca a caixa. Só acréscimo.
-export const UI_CONTRACT_VERSION = "1.112.0";
+// 1.113.0 (T34767, spec #34706): desfazer, refazer e duplicar. O `calendar.update` ganha o `undo`: com `true`, o item
+//   volta com o trecho de cada nota que mudou, para o `calendar.restore` (que desfaz qualquer um, não só o do
+//   apagar). O `calendar.duplicate` novo copia a linha e o texto dela logo abaixo. Só acréscimo.
+export const UI_CONTRACT_VERSION = "1.113.0";
 
 /** A voz do Kiwi pelo ElevenLabs nos Ajustes (T31628): só se há chave, nunca ela. */
 export interface ElevenLabsStatus {
@@ -790,7 +793,13 @@ export interface UiCapabilities {
    * Muda um item: só a linha dele na nota, pela versão. A linha que mudou de lugar é achada pelo texto; a que sumiu ou
    * mudou dá E_CONFLICT (leia de novo). E_READONLY numa reunião gravada.
    */
-  "calendar.update": { args: CalendarUpdate; result: CalendarItem };
+  "calendar.update": { args: CalendarUpdate; result: CalendarUpdated };
+  /**
+   * Duplica um item (1.113.0, T34767): a linha e o texto recuado, logo abaixo na mesma nota, com a caixa em aberto; uma
+   * vez de uma repetição vira avulsa. Devolve a cópia (com `undo`, se pedido). E_READONLY numa reunião gravada, E_BAD_ARGS
+   * numa nota com `agenda:`.
+   */
+  "calendar.duplicate": { args: CalendarDuplicate; result: CalendarUpdated };
   /** O texto da nota de onde o item veio e a linha dele (0-based), também da pasta interna das reuniões. */
   "calendar.source": { args: { id: string }; result: CalendarSource };
   /**
@@ -799,7 +808,7 @@ export interface UiCapabilities {
    * a nota fica. Devolve o Desfazer, com o `id` e o `path`. E_CONFLICT como no update, E_READONLY numa reunião gravada.
    */
   "calendar.delete": { args: CalendarDelete; result: CalendarUndo };
-  /** O Desfazer de um `calendar.delete`: o trecho volta. E_CONFLICT se a nota mudou ali. */
+  /** O Desfazer de um `calendar.delete` ou de um `undo` (1.113.0): o trecho volta. E_CONFLICT se a nota mudou ali. */
   "calendar.restore": { args: CalendarUndo; result: true };
   // ---------------------------------------------------------------- reuniões (1.21.0, T4947)
   /**
@@ -1478,6 +1487,7 @@ export const UI_CAPABILITIES = [
   "calendar.items",
   "calendar.create",
   "calendar.update",
+  "calendar.duplicate",
   "calendar.delete",
   "calendar.source",
   "calendar.restore",

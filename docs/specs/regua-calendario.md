@@ -34,7 +34,7 @@ Fontes das referências:
 | 1.9 | Esc fecha e Enter confirma | nas três | Esc fecha o painel largo, o "+ Novo" e o seletor de projetos. Enter cria no "+ Novo" | cumpre |
 | 1.10 | A lista dos atalhos | Google e Teams: `?` | não há | falta: T34762 |
 | 1.11 | Buscar itens | Google `/`, Mac ⌘F | o ⌘K da aba é o pedido ao Kiwi, e não há busca de itens no Calendário | falta: T34778 |
-| 1.12 | Desfazer a última mudança (mover, esticar, editar) | Google `z`, Mac ⌘Z | não há | falta: T34767 (a parte B só faz o Desfazer do apagar) |
+| 1.12 | Desfazer a última mudança (mover, esticar, editar) | Google `z`, Mac ⌘Z | ⌘Z desfaz a última mudança feita na aba (mover, esticar, editar, apagar, duplicar), até as 50 últimas, com o aviso "Desfeito: …"; ⇧⌘Z (ou ⌘Y) refaz. Nunca dentro de um campo, onde é do texto. Se a nota mudou naquele trecho, diz e não mexe | cumpre (T34767): `calendar-undo-check`, em pt e en; `desfazer, refazer e duplicar` em `src/bun/calendar.test.ts` e em `ui/calendar/edit.test.tsx` |
 
 ## 2. Arrastar e redimensionar
 
@@ -136,7 +136,7 @@ Fontes das referências:
 | 11.3 | Apagar pelo cartão, com Desfazer | nas três | o Apagar do cartão e do painel largo; numa repetição, "só esta vez" (um `⏭`) ou "a série"; na nota com `agenda:`, só a tira do calendário. O Desfazer põe o trecho de volta no mesmo lugar | cumpre (T34745): `calendar-ui-check` 3c, em pt e en; `calendar.delete e calendar.restore` em `src/bun/calendar.test.ts`; `a fonte na memória: apagar e desfazer` em `ui/calendar/edit.test.tsx` |
 | 11.4 | Aviso com qualquer antecedência | nas três | o `🔔` aceita minutos, horas e dias até 30 dias (`🔔 50m`, `🔔 2h`, `🔔 3d`), na nota, nos avisos, no cartão e na ferramenta do Kiwi (`bun/calendar.test.ts`, "a linha lê e escreve 🔔 50m…" e "criar e mudar com o aviso livre"; `calendar-ui-check`, o passo do aviso livre no cartão, pt e en) | cumpre |
 | 11.5 | A repetição mensal, anual, nos dias úteis ou a que a pessoa montar | nas três | todo dia, toda semana, todo mês, todo ano, nos dias úteis e a regra montada (a cada N dias/semanas/meses/anos, nos dias escolhidos, até um dia ou N vezes), na linha (`🔁 mês`, `🔁 2w:mo,we/10x`), nos avisos, no cartão, no + Novo e na ferramenta do Kiwi (`bun/calendar.test.ts`, "as repetições novas"; `calendar-tools.test.ts`, "as repetições novas"; `format.test.ts`, "a repetição no cartão"; `repeat-field.test.tsx`; `calendar-repeat-check`, pt e en, claro e escuro) | cumpre |
-| 11.6 | Duplicar um item | Google (Duplicar) e Mac (copiar e colar) | não há | falta: T34767 |
+| 11.6 | Duplicar um item | Google (Duplicar) e Mac (copiar e colar) | o Duplicar no editor do cartão e do painel largo, e o ⌘D no item com o foco: a linha e o texto dela logo abaixo, na mesma nota, com a caixa em aberto; uma vez de uma repetição vira um item avulso naquele dia. O foco vai à cópia, e o ⌘Z a tira | cumpre (T34767): `calendar-undo-check`, em pt e en; `duplicar` em `src/bun/calendar.test.ts` |
 | 11.7 | O "+ Novo" já pede o aviso e a repetição | nas três | o aviso, no padrão do tipo até a pessoa escolher (`calendar-ui.test.tsx`, "o aviso vem no + Novo"; `calendar-ui-check` 5a, pt e en), e a repetição, com as prontas e o Personalizar… (`repeat-field.test.tsx`, "o + Novo pergunta a repetição"; `calendar-repeat-check`, T34775) | cumpre |
 | 11.8 | O "+ Novo" aceita um fim depois da meia-noite (22:00–01:00) | nas três | o botão fica desligado quando o fim é antes do começo (`end > time`), embora o main aceite (#480) | falta: T34781 (lead #34834) |
 
