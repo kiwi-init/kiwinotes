@@ -136,6 +136,22 @@ describe("criar no vazio (spec #34706, ponto 5)", () => {
     expect(renderToStaticMarkup(<TimeGrid days={week.days} items={items} today="2026-11-25" now={now} h={h} s={s} />)).not.toContain("kn-cal-draft");
   });
 
+  test("o rascunho entra lado a lado com o item do mesmo horário, sem cobri-lo (#35348)", () => {
+    // No dia 25, o item das 10h às 11h e a pendência das 10h30: o rascunho das 10h às 11h ganha a coluna dele.
+    const html = renderToStaticMarkup(<TimeGrid days={week.days} items={items} today="2026-11-25" now={now} h={h} s={s} draft={{ day: "2026-11-25", from: 10 * 60, to: 11 * 60 }} />);
+    const draft = html.match(/class="kn-cal-draft[^"]*" style="([^"]*)"/)?.[1] ?? "";
+    expect(draft).toContain("left:calc(");
+    expect(draft).toContain("width:calc(");
+    // As três caixas do grupo têm larguras de colunas, e nenhuma é a largura cheia.
+    const day = html.slice(html.indexOf('class="kn-cal-col" data-day="2026-11-25"'), html.indexOf('class="kn-cal-col" data-day="2026-11-26"'));
+    const lefts = [...day.matchAll(/left:calc\(([\d.]+)% \+ 3px\)/g)].map((m) => Number(m[1]));
+    expect(lefts.length).toBe(3);
+    expect(new Set(lefts).size).toBe(3);
+    // Sem nada no horário, o rascunho fica na largura cheia, como antes.
+    const alone = renderToStaticMarkup(<TimeGrid days={week.days} items={items} today="2026-11-25" now={now} h={h} s={s} draft={{ day: "2026-11-25", from: 14 * 60, to: 15 * 60 }} />);
+    expect(alone).toMatch(/class="kn-cal-draft" style="top:672px;height:45px"/);
+  });
+
   test("o rascunho em inglês", () => {
     english();
     const html = renderToStaticMarkup(<TimeGrid days={week.days} items={items} today="2026-11-25" now={now} h={h} s={s} draft={{ day: "2026-11-26", from: 0, to: 30 }} />);
