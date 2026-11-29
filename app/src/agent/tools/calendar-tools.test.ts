@@ -234,6 +234,8 @@ describe("a ferramenta única", () => {
       expect(tools(t), t).toEqual(expect.arrayContaining(["calendar_create", "calendar_update"]));
     // O "lembre-me de …" sem dia também (o "-me" antes do "de").
     expect(tools("lembre-me de ligar para a Ana")).toContain("calendar_create");
+    expect(tools("pode me lembrar quinta às 9h de levar o bolo?")).toContain("calendar_create");
+    expect(tools("me lembre amanhã às 8h de regar as plantas")).toContain("calendar_create");
     // O lembrar sem dia nem hora segue sem o cartão.
     expect(tools("você lembra o nome da nota de ideias?")).not.toContain("calendar_create");
     expect(tools("lembra o que eu escrevi sobre o Projeto X")).not.toContain("calendar_create");
@@ -244,6 +246,11 @@ describe("a ferramenta única", () => {
       "lembrei agora que amanhã tem prova, resume a nota de estudos",
       "remind yourself of the Projeto X note from Monday and summarize it",
       "me lembra o que eu escrevi na quinta?",
+      "me lembrei agora da prova de amanhã, resume a nota de estudos",
+      "me lembrava da viagem de sexta quando abri a nota",
+      "me lembro que sexta tem a entrega, resume o Projeto X",
+      "a Ana me lembrou ontem do orçamento, resume a nota",
+      "me lembrei de que amanhã tem prova",
     ])
       expect(tools(t), t).not.toContain("calendar_create");
   });

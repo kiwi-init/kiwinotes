@@ -321,12 +321,13 @@ export function cardsFor(request: string): Acao[] {
   // O pedido de lembrete ("me lembra", "lembre-me") com um dia ou uma hora que o pedido de agenda lê (T36513): "me lembra
   // quinta às 15h", "me lembra dia 5", "me lembra depois de amanhã". A mesma leitura do `calendarHint`, e não outra lista
   // de palavras depois do verbo. Só o pedido: "você lembra o que eu escrevi na quinta?" e "me lembra o que eu escrevi"
-  // são perguntas sobre o passado, e o dia delas não é um começo. Em inglês, o "remind me" já entra pela regra de cima.
+  // são perguntas sobre o passado, e o dia delas não é um começo. Só o imperativo e o infinitivo: "me lembrei", "me
+  // lembrava" e "me lembro" são a pessoa se recordando. Em inglês, o "remind me" já entra pela regra de cima.
   const lembraQuando = () => {
     const ask = readCalendarAsk(request, new Date());
     return ask.start !== null || ask.notify !== null;
   };
-  if (has(/\b(agend\w*|calendario|agenda|lembr[ae]\w*(-me)? (de|que|amanha|hoje|as|na|no)|me avis\w*|remarc\w*|desmarc\w*|marc[ae]\w* (uma|a|o|um|reuniao)|compromissos?|lembretes?|schedul\w*|reschedul\w*|remind me|reminders?|calendar)\b/) || (has(/\b(me lembr\w*|lembr[ae]-me)\b(?! (o que|qual|quais|quem|como|onde|quanto|quantos|quantas)\b)/) && lembraQuando()))
+  if (has(/\b(agend\w*|calendario|agenda|lembr(a|e|ar|em)(-me)? (de|que|amanha|hoje|as|na|no)|me avis\w*|remarc\w*|desmarc\w*|marc[ae]\w* (uma|a|o|um|reuniao)|compromissos?|lembretes?|schedul\w*|reschedul\w*|remind me|reminders?|calendar)\b/) || (has(/\b(me lembr(a|e|ar)|lembr[ae]-me)\b(?! (o que|qual|quais|quem|como|onde|quanto|quantos|quantas)\b)/) && lembraQuando()))
     out.push("calendar_create", "calendar_update");
   // Apagar da agenda (T34753): o desmarcar, o cancelar, ou o apagar e o tirar de um item da agenda.
   if (has(/\b(desmarc\w*|cancel\w*)\b/) || (has(/\b(apag\w*|tir[ae]\w*|remov\w*|exclu\w*|delet\w*)\b/) && has(/\b(agenda|calendario|lembretes?|reuniao|reunioes|compromissos?|eventos?|calendar|reminders?|meetings?|events?|appointments?)\b/))) out.push("calendar_delete");
