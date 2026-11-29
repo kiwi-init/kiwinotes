@@ -1,5 +1,6 @@
 // A vista do Ano (T34785, spec #34706, régua 10.7) no hub de verdade, com o headless e notas inventadas, em pt (claro)
-// e en (escuro), no WebKit headless, com dados num tmp. O "hoje" da tela é fixo (`?day=`): 10 de junho de 2026.
+// e en (escuro), no WebKit headless, com dados num tmp. O "hoje" é fixo, como nos outros roteiros (calendar-today.ts): 10
+// de junho de 2026 na tela (`?day=`, com a hora do `NOW`) e no main (`KIWI_TODAY`).
 // - A tecla Y abre o Ano: 12 meses, o título "2026", e os dias com itens tingidos pela cor do 1º tipo, um ponto por tipo.
 // - O de vários dias marca cada dia; o filtro por tipo vale no Ano também.
 // - As setas andam pelos dias (e não trocam o ano); o Enter abre o Dia; o nome do mês abre o Mês; › vai a 2027.
@@ -12,13 +13,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type Page, webkit } from "playwright-core";
 import { connect, request } from "./cli";
+import { NOW, pageClock } from "./calendar-today";
 import { openWindow, type UiContext } from "./ui-page";
 
 const app = resolve(import.meta.dir, "..");
 const data = mkdtempSync(join(tmpdir(), "kiwi-cal-year-"));
 const out = resolve(process.argv[2] ?? mkdtempSync(join(tmpdir(), "kiwi-cal-year-shots-")));
 async function cli(args: string[]) {
-  const p = Bun.spawn([process.execPath, join(app, "scripts/cli.ts"), ...args, "--data", data], { cwd: app, stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawn([process.execPath, join(app, "scripts/cli.ts"), ...args, "--data", data], { cwd: app, stdout: "pipe", stderr: "pipe", env: { ...process.env, KIWI_TODAY: D } });
   const t = (await new Response(p.stdout).text()) + (await new Response(p.stderr).text());
   assert.equal(await p.exited, 0, t);
 }
@@ -67,7 +69,7 @@ try {
     await invoke("settings.set", { language: lang });
     const shots = join(out, lang);
     mkdirSync(shots, { recursive: true });
-    const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme, width: 1300, height: 860, motion: lang === "en", browser: "webkit", query: { day: D, section: "calendar" } });
+    const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme, width: 1300, height: 860, motion: lang === "en", browser: "webkit", ...pageClock, query: { day: D, time: NOW, section: "calendar" } });
     const p = w.page;
     try {
       await p.waitForSelector(`${pane}:not([hidden]) .kn-cal[data-view]`);
