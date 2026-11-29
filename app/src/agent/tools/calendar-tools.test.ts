@@ -217,6 +217,26 @@ describe("a ferramenta única", () => {
     expect(tools("summarize the Ideas note")).not.toContain("calendar_create");
   });
 
+  test("o lembra com o dia da semana, o \"dia N\" ou o \"depois de amanhã\" também traz o cartão (T36513)", () => {
+    const tools = (t: string) => cardsFor(t).map((a) => a.tool);
+    for (const t of [
+      "me lembra quinta às 15h de ligar para a Ana",
+      "me lembra na sexta de pagar a conta",
+      "me lembra sexta de pagar a conta",
+      "me lembra dia 5 de renovar o seguro",
+      "me lembra depois de amanhã de levar o bolo",
+      "lembre-me no sábado às 10h de regar as plantas",
+      "remind me Thursday at 3pm to call Ana",
+      "remind me on Friday to pay the bill",
+      "remind me the day after tomorrow to bring the cake",
+      "remind me on the 5th to renew the insurance",
+    ])
+      expect(tools(t), t).toEqual(expect.arrayContaining(["calendar_create", "calendar_update"]));
+    // O lembrar sem dia nem hora segue sem o cartão.
+    expect(tools("você lembra o nome da nota de ideias?")).not.toContain("calendar_create");
+    expect(tools("lembra o que eu escrevi sobre o Projeto X")).not.toContain("calendar_create");
+  });
+
   test("o caminho de cada id", () => {
     expect(pathOfId("n:Projeto X/Plano.md#2:abcdef12")).toBe("Projeto X/Plano.md");
     expect(pathOfId("n:Projeto X/Plano.md#2:abcdef12~2026-11-27")).toBe("Projeto X/Plano.md");
