@@ -117,6 +117,12 @@ try {
       await p.keyboard.press("ArrowLeft");
       assert.equal(await focused(p), "2026-06-17", `${lang}: ← volta um dia`);
       assert.equal(await title(p), "2026", `${lang}: as setas não trocam o ano`);
+      // Com o foco no nome de um mês, a seta também é do Ano (o `ARROW_OWNERS`): não troca o ano.
+      await p.locator(`${year} .kn-cal-ymonth[data-month="2026-06"] .kn-cal-ymonth-name`).focus();
+      await p.keyboard.press("ArrowRight");
+      await p.waitForTimeout(150);
+      assert.equal(await title(p), "2026", `${lang}: a seta no nome do mês trocou o ano`);
+      await p.locator(dayBtn("2026-06-17")).focus();
       await p.keyboard.press("Enter");
       await p.waitForSelector(`${pane} .kn-cal[data-view="day"]`);
       assert.match(await title(p), lang === "pt" ? /17 de junho/ : /June 17/, `${lang}: o Enter abre o Dia`);
