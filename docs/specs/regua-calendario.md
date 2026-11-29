@@ -97,7 +97,7 @@ Fontes das referências:
 | # | Comportamento | Nas referências | No Kiwi hoje | Estado |
 |---|---|---|---|---|
 | 8.1 | A tela segue o tema | nas três | as cores vêm dos tokens do tema, e as cores dos tipos são fixas | cumpre |
-| 8.2 | O escuro tem roteiro e print | n/a (é a nossa prova) | todos os roteiros do Calendário rodam também no escuro, com print: o `calendar-ui`, o `calendar-narrow` e o `calendar-multiday`, `move`, `undo` e `clock` com o en no escuro; o `keys`, o `search`, o `wide-space` e o `line-jump` nos dois temas; o `repeat` com o + Novo no escuro. Na vez do escuro, o `darkCheck` (`scripts/calendar-dark.ts`) mede na página que o fundo é escuro, que nenhuma superfície grande ficou clara e que cada texto à vista tem contraste de 3:1 ou mais com o fundo atrás dele (o lado a lado da cascata está no passo 3a do `calendar-ui`) | cumpre (T34789) |
+| 8.2 | O escuro tem roteiro e print | n/a (é a nossa prova) | os 18 roteiros do Calendário rodam também no escuro, com print, e todos medem a página na vez do escuro com o `darkCheck` (`scripts/calendar-dark.ts`): o fundo é escuro, nenhuma superfície grande ficou clara e cada texto à vista tem contraste de 3:1 ou mais com o fundo atrás dele. O en no escuro: o `calendar-ui`, o `narrow`, o `multiday`, o `move`, o `undo`, o `kiwi-filter`, o `year`, o `card-period`, o `card-esc`, o `ask-bubble` e o `carga`. Os dois temas: o `keys` e o `search`, em pt e em en, e o `wide-space`, o `line-jump` e o `gestures`. O `clock`, no 12 h com domingo; o `repeat`, com o + Novo no escuro | cumpre (T34789, T36553) |
 
 ## 9. Janela estreita
 
@@ -210,6 +210,7 @@ As que a régua achou, e o lead abriu (#34756):
 - **T34781:** os itens de vários dias (10.4 e 11.8);
 - **T34785:** a vista do Ano (10.7);
 - **T34789:** os roteiros no escuro e o teste de 500 itens (8.2 e 13.3).
+- **T36553:** o escuro medido nos cinco roteiros que ficavam sem medir (o `year`, o `card-period`, o `carga`, o `card-esc` e o `ask-bubble`, 8.2), e o passo 3a do `calendar-ui` sem a corrida.
 
 Os ajustes da janela estreita (9.5 a 9.7: o painel largo, a barra de cima e o cartão do hover) vieram no T35144.
 
