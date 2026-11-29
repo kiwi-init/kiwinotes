@@ -64,6 +64,8 @@ export const ptCalendar = {
   "calendar.kind.focus": "Foco",
   "calendar.spoken.fromTo": "das {from} às {to}",
   "calendar.spoken.at": "às {time}",
+  "calendar.spoken.days": "de {from} a {to}",
+  "calendar.spoken.fromToDays": "das {from} de {fromDay} às {to} de {toDay}",
   "calendar.spoken.done": "feito",
   "calendar.legend.kiwi": "o Kiwi avisa",
   "calendar.filter.hide": "Esconder {kind}",

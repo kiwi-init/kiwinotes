@@ -110,13 +110,18 @@ export function spokenItem(
   l: Locale,
   t: (key: TextKey, params?: Params) => string,
 ): string {
-  const day = fmt(l, { weekday: "long", day: "numeric", month: "long" }).format(at(item.start.slice(0, 10)));
+  const long = (d: string) => fmt(l, { weekday: "long", day: "numeric", month: "long" }).format(at(d));
+  const first = item.start.slice(0, 10);
+  // Vários dias (T34781): o dia todo diz o primeiro e o último; o de hora, o dia de cada ponta.
+  const last = item.allDay ? lastDayOf(item) : (item.end?.slice(0, 10) ?? first);
   const when = item.allDay
-    ? t("calendar.allDay")
-    : item.end
-      ? t("calendar.spoken.fromTo", { from: hm(item.start), to: hm(item.end) }) + (endsNextDay(item) ? ` ${t("calendar.nextDay")}` : "")
-      : t("calendar.spoken.at", { time: hm(item.start) });
-  const parts = [t(`calendar.kind.${item.kind}`), item.title, day, when];
+    ? [last > first ? t("calendar.spoken.days", { from: long(first), to: long(last) }) : long(first), t("calendar.allDay")]
+    : !item.end
+      ? [long(first), t("calendar.spoken.at", { time: hm(item.start) })]
+      : last > first
+        ? [t("calendar.spoken.fromToDays", { from: hm(item.start), fromDay: long(first), to: hm(item.end), toDay: long(last) })]
+        : [long(first), t("calendar.spoken.fromTo", { from: hm(item.start), to: hm(item.end) })];
+  const parts = [t(`calendar.kind.${item.kind}`), item.title, ...when];
   if (item.done) parts.push(t("calendar.spoken.done"));
   return parts.join(", ");
 }

@@ -93,8 +93,12 @@ describe("o nome lido de cada item (6.2)", () => {
     expect(spokenItem(item(), "pt", pt)).toBe("Pendência, Revisar o orçamento, sábado, 28 de novembro, das 10:00 às 14:30");
     expect(spokenItem(item({ end: null }), "en", en)).toBe("To-do, Revisar o orçamento, Saturday, November 28, at 10:00");
     expect(spokenItem(item({ allDay: true, start: "2026-11-28", end: null, done: true }), "pt", pt)).toBe("Pendência, Revisar o orçamento, sábado, 28 de novembro, dia todo, feito");
+    // Vários dias (T34781): as duas pontas.
+    expect(spokenItem(item({ allDay: true, start: "2026-11-28", end: "2026-11-30" }), "pt", pt)).toBe("Pendência, Revisar o orçamento, de sábado, 28 de novembro a segunda-feira, 30 de novembro, dia todo");
+    expect(spokenItem(item({ end: "2026-11-29T02:00" }), "pt", pt)).toBe("Pendência, Revisar o orçamento, das 10:00 de sábado, 28 de novembro às 02:00 de domingo, 29 de novembro");
     setClock(SUN12);
     expect(spokenItem(item(), "en", en)).toBe("To-do, Revisar o orçamento, Saturday, November 28, from 10:00 AM to 2:30 PM");
+    expect(spokenItem(item({ end: "2026-11-29T02:00" }), "en", en)).toBe("To-do, Revisar o orçamento, from 10:00 AM on Saturday, November 28 to 2:00 AM on Sunday, November 29");
   });
 
   test("o aria-label do item na grade é esse nome", () => {

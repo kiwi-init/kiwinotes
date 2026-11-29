@@ -67,6 +67,8 @@ export const enCalendar: { readonly [K in keyof typeof ptCalendar]: Entry } = {
   "calendar.kind.focus": "Focus",
   "calendar.spoken.fromTo": "from {from} to {to}",
   "calendar.spoken.at": "at {time}",
+  "calendar.spoken.days": "from {from} to {to}",
+  "calendar.spoken.fromToDays": "from {from} on {fromDay} to {to} on {toDay}",
   "calendar.spoken.done": "done",
   "calendar.legend.kiwi": "Kiwi reminds you",
   "calendar.filter.hide": "Hide {kind}",
