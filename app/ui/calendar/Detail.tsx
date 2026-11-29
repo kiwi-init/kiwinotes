@@ -114,7 +114,7 @@ function CardBody({ item, a, face, onExpand, edit, onEdit }: { item: CalendarIte
         <KindTags item={item} />
       </div>
       <h3>{item.title}</h3>
-      <div className="kn-cal-when">{whenLine(item, locale, t("calendar.allDay"), t("calendar.nextDay"))}</div>
+      <div className="kn-cal-when">{whenLine(item, locale, t("calendar.allDay"), t("calendar.nextDay"), (n) => t("calendar.nextDays", { n }))}</div>
       {item.detail ? (
         <div className="kn-cal-row-kv">
           <i>{t(item.kind === "meeting" ? "calendar.row.agenda" : "calendar.row.detail")}</i>
@@ -409,7 +409,7 @@ export function WidePanel(props: {
         <div>
           <h2 className="kn-cal-wide-title">{item.title}</h2>
           <div className="kn-cal-when">
-            {whenLine(item, locale, t("calendar.allDay"), t("calendar.nextDay"))}
+            {whenLine(item, locale, t("calendar.allDay"), t("calendar.nextDay"), (n) => t("calendar.nextDays", { n }))}
             {item.people?.length ? ` · ${item.people.join(", ")}` : ""}
           </div>
         </div>
@@ -459,7 +459,7 @@ export function WidePanel(props: {
               </div>
               <div className="kn-cal-row-kv">
                 <i>{t("calendar.row.when")}</i>
-                <span>{whenLine(item, locale, t("calendar.allDay"), t("calendar.nextDay"))}</span>
+                <span>{whenLine(item, locale, t("calendar.allDay"), t("calendar.nextDay"), (n) => t("calendar.nextDays", { n }))}</span>
               </div>
               {item.repeat ? (
                 <div className="kn-cal-row-kv">

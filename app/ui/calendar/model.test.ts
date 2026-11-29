@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { CalendarItem } from "../../src/shared/calendar.ts";
-import { allDayFit, ASK_MIN_PX, type Box, clockOf, fitColumns, GRID_MIN_PX, GRID_WIDE_MIN_PX, itemsOfDay, KIWI_SIDE_PX, kiwiSideFits, layoutDay, mondayOf, moveItem, movePatch, nearestBox, newItemDay, noteLine, nowMinutes, nudgeOf, onDay, resizeItem, resizeTop, sameNote, SIDE_GAP_PX, slotSpan, snoozePatch, stepAnchor, toolFits, viewRange, wideCoversGrid } from "./model.ts";
+import { allDayFit, stripFit, ASK_MIN_PX, barLanes, isBar, type Box, clockOf, fitColumns, GRID_MIN_PX, GRID_WIDE_MIN_PX, itemsOfDay, KIWI_SIDE_PX, kiwiSideFits, layoutDay, mondayOf, moveItem, movePatch, nearestBox, newItemDay, noteLine, nowMinutes, nudgeOf, onDay, resizeItem, resizeTop, sameNote, SIDE_GAP_PX, slotSpan, snoozePatch, stepAnchor, toolFits, viewRange, wideCoversGrid } from "./model.ts";
 
 const item = (o: Partial<CalendarItem> & Pick<CalendarItem, "id" | "start">): CalendarItem => ({
   kind: "task",
@@ -168,15 +168,14 @@ describe("arrastar e esticar", () => {
     expect(resizeItem(item({ id: "s", start: "2026-11-26T09:00" }), 15)).toEqual({ end: "2026-11-26T09:45" });
   });
 
-  test("esticar para em 24 h, o teto do calendar.update (#480)", () => {
-    // meeting: 10:00–11:00. Trinta horas a mais param no dia seguinte, às 10:00, e não no que o calendar.update recusa.
-    expect(resizeItem(meeting, 30 * 60)).toEqual({ end: "2026-11-27T10:00" });
-    expect(resizeItem(meeting, 23 * 60)).toEqual({ end: "2026-11-27T10:00" });
+  test("esticar passa de 24 h (T34781) e para em 62 dias, o teto do calendar.update", () => {
+    // meeting: 26/11 10:00–11:00. Trinta horas a mais: o fim vai ao dia seguinte, às 17:00.
+    expect(resizeItem(meeting, 30 * 60)).toEqual({ end: "2026-11-27T17:00" });
     expect(resizeItem(meeting, 22 * 60)).toEqual({ end: "2026-11-27T09:00" });
+    // O teto: 62 dias depois do começo.
+    expect(resizeItem(meeting, 100 * 24 * 60)).toEqual({ end: "2027-01-27T10:00" });
     // Já no teto: esticar mais não muda nada, e a tela não grava.
-    expect(resizeItem({ ...meeting, end: "2026-11-27T10:00" }, 120)).toBeNull();
-    // Sem fim também para em 24 h.
-    expect(resizeItem(item({ id: "s", start: "2026-11-26T09:00" }), 40 * 60)).toEqual({ end: "2026-11-27T09:00" });
+    expect(resizeItem({ ...meeting, end: "2027-01-27T10:00" }, 120)).toBeNull();
   });
 
   test("esticar a borda de cima muda o começo e deixa o fim (spec #34706, ponto 5)", () => {
@@ -186,9 +185,10 @@ describe("arrastar e esticar", () => {
     // 15 min no mínimo: puxar o começo para depois do fim para a 15 min dele.
     expect(resizeTop(m, 500)).toEqual({ start: "2026-11-26T10:45", end: "2026-11-26T11:00" });
     expect(resizeTop(m, 5)).toBeNull();
-    // Atravessa a meia-noite para trás e para em 24 h.
+    // Atravessa a meia-noite para trás, passa de 24 h (T34781) e para em 62 dias.
     expect(resizeTop(m, -11 * 60)).toEqual({ start: "2026-11-25T23:00", end: "2026-11-26T11:00" });
-    expect(resizeTop(m, -40 * 60)).toEqual({ start: "2026-11-25T11:00", end: "2026-11-26T11:00" });
+    expect(resizeTop(m, -40 * 60)).toEqual({ start: "2026-11-24T18:00", end: "2026-11-26T11:00" });
+    expect(resizeTop(m, -100 * 24 * 60)).toEqual({ start: "2026-09-25T11:00", end: "2026-11-26T11:00" });
     // Sem fim: grava o fim da meia hora da grade, para ele não andar junto.
     expect(resizeTop(item({ id: "s", start: "2026-11-26T09:00" }), -15)).toEqual({ start: "2026-11-26T08:45", end: "2026-11-26T09:30" });
     expect(resizeTop(item({ id: "a", start: "2026-11-26", allDay: true }), -60)).toBeNull();
@@ -265,6 +265,35 @@ describe("as repetições no cartão e no painel largo", () => {
     // Aberta uma vez da série, as outras vezes não são "ligações" dela.
     expect(sameNote(vezes[2]!, [...vezes, cafe, outra]).map((i) => i.id)).toEqual([cafe.id]);
     expect(sameNote({ ...cafe, source: null }, vezes)).toEqual([]);
+  });
+});
+
+describe("o teto da faixa com as barras (10.8 e 10.4, T34781)", () => {
+  const bar = (id: string, start: string, end: string) => ({ id, start, end, allDay: true }) as CalendarItem;
+  const days = ["2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-28", "2026-11-29"];
+  test("cinco barras na quarta: duas linhas à vista e o +3; sem barra, o mesmo que o allDayFit", () => {
+    const b = barLanes(["a", "b", "c", "d", "e"].map((x) => bar(x, "2026-11-24", "2026-11-27")), days);
+    expect(b.lanes).toBe(5);
+    const chips = days.map(() => [] as string[]);
+    const fit = stripFit(b.pieces, b.lanes, chips, false);
+    expect(fit.lanes).toBe(2);
+    expect(fit.days[2]).toEqual({ chips: [], hidden: 3 });
+    expect(fit.days[0]).toEqual({ chips: [], hidden: 0 });
+    expect(fit.folds).toBe(true);
+    // Aberta: todas as linhas, nada escondido, e o "Mostrar menos".
+    expect(stripFit(b.pieces, b.lanes, chips, true)).toEqual({ lanes: 5, days: days.map(() => ({ chips: [], hidden: 0 })), folds: true });
+    // Sem barra: até três, e mais que isso dois e o +N.
+    const none = barLanes([], days);
+    const list = [["x", "y", "z"], ["x", "y", "z", "w"], [], [], [], [], []];
+    expect(stripFit(none.pieces, 0, list, false).days.slice(0, 2)).toEqual([{ chips: ["x", "y", "z"], hidden: 0 }, { chips: ["x", "y"], hidden: 2 }]);
+  });
+  test("uma barra e três itens num dia: a barra e um item, e o +2; os dias que cabem ficam inteiros", () => {
+    const b = barLanes([bar("v", "2026-11-23", "2026-11-25")], days);
+    const list = [["x"], ["x", "y", "z"], [], [], [], [], []];
+    const fit = stripFit(b.pieces, b.lanes, list, false);
+    expect(fit.lanes).toBe(1);
+    expect(fit.days[0]).toEqual({ chips: ["x"], hidden: 0 });
+    expect(fit.days[1]).toEqual({ chips: ["x"], hidden: 2 });
   });
 });
 
@@ -365,5 +394,56 @@ describe("a janela estreita: o painel largo e a barra de cima (T35144)", () => {
     expect(toolFits(548, 538)).toBe(false);
     expect(toolFits(620 + ASK_MIN_PX, 620)).toBe(true);
     expect(toolFits(620 + ASK_MIN_PX - 1, 620)).toBe(false);
+  });
+});
+
+describe("itens de vários dias (T34781, régua 10.4)", () => {
+  const days = (from: string, n: number) => Array.from({ length: n }, (_, k) => {
+    const d = new Date(`${from}T12:00`);
+    d.setDate(d.getDate() + k);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  });
+  const trip = item({ id: "v", start: "2026-12-01", end: "2026-12-03", allDay: true });
+  const long = item({ id: "l", start: "2026-12-02T22:00", end: "2026-12-04T02:00" });
+  const night = item({ id: "n", start: "2026-12-02T22:00", end: "2026-12-03T02:00" });
+
+  test("o dia todo de vários dias aparece em cada dia dele, e o fim é a meia-noite depois do último", () => {
+    expect(["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"].map((d) => onDay(trip, d))).toEqual([false, true, true, true, false]);
+    expect(itemsOfDay([trip], "2026-12-02").map((i) => i.id)).toEqual(["v"]);
+  });
+
+  test("vira barra: o dia todo de mais de um dia e o com hora de 24 h ou mais; o que só passa da meia-noite, não", () => {
+    expect(isBar(trip)).toBe(true);
+    expect(isBar(long)).toBe(true);
+    expect(isBar(night)).toBe(false);
+    expect(isBar(item({ id: "d", start: "2026-12-01", allDay: true }))).toBe(false);
+    expect(isBar(item({ id: "24", start: "2026-12-01T11:00", end: "2026-12-02T11:00" }))).toBe(true);
+  });
+
+  test("arrastar o dia todo de vários dias leva o último dia junto", () => {
+    expect(moveItem(trip, 0, 2)).toEqual({ start: "2026-12-03", end: "2026-12-05" });
+    expect(moveItem(item({ id: "d", start: "2026-12-01", allDay: true }), 0, 2)).toEqual({ start: "2026-12-03", end: null });
+  });
+
+  test("as barras de uma semana: cada uma na 1ª linha livre, a mesma em todos os dias; o título no 1º pedaço à vista", () => {
+    const week = days("2026-11-30", 7);
+    const other = item({ id: "o", start: "2026-12-04", end: "2026-12-05", allDay: true });
+    const r = barLanes([night, other, long, trip], week);
+    expect(r.lanes).toBe(2);
+    const at = (d: number) => r.pieces[d]!.map((p) => (p ? `${p.item.id}${p.first ? "<" : ""}${p.last ? ">" : ""}${p.head ? "*" : ""}` : "-"));
+    expect(at(0)).toEqual(["-", "-"]);
+    expect(at(1)).toEqual(["v<*", "-"]);
+    expect(at(2)).toEqual(["v", "l<*"]);
+    expect(at(3)).toEqual(["v>", "l"]);
+    // O "o" começa no dia 4, onde a linha 1 ainda tem o fim do "l": ele vai à linha 0, livre depois do "v".
+    expect(at(4)).toEqual(["o<*", "l>"]);
+    expect(at(5)).toEqual(["o>", "-"]);
+  });
+
+  test("a barra que vem da semana de antes leva o título no 1º dia à vista, sem o começo", () => {
+    const r = barLanes([trip], days("2026-12-02", 7));
+    expect(r.pieces[0]![0]).toMatchObject({ first: false, last: false, head: true });
+    expect(r.pieces[1]![0]).toMatchObject({ first: false, last: true, head: false });
+    expect(r.pieces[2]![0]).toBeNull();
   });
 });

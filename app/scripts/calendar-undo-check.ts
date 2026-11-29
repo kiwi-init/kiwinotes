@@ -69,7 +69,13 @@ const says = (want: RegExp, what: string) => until(async () => (await notices())
 async function clear(p: Page) {
   await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await p.mouse.move(2, 2);
-  await p.waitForSelector(`${pane} .kn-cal-card`, { state: "detached", timeout: 5_000 });
+  // O cartão que abriu pelo foco só some quando o ponteiro sai dele (#35627): se ele ficou, o ponteiro passa por ele e sai.
+  const card = p.locator(`${pane} .kn-cal-card`);
+  if (await card.waitFor({ state: "detached", timeout: 2_000 }).then(() => false, () => true)) {
+    await card.hover();
+    await p.mouse.move(2, 2);
+    await card.waitFor({ state: "detached", timeout: 5_000 });
+  }
 }
 const scrollTo = (p: Page, h: number) =>
   p.evaluate(([s, top]) => { document.querySelector(s)!.scrollTop = top; }, [`${pane} .kn-cal-scroll`, (h - 1) * HOUR_PX] as const);

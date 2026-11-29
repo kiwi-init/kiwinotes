@@ -115,7 +115,7 @@ export function ItemSearch({ search, onPick, onClose }: { search(query: string):
             <span className="kn-cal-search-dot" aria-hidden="true" />
             <span className="kn-cal-search-title">{h.title}</span>
             <span className="kn-cal-search-when">
-              {whenLine(h, locale, t("calendar.allDay"), t("calendar.nextDay"), Number(h.start.slice(0, 4)) !== thisYear)}
+              {whenLine(h, locale, t("calendar.allDay"), t("calendar.nextDay"), (n) => t("calendar.nextDays", { n }), Number(h.start.slice(0, 4)) !== thisYear)}
               {h.project ? ` · ${h.project}` : ""}
             </span>
           </li>

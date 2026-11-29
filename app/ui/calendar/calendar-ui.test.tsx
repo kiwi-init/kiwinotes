@@ -9,7 +9,7 @@ import { type CalendarItem, parseWhen } from "../../src/shared/calendar.ts";
 import { setAppLocale } from "../src/i18n.ts";
 import { type DetailActions, HoverCard } from "./Detail.tsx";
 import { memorySource } from "./source.ts";
-import { NewItem, nextHour, placeNear } from "./NewItem.tsx";
+import { NewItem, newEnd, nextHour, placeNear } from "./NewItem.tsx";
 import { AgendaList, columnStyle, columnsThatFit, type ItemHandlers, type ItemState, MonthGrid, TimeGrid } from "./views.tsx";
 import { viewRange } from "./model.ts";
 
@@ -80,6 +80,15 @@ describe("as vistas do Calendário", () => {
     expect(cell("2026-11-26").match(/kn-cal-chip/g)?.length).toBe(2);
     expect(cell("2026-11-26")).toMatch(/kn-cal-allday-more" aria-label="Mais 3 no dia todo">\+3</);
     expect(html).not.toContain("kn-cal-allday-less");
+  });
+
+  test("o teto da faixa conta as barras de vários dias (10.8, T34781): cinco barras na quarta, duas à vista e o +3", () => {
+    const bars = ["a", "b", "c", "d", "e"].map((x, i) => item({ id: `n:d#${x}:z`, kind: "reminder", title: `Viagem ${i + 1}`, start: "2026-11-24", end: "2026-11-27", allDay: true, source: null }));
+    const html = renderToStaticMarkup(<TimeGrid days={week.days} items={bars} today="2026-11-25" now={now} h={h} s={s} />);
+    const cell = (day: string) => html.split(`kn-cal-allday-cell" data-day="${day}">`)[1]!.split("kn-cal-allday-cell")[0]!;
+    expect(cell("2026-11-25").match(/kn-cal-chip kn-cal-bar(?!-)/g)?.length).toBe(2);
+    expect(cell("2026-11-25")).toMatch(/kn-cal-allday-more" aria-label="Mais 3 no dia todo">\+3</);
+    expect(cell("2026-11-23")).not.toContain("kn-cal-allday-more");
   });
 
   test("o Mês e a Agenda", () => {
@@ -222,4 +231,14 @@ test("o cartão de uma repetição com vezes feitas não mostra o ⏭ (#450)", (
   const agenda = renderToStaticMarkup(<AgendaList days={viewRange("agenda", "2026-11-25").days} items={[rep]} today="2026-11-25" h={h} s={s} />);
   expect(agenda).toContain("Regar as plantas");
   expect(agenda).not.toContain("⏭");
+});
+
+describe("o fim do + Novo depois da meia-noite (régua 11.8, T34781)", () => {
+  test("o fim antes do começo é na madrugada seguinte; igual ao começo, não fecha", () => {
+    expect(newEnd("2026-12-02", "22:00", "01:00")).toBe("2026-12-03T01:00");
+    expect(newEnd("2026-12-02", "10:00", "11:30")).toBe("2026-12-02T11:30");
+    expect(newEnd("2026-12-31", "23:00", "00:30")).toBe("2027-01-01T00:30");
+    expect(newEnd("2026-12-02", "10:00", "10:00")).toBeNull();
+    expect(newEnd("2026-12-02", "", "10:00")).toBeNull();
+  });
 });

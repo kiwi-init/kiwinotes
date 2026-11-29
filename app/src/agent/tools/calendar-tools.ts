@@ -51,6 +51,11 @@ const REPEAT_PROP = {
 const NOTIFY_PROP = { type: "string", description: "A antecedência: 50m, 2h, 3d (até 30 dias), atTime (na hora), dayBefore ou none." };
 
 const whenProp = (o: string) => ({ type: "string", description: `${o}: AAAA-MM-DDTHH:MM na hora local, ou só AAAA-MM-DD no dia todo.` });
+/**
+ * O fim pode ser outro dia (T34781): a viagem de sexta a domingo, o plantão das 22:00 às 02:00 de dois dias depois. O
+ * formato é o do começo; curto, pelo teto de tokens dos cartões (`test/tokens`).
+ */
+const END_TEXT = `outro dia vale, até ${CALENDAR_LIMITS.spanDays} dias; no dia todo, o último dia, incluído`;
 
 /** As definições das quatro, no formato do `KIWI_TOOLS`. */
 export const CALENDAR_TOOL_DEFS = [
@@ -77,7 +82,7 @@ export const CALENDAR_TOOL_DEFS = [
         title: { type: "string", minLength: 1, maxLength: CALENDAR_LIMITS.title, description: "O que é, curto." },
         kind: { type: "string", enum: [...CALENDAR_KINDS], description: "meeting, reminder, task (pendência), note (uma nota com data) ou focus." },
         start: whenProp("O começo"),
-        end: whenProp("O fim, no mesmo dia (opcional)"),
+        end: { type: "string", description: `O fim (opcional), como o começo; ${END_TEXT}.` },
         project: { type: "string", description: "A pasta do projeto, como o projects_list devolve. Sem ele, na raiz." },
         notify: NOTIFY_PROP,
         repeat: REPEAT_PROP,
@@ -90,7 +95,7 @@ export const CALENDAR_TOOL_DEFS = [
   {
     name: "calendar_update" as const,
     title: "Mudar um item do calendário",
-    description: "Muda um item pelo id do calendar_list: a hora (start, end, allDay), o feito (done), o aviso (notify), o título, o tipo ou a repetição. Numa repetição, mover uma vez move a série; o feito passa a série para a próxima vez. A reunião gravada não muda. Com E_CONFLICT, leia de novo. A pessoa desfaz pela Atividade.",
+    description: "Muda um item pelo id do calendar_list: a hora, o feito, o aviso, o título, o tipo ou a repetição. Numa repetição, mover uma vez move a série; o feito passa a série para a próxima vez. A reunião gravada não muda. Com E_CONFLICT, leia de novo. A pessoa desfaz pela Atividade.",
     inputSchema: {
       type: "object",
       properties: {
@@ -98,7 +103,7 @@ export const CALENDAR_TOOL_DEFS = [
         title: { type: "string", minLength: 1, maxLength: CALENDAR_LIMITS.title },
         kind: { type: "string", enum: [...CALENDAR_KINDS] },
         start: whenProp("O começo novo"),
-        end: { type: ["string", "null"], description: "O fim novo, ou null para tirar." },
+        end: { type: ["string", "null"], description: `O fim novo ou null; ${END_TEXT}.` },
         allDay: { type: "boolean" },
         done: { type: "boolean" },
         notify: NOTIFY_PROP,

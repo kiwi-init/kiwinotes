@@ -6,7 +6,7 @@ const SPECS: StepSpec[] = [
   { id: "1", what: "a aba" },
   { id: "3a", what: "lado a lado" },
   { id: "4a", what: "arrastar", langs: ["pt"] },
-  { id: "4c", what: "esticar 24 h", needs: ["4a"] },
+  { id: "4c", what: "esticar até a manhã seguinte", needs: ["4a"] },
   { id: "4e", what: "as Ligações" },
 ];
 

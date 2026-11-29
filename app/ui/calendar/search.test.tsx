@@ -79,8 +79,8 @@ describe("a busca na fonte da memória (a regra do main)", () => {
 describe("a data do achado", () => {
   test("com o ano, quando ele não é o deste ano", () => {
     const it = item("x", "Revisão do contrato", "2028-05-10");
-    expect(whenLine(it, "pt", "dia todo", "(+1 dia)", true)).toBe("Qua, 10 de mai de 2028 · dia todo");
+    expect(whenLine(it, "pt", "dia todo", "(+1 dia)", undefined, true)).toBe("Qua, 10 de mai de 2028 · dia todo");
     expect(whenLine(it, "pt", "dia todo", "(+1 dia)")).toBe("Qua, 10 de mai · dia todo");
-    expect(whenLine(it, "en", "all day", "(+1 day)", true)).toBe("Wed, May 10, 2028 · all day");
+    expect(whenLine(it, "en", "all day", "(+1 day)", undefined, true)).toBe("Wed, May 10, 2028 · all day");
   });
 });

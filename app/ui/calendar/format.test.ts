@@ -69,3 +69,16 @@ describe("a repetição no cartão (spec #34706, T34775)", () => {
     expect(label("1y/2030-02-01", "en")).toBe("every year, until Feb 1, 2030");
   });
 });
+
+describe("vários dias no texto (T34781)", () => {
+  const DIAS = (n: number) => `(+${n} dias)`;
+  test("o fim dois dias ou mais depois diz quantos; um dia, o (+1 dia) de sempre", () => {
+    expect(timeRange({ start: "2026-12-01T22:00", end: "2026-12-03T02:00", allDay: false }, DIA_TODO, MAIS_UM, DIAS)).toBe("22:00–02:00 (+2 dias)");
+    expect(timeRange({ start: "2026-12-01T22:00", end: "2026-12-02T02:00", allDay: false }, DIA_TODO, MAIS_UM, DIAS)).toBe("22:00–02:00 (+1 dia)");
+  });
+  test("o cartão do dia todo de vários dias diz o primeiro e o último dia", () => {
+    expect(whenLine({ start: "2026-12-01", end: "2026-12-03", allDay: true }, "pt", DIA_TODO, MAIS_UM)).toBe("Ter, 1 de dez – Qui, 3 de dez · dia todo");
+    expect(whenLine({ start: "2026-12-01", end: "2026-12-03", allDay: true }, "en", "all day", "(+1 day)")).toBe("Tue, Dec 1 – Thu, Dec 3 · all day");
+    expect(whenLine({ start: "2026-12-01", end: null, allDay: true }, "pt", DIA_TODO, MAIS_UM)).toBe("Ter, 1 de dez · dia todo");
+  });
+});

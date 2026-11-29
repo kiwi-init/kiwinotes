@@ -95,7 +95,7 @@ const wide = (p: Page, state: "open" | "gone") =>
 const show = (p: Page, title: string) =>
   p.locator(item(title)).first().evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
 
-/** O "Revisar o orçamento" de 24 h: o bloco e o cartão do hover mostram a hora com o fim no dia seguinte (T34131). */
+/** O "Revisar o orçamento" que o 4c esticou até a manhã seguinte: o bloco e o cartão mostram o fim no dia seguinte (T34131). */
 async function plusOneDay(p: Page, text: string) {
   await show(p, "Revisar o orçamento");
   const tile = p.locator(item("Revisar o orçamento")).first();
@@ -136,7 +136,7 @@ const STEPS: StepSpec[] = [
   { id: "3c", what: "editar à mão, apagar e o Desfazer, e a repetição (T34745)" },
   { id: "5", what: "criar no vazio e a borda de cima (T34748)" },
   { id: "4a", what: "arrastar e esticar", langs: ["pt"] },
-  { id: "4c", what: "esticar além de 24 h (pt) e o (+1 day) dele (en)", needs: ["4a"] },
+  { id: "4c", what: "esticar até a manhã seguinte (pt) e o (+1 day) dele (en)", needs: ["4a"] },
   { id: "4d", what: "o Sim da atrasada numa repetição (#485)", langs: ["pt"] },
   { id: "4e", what: "as Ligações e o Adiar numa vez (#530, #532)", langs: ["pt"] },
   { id: "4f", what: "a faixa do dia todo com teto (10.8)", langs: ["pt"] },
@@ -410,7 +410,7 @@ try {
       }
 
       // 3c. Editar à mão no cartão e no painel largo, e apagar com o Desfazer (T34745). No Dia de hoje, onde nada vai
-      // para o "+N": no en, o item de 24 h que o pt esticou (4c) divide a tarde com os dois daqui, e a Semana esconderia um.
+      // para o "+N": no en, o item que o pt esticou até a manhã seguinte (4c) divide a tarde com os dois daqui, e a Semana esconderia um.
       if (steps.run("3c", lang)) {
         await view(p, "day");
         await p.locator(`${pane} .kn-cal-tool > .kn-cal-btn`).first().click();
@@ -757,7 +757,7 @@ try {
         checks.push(`${lang}: o clique no vazio do dia ${day(3)} no Mês abre o + Novo nele, com o Dia todo marcado e a hora em branco (#531), e o Esc fecha`);
 
         // 5e. Criar com o tipo escondido pelo filtro (régua 10.9): o aviso diz, e o Mostrar tira o filtro do tipo.
-        // No Dia de hoje, onde nada vai para o "+N": no en, a tarde de hoje já tem os itens do 3c e o de 24 h do 4c.
+        // No Dia de hoje, onde nada vai para o "+N": no en, a tarde de hoje já tem os itens do 3c e o esticado do 4c.
         await view(p, "day");
         await p.waitForSelector(`${pane} .kn-cal-col[data-day="${day(0)}"]`);
         const hidden = lang === "pt" ? "Ideia escondida" : "Hidden idea";
@@ -789,11 +789,13 @@ try {
       }
 
       if (lang === "en") {
-        // O item que o pt esticou até 24 h (4c), em inglês: o bloco e o cartão com o (+1 day) (T34131).
+        // O item que o pt esticou até a manhã seguinte (4c), em inglês: o bloco e o cartão com o (+1 day) (T34131).
         if (steps.run("4c", lang, { after: "pt" })) {
-          await plusOneDay(p, "11:00–11:00 (+1 day)");
+          const end = ((await invoke("notes.get", { path: "Projeto X/Pendências.md" })).content as string).match(/@ \S+ 11:00-(\d\d:\d\d)/)?.[1];
+          assert.ok(end, "o fim que o 4c do pt gravou");
+          await plusOneDay(p, `11:00–${end} (+1 day)`);
           await p.screenshot({ path: join(shots, "mais-um-dia.png") });
-          checks.push(`${lang}: o item de 24 h mostra 11:00–11:00 (+1 day) no bloco e no cartão`);
+          checks.push(`${lang}: o item que passa da meia-noite mostra 11:00–${end} (+1 day) no bloco e no cartão`);
         }
 
         // O motivo do título com a tag do tipo (#493), em inglês; o Cancelar fecha sem criar.
@@ -836,9 +838,10 @@ try {
           checks.push(`${lang}: arrastar muda a hora na nota (${(await line()).trim()}), e esticar põe o fim`);
         }
 
-        // 4c. Esticar além de 24 h (#480): o esticar para em 24 h, a nota fica com o fim no dia seguinte, na mesma hora,
-        // e a tela não mostra o "Não consegui gravar". 30 h passam da janela: o resto do gesto vai à window, onde a tela
-        // escuta o pointermove e o pointerup depois do pointerdown na borda.
+        // 4c. Esticar até a manhã seguinte (#480): a nota fica com o fim no dia seguinte, antes da hora do começo, e a tela
+        // não mostra o "Não consegui gravar". 20 h passam da janela: o resto do gesto vai à window, onde a tela escuta o
+        // pointermove e o pointerup depois do pointerdown na borda. Com 24 h ou mais, o item vira uma barra fora da grade
+        // (T34781): isso é do calendar-multiday-check.
         if (steps.run("4c", lang)) {
           await show(p, "Revisar o orçamento");
           await p.locator(item("Revisar o orçamento")).first().hover();
@@ -851,18 +854,19 @@ try {
           await p.evaluate(([x, y]) => {
             dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, bubbles: true }));
             dispatchEvent(new PointerEvent("pointerup", { clientX: x, clientY: y, bubbles: true }));
-          }, [rx, ry + 30 * 48] as const);
+          }, [rx, ry + 20 * 48] as const);
           await p.mouse.up();
-          await until(new RegExp(`@ ${day(0)} 11:00-11:00`), "esticar além de 24 h para em 24 h");
+          await until(new RegExp(`@ ${day(0)} 11:00-0\\d:\\d\\d`), "esticar 20 h vai à manhã seguinte");
+          const end = (await line()).match(/11:00-(\d\d:\d\d)/)![1];
           await Bun.sleep(300);
           // O texto do aviso só para a mensagem, sem esperar: o `textContent()` de um aviso que não existe esperava os 30 s do
           // Playwright a cada execução, mesmo com o passo certo (T35326, lead #35388).
           const notices = await p.locator(`${pane} .kn-cal-notice`).allTextContents();
           assert.deepEqual(notices, [], `sem o aviso de erro: ${notices.join(" · ")}`);
           // O bloco e o cartão dizem que o fim é no dia seguinte (T34131): sem isso, 11:00–11:00 parecia duração zero.
-          await plusOneDay(p, "11:00–11:00 (+1 dia)");
-          await p.screenshot({ path: join(shots, "esticar-24h.png") });
-          checks.push(`${lang}: esticar além de 24 h para em 24 h (${(await line()).trim()}), sem aviso de erro, e o bloco e o cartão dizem 11:00–11:00 (+1 dia)`);
+          await plusOneDay(p, `11:00–${end} (+1 dia)`);
+          await p.screenshot({ path: join(shots, "esticar-manha-seguinte.png") });
+          checks.push(`${lang}: esticar até a manhã seguinte (${(await line()).trim()}), sem aviso de erro, e o bloco e o cartão dizem 11:00–${end} (+1 dia)`);
         }
 
         // 4d. O Sim da "atrasada" numa pendência repetida (#485). O painel usa o relógio de verdade, e outra pendência pode ser

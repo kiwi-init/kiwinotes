@@ -353,6 +353,14 @@
 .kn-cal-allday-label { font-size: 10px; color: var(--text-3); padding: 6px 4px; text-align: right; }
 .kn-cal-allday-cell { display: flex; flex-direction: column; gap: 2px; padding: 3px; border-left: 1px solid var(--cal-line); }
 .kn-cal-chip { padding: 2px 7px; border-radius: 7px; font-size: 12px; }
+/* As barras de vários dias (T34781, régua 10.4): um pedaço por dia, na mesma linha em todos os dias da barra. O pedaço
+   que continua no dia do lado perde a curva daquele lado e encosta na borda do dia. */
+.kn-cal-bar:not([data-bar-first]) { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -4px; }
+.kn-cal-bar:not([data-bar-last]) { border-top-right-radius: 0; border-bottom-right-radius: 0; margin-right: -4px; }
+.kn-cal-allday-cell .kn-cal-bar:not([data-bar-first]) { margin-left: -3px; }
+.kn-cal-allday-cell .kn-cal-bar:not([data-bar-last]) { margin-right: -3px; }
+.kn-cal-bar-gap { visibility: hidden; box-sizing: border-box; flex: none; }
+.kn-cal-bar-gap b { display: block; font-weight: 600; }
 .kn-cal-scroll { flex: 1; overflow: auto; min-height: 0; }
 .kn-cal-hours {
   position: relative;
@@ -503,7 +511,8 @@
 .kn-cal-agenda-day h3 { font-size: 13px; color: var(--text-2); margin: 12px 0 6px; }
 .kn-cal-agenda-day[data-today] h3 { color: var(--accent-text, var(--accent)); }
 .kn-cal-row { display: flex; align-items: baseline; gap: 12px; margin-bottom: 4px; padding: 7px 12px; }
-.kn-cal-row-time { width: 92px; flex: none; font-variant-numeric: tabular-nums; }
+/* A hora numa linha só (T34781): o "22:00–02:00 (+2 dias)" alarga a coluna só naquela linha, sem quebrar. */
+.kn-cal-row-time { min-width: 92px; flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .kn-cal-row b { flex: 1; min-width: 0; }
 
 /* ---------------------------------------------------------------- o cartão do hover e o painel largo */
@@ -700,10 +709,10 @@
 .kn-cal-editor { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
 .kn-cal-ed-row,
 .kn-cal-ed-when label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--text-2); }
-.kn-cal-ed-when { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; align-items: end; margin: 0; padding: 0; border: 0; min-width: 0; }
+/* Duas colunas (T34781): o Dia e o Início em cima, o Até o dia e o Fim embaixo. */
+.kn-cal-ed-when { display: grid; grid-template-columns: 1.4fr 1fr; gap: 8px; align-items: end; margin: 0; padding: 0; border: 0; min-width: 0; }
 .kn-cal-ed-when .kn-cal-ed-check { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 6px; }
 .kn-cal-editor[data-compact] .kn-cal-ed-when { grid-template-columns: 1fr 1fr; }
-.kn-cal-editor[data-compact] .kn-cal-ed-when label:first-child { grid-column: 1 / -1; }
 .kn-cal-editor input:not([type="checkbox"]),
 .kn-cal-editor select,
 .kn-cal-editor textarea {

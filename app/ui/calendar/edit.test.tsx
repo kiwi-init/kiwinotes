@@ -36,8 +36,8 @@ const editor = (it: CalendarItem, compact = false) => renderToStaticMarkup(<Item
 describe("os campos de data e hora (whenPatch)", () => {
   const timed = item();
   test("os campos mostram o item; sem mudança, nada a gravar", () => {
-    expect(fieldsOf(timed)).toEqual({ day: "2026-11-25", from: "10:00", to: "11:00", allDay: false });
-    expect(fieldsOf(item({ start: "2026-11-26", end: null, allDay: true }))).toEqual({ day: "2026-11-26", from: "", to: "", allDay: true });
+    expect(fieldsOf(timed)).toEqual({ day: "2026-11-25", from: "10:00", to: "11:00", allDay: false, toDay: "2026-11-25" });
+    expect(fieldsOf(item({ start: "2026-11-26", end: null, allDay: true }))).toEqual({ day: "2026-11-26", from: "", to: "", allDay: true, toDay: "2026-11-26" });
     expect(whenPatch(timed, fieldsOf(timed))).toEqual({});
   });
 
@@ -246,5 +246,45 @@ describe("desfazer, refazer e duplicar na tela (T34767)", () => {
     await m.restore(copy.undo![0]!);
     expect(m.list.map((i) => i.title)).toEqual(["Plano do jardim", "Feira"]);
     expect(await m.duplicate({ id: "n:nada#1:x" }).catch((e: { code?: string }) => e.code)).toBe("E_CONFLICT");
+  });
+});
+
+describe("o Até o dia: itens de vários dias no editor (T34781, régua 10.4)", () => {
+  const timed = item({ start: "2026-11-25T10:00", end: "2026-11-25T11:00" });
+  const days = item({ start: "2026-12-01", end: "2026-12-03", allDay: true });
+  test("os campos mostram o último dia: o do dia todo de vários dias, e o do fim com hora", () => {
+    expect(fieldsOf(days)).toEqual({ day: "2026-12-01", from: "", to: "", allDay: true, toDay: "2026-12-03" });
+    expect(fieldsOf(item({ start: "2026-12-01T22:00", end: "2026-12-03T02:00" })).toDay).toBe("2026-12-03");
+    expect(whenPatch(days, fieldsOf(days))).toEqual({});
+  });
+
+  test("o dia todo: o Até o dia vira o fim; o mesmo dia volta a um dia só; antes do dia, não grava", () => {
+    const one = item({ start: "2026-12-01", end: null, allDay: true });
+    expect(whenPatch(one, { ...fieldsOf(one), toDay: "2026-12-04" })).toEqual({ start: "2026-12-01", end: "2026-12-04", allDay: true });
+    expect(whenPatch(days, { ...fieldsOf(days), toDay: "2026-12-01" })).toEqual({ start: "2026-12-01", end: null, allDay: true });
+    expect(whenPatch(days, { ...fieldsOf(days), toDay: "2026-11-30" })).toBeNull();
+  });
+
+  test("mudar só o dia leva o último dia junto, no dia todo e com hora", () => {
+    expect(whenPatch(days, { ...fieldsOf(days), day: "2026-12-08" })).toEqual({ start: "2026-12-08", end: "2026-12-10", allDay: true });
+    const long = item({ start: "2026-12-01T22:00", end: "2026-12-03T02:00" });
+    expect(whenPatch(long, { ...fieldsOf(long), day: "2026-12-02" })).toEqual({ start: "2026-12-02T22:00", end: "2026-12-04T02:00", allDay: false });
+    // A madrugada seguinte (22:00–02:00) continua na regra de sempre.
+    const night = item({ start: "2026-12-01T22:00", end: "2026-12-02T02:00" });
+    expect(whenPatch(night, { ...fieldsOf(night), day: "2026-12-05" })).toEqual({ start: "2026-12-05T22:00", end: "2026-12-06T02:00", allDay: false });
+  });
+
+  test("com hora: o Até o dia e o Fim fazem o fim; sem o Fim, a hora do Início; antes do começo, não grava", () => {
+    expect(whenPatch(timed, { ...fieldsOf(timed), toDay: "2026-11-27", to: "09:00" })).toEqual({ start: "2026-11-25T10:00", end: "2026-11-27T09:00", allDay: false });
+    expect(whenPatch(timed, { ...fieldsOf(timed), toDay: "2026-11-27", to: "" })).toEqual({ start: "2026-11-25T10:00", end: "2026-11-27T10:00", allDay: false });
+    expect(whenPatch(timed, { ...fieldsOf(timed), day: "2026-11-28", toDay: "2026-11-27" })).toBeNull();
+  });
+
+  test("o editor tem o Até o dia, em pt e em en", () => {
+    expect(editor(days)).toContain('name="toDay"');
+    expect(editor(days)).toContain('value="2026-12-03"');
+    expect(editor(days)).toContain(">Até o dia<");
+    english();
+    expect(editor(days)).toContain(">Until<");
   });
 });

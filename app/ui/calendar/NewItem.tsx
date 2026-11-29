@@ -4,7 +4,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { CALENDAR_KINDS, CALENDAR_NOTIFY, type CalendarCreate, type CalendarKind, type CalendarNotify, type CalendarRepeat, DEFAULT_NOTIFY, titleProblem } from "../../src/shared/calendar.ts";
+import { addDays, CALENDAR_KINDS, CALENDAR_NOTIFY, type CalendarCreate, type CalendarKind, type CalendarNotify, type CalendarRepeat, DEFAULT_NOTIFY, titleProblem } from "../../src/shared/calendar.ts";
 import { noteFileName } from "../../src/shared/note-name.ts";
 import { useT } from "../src/i18n.ts";
 import type { Rect } from "./Detail.tsx";
@@ -20,6 +20,15 @@ export function whereOf(kind: CalendarKind, project: string, title: string): { k
 }
 
 /** A hora que o "Dia todo" desligado sugere: a próxima hora cheia, até as 23:00 (#531). */
+/**
+ * O fim do "+ Novo" (régua 11.8, T34781): antes do começo, é na madrugada seguinte (22:00–01:00), como na linha da nota;
+ * igual ao começo, não fecha (`null`).
+ */
+export function newEnd(date: string, time: string, end: string): string | null {
+  if (!time || !end || end === time) return null;
+  return `${end > time ? date : addDays(date, 1)}T${end}`;
+}
+
 export function nextHour(now: Date): string {
   return `${String(Math.min(23, now.getHours() + 1)).padStart(2, "0")}:00`;
 }
@@ -48,7 +57,7 @@ export function createOf(f: { kind: CalendarKind; title: string; project: string
     title: f.title.trim(),
     project: f.project || null,
     start: f.time ? `${f.date}T${f.time}` : f.date,
-    end: f.time && f.end ? `${f.date}T${f.end}` : null,
+    end: f.time && f.end ? newEnd(f.date, f.time, f.end) : null,
     allDay: !f.time,
     notify: f.notify,
     ...(f.kind !== "note" && f.repeat ? { repeat: f.repeat } : {}),
@@ -81,7 +90,7 @@ export function NewItem({ day, time: startTime = "", end: endTime = "", near, pr
   }, [near]);
   // O pedaço que a nota leria como tipo, aviso, repetição ou data (#493): o Criar fica desligado e o motivo aparece.
   const bad = title.trim() ? titleProblem(title) : null;
-  const ok = title.trim() && !bad && /^\d{4}-\d{2}-\d{2}$/.test(date) && (!end || (time && end > time)) && (kind === "note" || repeat !== undefined);
+  const ok = title.trim() && !bad && /^\d{4}-\d{2}-\d{2}$/.test(date) && (!end || !!newEnd(date, time, end)) && (kind === "note" || repeat !== undefined);
   const submit = () => {
     if (ok) onCreate(createOf({ kind, title, project, date, time, end, notify: shownNotify, repeat: repeat ?? null }));
   };
@@ -169,6 +178,7 @@ export function NewItem({ day, time: startTime = "", end: endTime = "", near, pr
           <label>
             {t("calendar.new.end")}
             <input type="time" name="end" step={900} value={end} data-empty={end ? undefined : ""} disabled={!time} onChange={(e) => setEnd(e.target.value)} />
+            {time && end && end < time ? <small className="kn-cal-new-next">{t("calendar.nextDay")}</small> : null}
           </label>
         </div>
         {kind !== "note" ? <RepeatField value={repeat} day={date} onChange={setRepeat} /> : null}
