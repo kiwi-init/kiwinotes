@@ -6,7 +6,7 @@ import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type Poin
 
 import { type CalendarItem, dayCountOf } from "../../src/shared/calendar.ts";
 import { useT } from "../src/i18n.ts";
-import { agendaHead, dayHead, timeRange, weekdayNames } from "./format.ts";
+import { agendaHead, dayHead, daysLater, timeRange, weekdayNames } from "./format.ts";
 import { type BarPiece, barLanes, clockOf, fitColumns, isBar, itemsOfDay, layoutDay, type MoreRun, nowMinutes, stripFit } from "./model.ts";
 
 /** A altura de uma hora na grade, em px. */
@@ -429,8 +429,11 @@ export function AgendaList({ days, items, today, h, s }: { days: string[]; items
   const first = useRef<HTMLDivElement>(null);
   useEffect(() => first.current?.scrollIntoView?.({ block: "nearest" }), []);
   if (!withItems.length) return <p className="kn-cal-empty">{t("calendar.agendaEmpty")}</p>;
+  // A coluna da hora tem a mesma largura em todas as linhas, para os títulos ficarem numa coluna (T35825). Com um item
+  // que passa da meia-noite ("22:00–02:00 (+2 dias)"), ela fica larga na lista inteira.
+  const wide = withItems.some(([, list]) => list.some((i) => !i.allDay && !!i.end && daysLater(i) > 0));
   return (
-    <div className="kn-cal-agenda">
+    <div className="kn-cal-agenda" data-times={wide ? "wide" : undefined}>
       {withItems.map(([d, list], n) => (
         <section key={d} className="kn-cal-agenda-day" data-day={d} data-today={d === today ? "" : undefined} ref={n ? undefined : first}>
           <h3>{agendaHead(d, locale)}</h3>

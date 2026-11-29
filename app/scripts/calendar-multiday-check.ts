@@ -213,9 +213,31 @@ try {
       });
       assert.equal(lines.lines, 1, `${lang}: a hora da Agenda numa linha só (${lines.text}: ${lines.lines} linhas)`);
       assert.ok(lines.gap >= 0, `${lang}: o título depois da hora (${lines.gap.toFixed(1)} px)`);
+      // Os títulos numa coluna (T35825): todos começam no mesmo x, e nenhuma hora passa da coluna dela.
+      const cols = await p.locator(`${main} .kn-cal-agenda .kn-cal-row`).evaluateAll((rows) =>
+        rows.map((r) => {
+          const time = r.querySelector<HTMLElement>(".kn-cal-row-time")!;
+          return { title: r.querySelector("b")!.getBoundingClientRect().left, over: time.scrollWidth - time.clientWidth, text: time.textContent };
+        }),
+      );
+      const xs = [...new Set(cols.map((c) => Math.round(c.title)))];
+      assert.equal(xs.length, 1, `${lang}: os títulos da Agenda numa coluna (x: ${xs.join(", ")})`);
+      const over = cols.filter((c) => c.over > 1);
+      assert.deepEqual(over, [], `${lang}: a hora cabe na coluna`);
+      // O mais largo que a coluna recebe, o fim 61 dias depois, também cabe.
+      const widest = lang === "pt" ? "22:00–02:00 (+61 dias)" : "22:00–02:00 (+61 days)";
+      const spare = await row.locator(".kn-cal-row-time").evaluate((el, text) => {
+        const probe = el.cloneNode() as HTMLElement;
+        probe.textContent = text;
+        el.parentElement!.append(probe);
+        const left = probe.clientWidth - probe.scrollWidth;
+        probe.remove();
+        return left;
+      }, widest);
+      assert.ok(spare >= 0, `${lang}: "${widest}" cabe na coluna (${spare} px)`);
       await row.scrollIntoViewIfNeeded();
       await p.screenshot({ path: join(shots, "agenda-dias.png") });
-      checks.push(`${lang}: na Agenda, o plantão tem uma linha em cada um dos 3 dias, com "${DAY_OF[lang]}" no do meio, e a hora "${lines.text}" numa linha só`);
+      checks.push(`${lang}: na Agenda, o plantão tem uma linha em cada um dos 3 dias, com "${DAY_OF[lang]}" no do meio, e a hora "${lines.text}" numa linha só; os ${cols.length} títulos começam no mesmo x`);
 
       // No Dia do meio do plantão: o pedaço daquele dia, na faixa de cima e com o título (na grade, o título ficava na
       // meia-noite, fora da vista); a grade não tem o plantão.
