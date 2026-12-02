@@ -137,7 +137,8 @@ function filesUnder(dir: string): string[] {
     const p = join(dir, name);
     const st = statSync(p, { throwIfNoEntry: false });
     if (!st) return [];
-    return st.isDirectory() ? filesUnder(p) : st.size < 20_000_000 ? [p] : [];
+    // Só arquivos comuns: o `control.sock` do headless não se abre.
+    return st.isDirectory() ? filesUnder(p) : st.isFile() && st.size < 20_000_000 ? [p] : [];
   });
 }
 const shot = async (p: Page, name: string) => {
