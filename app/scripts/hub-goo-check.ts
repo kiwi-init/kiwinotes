@@ -519,10 +519,19 @@ const CLICK_BLOCK_MS = 50;
 const PAINT_BLOCK_MS = 40;
 /** O desenho em que o quadro preso cai: o 3º com o relógio andando, já na barriga. */
 const SLOW_AT_DRAW = 3;
+/**
+ * A prova da issue #545: `HUB_GOO_JITTER_MS=N` prende N ms no quadro logo depois do 1º desenho com o relógio, como um
+ * soluço da máquina do CI. A largada se confere pela ordem (o relógio só anda depois do quadro da seção pintando), e
+ * esse soluço não pode reprovar.
+ */
+const JITTER_MS = Number(process.env.HUB_GOO_JITTER_MS ?? 0);
+/** `HUB_GOO_ONLY=secao-lenta`: só os itens 3 e 4 (a seção lenta e a troca no meio), para repetir a largada muitas vezes. */
+const ONLY = process.env.HUB_GOO_ONLY ?? "";
+if (ONLY && ONLY !== "secao-lenta") throw new Error(`HUB_GOO_ONLY=${ONLY}: só "secao-lenta"`);
 
 /** A camada da cabeça num desenho: a animação de `transform` da `.kn-goo-run` (o compositor, #231), ou null sem ela. */
 type Run = { state: string; ms: number; t: number } | null;
-type Draw = { at: number; t: number; ms: number; phase: string; waiting: boolean; clock: string; run: Run };
+type Draw = { at: number; t: number; ms: number; phase: string; waiting: boolean; clock: string; run: Run; painted: boolean };
 
 /**
  * A troca com `CLICK_BLOCK_MS` presos no clique e um quadro de `SLOW_BLOCK_MS` no `SLOW_AT_DRAW`º desenho. Devolve, a
@@ -530,7 +539,7 @@ type Draw = { at: number; t: number; ms: number; phase: string; waiting: boolean
  * do quadro e o `currentTime` do relógio (−1 sem relógio), e se o lado esperava a seção no clique.
  */
 async function slowSection(p: Page, section: string) {
-  await p.evaluate(([block, clickBlock, at, paintBlock]) => {
+  await p.evaluate(([block, clickBlock, at, paintBlock, jitter]) => {
     const w = window as unknown as { __slow: { draws: Draw[]; waitingAtClick: boolean | null }; __slowStop: () => void };
     const goo = document.querySelector<HTMLElement>(".kn-goo")!;
     const head = document.querySelector('.kn-goo-path[data-side="end"][data-part="head"]')!;
@@ -541,6 +550,8 @@ async function slowSection(p: Page, section: string) {
       ((a.effect as KeyframeEffect | null)?.getKeyframes() ?? []).some((k) => "transform" in k));
     w.__slow = { draws: [], waitingAtClick: null };
     let moving = 0;
+    // O quadro da seção pintando já acabou? A ordem, sem relógio (#545): o desenho com o relógio vem depois dele.
+    let painted = false;
     const draws = new MutationObserver(() => {
       const c = clock();
       const timing = c?.effect?.getComputedTiming();
@@ -549,8 +560,15 @@ async function slowSection(p: Page, section: string) {
         t: c ? Number(c.currentTime ?? 0) : -1, ms: Number(timing?.duration ?? 0),
         phase: goo.dataset.end ?? "", waiting: drop.dataset.waiting !== undefined, clock: c?.playState ?? "",
         run: ((r) => r ? { state: r.playState, ms: Number(r.effect?.getComputedTiming().duration ?? 0), t: Number(r.currentTime ?? -1) } : null)(run()),
+        painted,
       });
-      if (c && ++moving === at) {
+      if (c) moving++;
+      // O soluço da prova (#545): preso no quadro do 1º desenho, ele cai entre o 1º e o 2º.
+      if (c && moving === 1 && jitter > 0) {
+        const until = performance.now() + jitter;
+        while (performance.now() < until);
+      }
+      if (c && moving === at) {
         const until = performance.now() + block;
         while (performance.now() < until);
       }
@@ -568,11 +586,12 @@ async function slowSection(p: Page, section: string) {
       requestAnimationFrame(() => {
         const paint = performance.now() + paintBlock;
         while (performance.now() < paint);
+        painted = true;
       });
     });
     start.observe(goo, { attributes: true, attributeFilter: ["data-end"] });
     w.__slowStop = () => (draws.disconnect(), start.disconnect());
-  }, [SLOW_BLOCK_MS, CLICK_BLOCK_MS, SLOW_AT_DRAW, PAINT_BLOCK_MS] as const);
+  }, [SLOW_BLOCK_MS, CLICK_BLOCK_MS, SLOW_AT_DRAW, PAINT_BLOCK_MS, JITTER_MS] as const);
   await p.locator(`.kn-tab[data-section="${section}"]`).click();
   await waitPhase(p, section === "notes" ? "shown" : "hidden");
   return p.evaluate(() => {
@@ -602,8 +621,11 @@ function slowReport(draws: Draw[]) {
     const off = ended ? Math.max(0, stepMs - gapMs) : Math.abs(stepMs - gapMs);
     if (!worst || off > worst.off) worst = { stepMs, gapMs, off };
   }
-  // A largada: o intervalo do 1º desenho com o relógio ao 2º. Se a gota larga antes de a seção pintar, o quadro
-  // longo cai aqui, e a barriga perde quadros.
+  // A largada: se a gota larga antes de a seção pintar, o quadro longo cai entre o 1º e o 2º desenho, e a barriga perde
+  // quadros. Confere pela ordem (#545): o desenho com o relógio que veio antes do fim do quadro da seção pintando. O
+  // intervalo do 1º ao 2º vai só para o log: no CI, um soluço da máquina o passava de 25 ms (29 e 148 ms).
+  const early = moving.find((d) => !d.painted);
+  const beforePaint = early ? { t: early.t, phase: early.phase } : null;
   const launch = moving.length > 1 ? moving[1]!.at - moving[0]!.at : null;
   // O compositor (#231): com o relógio andando, a cabeça anda numa animação de `transform` rodando na camada dela, com
   // a duração e o tempo do relógio. Pôr o lugar no `style` pela thread principal congela a cabeça num quadro preso.
@@ -611,7 +633,7 @@ function slowReport(draws: Draw[]) {
   const offRun = running.find((d) => !d.run || d.run.state !== "running" || Math.abs(d.run.ms - d.ms) > 0.5 ||
     Math.abs(d.run.t - d.t) > STEP_SLACK_MS);
   const compositor = { checked: running.length, off: offRun ? { clockMs: offRun.ms, clockT: offRun.t, run: offRun.run } : null };
-  return { first: moving[0]?.t ?? null, launch, gap, worst, waited: draws.some((d) => d.waiting), compositor };
+  return { first: moving[0]?.t ?? null, launch, beforePaint, gap, worst, waited: draws.some((d) => d.waiting), compositor };
 }
 
 type Head = { x: number; w: number } | null;
@@ -752,7 +774,7 @@ const lab = await browser.newPage();
 const metrics: Record<string, unknown> = {};
 try {
   const base = { window: "hub" as const, width: 1000, height: 640, browser: "webkit" as const, query: { section: "settings" } };
-  for (const theme of ["light", "dark"] as const) {
+  for (const theme of ONLY ? [] : (["light", "dark"] as const)) {
     // 1. Quadro a quadro.
     const w = await openWindow(browser, ctx, { ...base, scale: 2, theme, motion: true });
     try {
@@ -882,8 +904,9 @@ try {
       assert.equal(r.waitingAtClick, true, `na ${dir}, o lado não esperava a seção no clique (data-waiting, sem relógio)`);
       assert.ok(r.first !== null && r.first <= FRAME_MS + STEP_SLACK_MS,
         `a ${dir} não largou do começo: o 1º desenho já estava em ${r.first?.toFixed(1)} ms do relógio (máximo ${(FRAME_MS + STEP_SLACK_MS).toFixed(0)}), a barriga perdeu quadros`);
-      assert.ok(r.launch !== null && r.launch <= FRAME_MS + STEP_SLACK_MS,
-        `a ${dir} largou antes de a seção pintar: o 2º desenho veio ${r.launch?.toFixed(1)} ms depois do 1º (máximo ${(FRAME_MS + STEP_SLACK_MS).toFixed(0)})`);
+      assert.ok(r.launch !== null, `a ${dir} não teve dois desenhos com o relógio`);
+      assert.equal(r.beforePaint, null,
+        `a ${dir} largou antes de a seção pintar: um desenho com o relógio andando veio antes do fim do quadro da seção (${JSON.stringify(r.beforePaint)})`);
       assert.ok(r.gap >= SLOW_BLOCK_MS * 0.9, `a ${dir} não pegou o quadro preso de ${SLOW_BLOCK_MS} ms (maior intervalo ${r.gap.toFixed(0)} ms)`);
       assert.ok(r.worst, `a ${dir} não teve dois desenhos com o relógio para medir`);
       assert.ok(r.compositor.checked > 0 && r.compositor.off === null,
@@ -913,33 +936,37 @@ try {
     await sl.close();
   }
 
-  // 4. Reduzir movimento: o do Mac e o do Kiwi.
-  const mac = await openWindow(browser, ctx, { ...base, scale: 2, theme: "light", motion: false });
-  try {
-    await ready(mac.page);
-    metrics["reduzir-mac"] = await reduced(mac.page, join(out, "reduzir-mac"));
-  } finally {
-    await mac.close();
+  if (ONLY) {
+    console.log(`ok seção lenta (só ela, HUB_GOO_ONLY): ${JSON.stringify(metrics["secao-lenta"])}`);
+  } else {
+    // 4. Reduzir movimento: o do Mac e o do Kiwi.
+    const mac = await openWindow(browser, ctx, { ...base, scale: 2, theme: "light", motion: false });
+    try {
+      await ready(mac.page);
+      metrics["reduzir-mac"] = await reduced(mac.page, join(out, "reduzir-mac"));
+    } finally {
+      await mac.close();
+    }
+    const kiwi = await openWindow(browser, ctx, { ...base, scale: 2, theme: "light", motion: true });
+    try {
+      await ready(kiwi.page);
+      await kiwi.page.evaluate(() => {
+        document.documentElement.dataset.motion = "reduced";
+      });
+      metrics["reduzir-kiwi"] = await reduced(kiwi.page, join(out, "reduzir-kiwi"));
+    } finally {
+      await kiwi.close();
+    }
+    writeFileSync(join(out, "metrics.json"), `${JSON.stringify(metrics, null, 2)}\n`);
+    for (const theme of ["light", "dark"]) {
+      const t = metrics[`${theme}.tempoReal`] as { worst: number };
+      console.log(`ok ${theme}: ida e volta quadro a quadro, com pescoço, gota solta e sem rastro; pior quadro em tempo real ${t.worst.toFixed(1)} ms (meta ${SLOW_FRAME_MS})`);
+    }
+    console.log(`ok seção lenta: a gota espera a seção pintar, larga do começo e anda com o tempo real no quadro preso de ${SLOW_BLOCK_MS} ms, com a cabeça no compositor`);
+    console.log("ok troca no meio: na ida e na volta, a cabeça não anda mais que um quadro normal");
+    console.log("ok reduzir movimento (Mac e Kiwi): sem gota; os botões entram com o fade, que o base.css corta para 0,01 ms");
+    console.log(`quadros, vídeos e metrics.json em ${out}`);
   }
-  const kiwi = await openWindow(browser, ctx, { ...base, scale: 2, theme: "light", motion: true });
-  try {
-    await ready(kiwi.page);
-    await kiwi.page.evaluate(() => {
-      document.documentElement.dataset.motion = "reduced";
-    });
-    metrics["reduzir-kiwi"] = await reduced(kiwi.page, join(out, "reduzir-kiwi"));
-  } finally {
-    await kiwi.close();
-  }
-  writeFileSync(join(out, "metrics.json"), `${JSON.stringify(metrics, null, 2)}\n`);
-  for (const theme of ["light", "dark"]) {
-    const t = metrics[`${theme}.tempoReal`] as { worst: number };
-    console.log(`ok ${theme}: ida e volta quadro a quadro, com pescoço, gota solta e sem rastro; pior quadro em tempo real ${t.worst.toFixed(1)} ms (meta ${SLOW_FRAME_MS})`);
-  }
-  console.log(`ok seção lenta: a gota espera a seção pintar, larga do começo e anda com o tempo real no quadro preso de ${SLOW_BLOCK_MS} ms, com a cabeça no compositor`);
-  console.log("ok troca no meio: na ida e na volta, a cabeça não anda mais que um quadro normal");
-  console.log("ok reduzir movimento (Mac e Kiwi): sem gota; os botões entram com o fade, que o base.css corta para 0,01 ms");
-  console.log(`quadros, vídeos e metrics.json em ${out}`);
 } finally {
   await browser.close();
   cleanup();
