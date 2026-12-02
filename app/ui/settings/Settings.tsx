@@ -19,6 +19,7 @@ import { AppearanceSection, AppearanceTextSection } from "./Appearance.tsx";
 import { CuesRow } from "./CuesRow.tsx";
 import { TrayIconSection } from "./TrayIconSection.tsx";
 import { LanguageSection } from "./LanguageSection.tsx";
+import { LoginItemSection } from "./LoginItemSection.tsx";
 import { t as translateNow, useT } from "../src/i18n.ts";
 import { DictionarySection } from "./Dictionary.tsx";
 import { DoubtAnswersSection } from "./DoubtAnswers.tsx";
@@ -70,6 +71,8 @@ function TranscriptionSection() {
 const BLOCKS: Record<SettingsBlock, () => ReactNode> = {
   // O idioma do app (T28190, spec #28171).
   language: () => <LanguageSection />,
+  // "Abrir ao iniciar a sessão" (issue #3, T36876).
+  startup: () => <LoginItemSection />,
   appearance: () => <AppearanceSection />,
   appearanceText: () => <AppearanceTextSection />,
   // O ícone da barra de menus (spec #37008, T37021).

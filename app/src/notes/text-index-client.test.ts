@@ -57,6 +57,24 @@ describe("o índice num Worker (P0 #23988)", () => {
     expect(paths(await t.search("goiaba", 10, f.stat))).toEqual(["Loja/estoque.csv", "Loja/novo.log"]);
   });
 
+  test("no fim da passada, o worker e o main coletam o lixo deles antes do idle; os avisos não (T37462)", async () => {
+    const f = folder({ "Loja/caixa.txt": "fechamento com goiaba", "Loja/estoque.csv": "item;qtd\ngoiaba;3" });
+    let main = 0;
+    let listed = -1;
+    const t = new TextIndexWorker({ root: f.root, dir: path.join(f.base, "dados", "text-index") }, textIndexWorkerScript()!, 0, undefined, async (files) => { await Bun.sleep(30); main++; listed = files; });
+    open.push(t);
+    void t.sync(f.all());
+    await t.idle();
+    expect(main).toBe(1);
+    expect(listed).toBe(2);
+    expect(await t.stats()).toMatchObject({ read: 2, collects: 1, mainThread: false });
+    f.write("Loja/novo.log", "uma goiaba nova");
+    await t.update(["Loja/novo.log"], f.stat);
+    await t.idle();
+    expect(main).toBe(1);
+    expect((await t.stats()).collects).toBe(1);
+  });
+
   test("o achado volta com o arquivo de agora, e o que saiu antes do aviso não volta", async () => {
     const f = folder({ "a.txt": "manga verde", "b.txt": "manga madura" });
     const t = f.worker();

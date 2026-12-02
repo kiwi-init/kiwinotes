@@ -7,7 +7,7 @@ import Electrobun, { AgentControl, ApplicationMenu, PATHS, Tray, Updater, Utils 
 
 import { type AppChannel, type HubSection, isHubSection, releaseNotesUrl, UI_WINDOWS } from "../shared/ui-contract.ts";
 import { CALENDAR_NOTICE_PREFIX, micRecording } from "./calendar-alerts.ts";
-import { Hub } from "./hub.ts";
+import { Hub, opensHubAtStart } from "./hub.ts";
 import { makeIntro } from "./intro.ts";
 import { repairInstallRegistry, runningBundle } from "./install-registry.ts";
 import { cleanLaunchServices, realLsRegister } from "./launch-services.ts";
@@ -24,8 +24,9 @@ import { stores } from "./stores.ts";
 import { installFileLog } from "./file-log.ts";
 import { AppUpdates, channelOf, updateMenuLabel, updatesView } from "./updates.ts";
 import { watchBusy } from "./slow-log.ts";
-import { appSlowLog, closeWindow, setupChanged, hubInView, openNotesFolderFromMenu, onIntroDone, onWindowClosed, openWindows, prepareHub, provideAbout, onSettingsChanged, revealHub, startCatOverlay, startAgentVoice, startCatVoiceOutput, startCalendarAlerts, provideHubSection, provideOpenInHub, sendToWindow, homeChanged, showWindow, type WindowName } from "./windows.ts";
+import { appSlowLog, closeWindow, setupChanged, hubInView, openNotesFolderFromMenu, onIntroDone, onWindowClosed, openWindows, prepareHub, provideAbout, provideLoginItem, onSettingsChanged, revealHub, startCatOverlay, startAgentVoice, startCatVoiceOutput, startCalendarAlerts, provideHubSection, provideOpenInHub, sendToWindow, homeChanged, showWindow, type WindowName } from "./windows.ts";
 import { loadNotices, NOTIFY_LIBRARY } from "./notices.ts";
+import { fakeLoginItem, loadLoginItem } from "./login-item.ts";
 import { TrayHost } from "./tray-host.ts";
 import { DEFAULT_TRAY_ICON, trayIconFile } from "../shared/tray-icons.ts";
 
@@ -67,6 +68,18 @@ const CALENDAR_SECTION: string = "calendar";
 // Os avisos do Calendário (spec #32129, T32156) saem pelas mesmas notificações, depois que o helper (o ditado) existe.
 const noticesLoaded = loadNotices(path.join(PATHS.VIEWS_FOLDER, "..", "bin", NOTIFY_LIBRARY), (m) => console.log(m));
 void noticesLoaded.then((notices) => stores.agent.attachNotice({ notices, inView: hubInView, show: () => openHub(), locale: () => mainLocale.get() }));
+// "Abrir ao iniciar a sessão" (issue #3, T36876): o `SMAppService.mainApp`, pela mesma dylib. Num build dos agentes
+// (`KIWI_DEBUG=1`), um item falso: nenhum clique pelo agent control registra um item de início no Mac de ninguém.
+if (process.env.KIWI_DEBUG === "1") {
+  provideLoginItem(
+    fakeLoginItem("off", {
+      onSet: (on) => console.log(`[debug] login item: set ${on} (fake, nothing registered)`),
+      onOpenSettings: () => console.log("[debug] login item: open System Settings (fake, nothing opened)"),
+    }),
+  );
+} else {
+  void loadLoginItem(path.join(PATHS.VIEWS_FOLDER, "..", "bin", NOTIFY_LIBRARY), (m) => console.log(m)).then(provideLoginItem);
+}
 Electrobun.events.on("notification-response", (e) => {
   // O clique num aviso do Calendário abre a aba dele.
   if (e.data.id.startsWith(CALENDAR_NOTICE_PREFIX) && e.data.action === "default") return openHub(isHubSection(CALENDAR_SECTION) ? CALENDAR_SECTION : undefined);
@@ -311,5 +324,11 @@ if (process.env.KIWI_DEBUG === "1") {
 }
 
 console.log("Kiwi Notes is running in the menu bar");
-// Abrir do zero: a intro e o hub, depois de o settings.json saber se é a primeira abertura.
-void firstRun.finally(() => openHub());
+// Abrir do zero: a intro e o hub, depois de o settings.json saber se é a primeira abertura. Com "Abrir sem janela"
+// (issue #550, T37363), só o ícone na barra; a primeira abertura abre igual. Sem ler os ajustes, abre o hub.
+void firstRun.finally(async () => {
+  const start = await stores.globalSettings.load().then(opensHubAtStart, () => true);
+  if (start) return openHub();
+  hub.startedQuiet();
+  console.log("[startup] started without a window (Abrir sem janela)");
+});

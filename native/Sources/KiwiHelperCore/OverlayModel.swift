@@ -25,6 +25,8 @@ public struct OverlayModel: Sendable {
     public let barCount: Int
     public private(set) var phase: OverlayPhase = .hidden
     public private(set) var message: String?
+    /// L22 (issue #4): what the person is saying, while listening (`LiveText`). Gone with any change of phase.
+    public private(set) var live: String?
     /// The recent levels, oldest first: one per bar from the middle out.
     private var levels: [Float]
     /// When `tick` hides the pill on its own (`done`, `error`, a stuck `processing`).
@@ -54,6 +56,7 @@ public struct OverlayModel: Sendable {
 
     public mutating func set(_ phase: OverlayPhase, message: String? = nil, at now: TimeInterval) {
         if phase == .listening, self.phase != .listening { levels = Array(repeating: 0, count: levels.count) }
+        if phase != .listening { live = nil }
         self.phase = phase
         // `error` and `done` show a message ("O texto também ficou no clipboard", #224); the others don't.
         let shown = phase == .error || phase == .done ? message.map(Self.clip).flatMap { $0.isEmpty ? nil : $0 } : nil
@@ -71,6 +74,17 @@ public struct OverlayModel: Sendable {
         guard phase == .listening else { return }
         levels.removeFirst()
         levels.append(Self.shape(level))
+    }
+
+    /// The live text (L22). Ignored unless listening, so a late decode can't put words on a processing or hidden pill.
+    /// Returns true when it changed.
+    @discardableResult
+    public mutating func setLive(_ text: String?) -> Bool {
+        guard phase == .listening else { return false }
+        let shown = text.flatMap { $0.isEmpty ? nil : $0 }
+        guard shown != live else { return false }
+        live = shown
+        return true
     }
 
     /// Hides the pill when its time is up. Returns true when the phase changed.

@@ -60,7 +60,7 @@ const server = Bun.serve({
   },
 });
 
-type Cmd = { type: string; estado?: string; fadeMs?: number; text?: string | null; error?: boolean };
+type Cmd = { type: string; estado?: string; fadeMs?: number; text?: string | null; error?: boolean; progress?: boolean };
 const log: { at: number; cmd: Cmd }[] = [];
 const t0 = performance.now();
 const now = () => Math.round(performance.now() - t0);
@@ -86,11 +86,17 @@ try {
   await p.addStyleTag({ content: "html{background:linear-gradient(135deg,#dfe7f2,#efe4f3) !important} body{margin:24px auto 0} @media (prefers-color-scheme: dark){html{background:linear-gradient(135deg,#25324a,#3d2d4f) !important}}" });
   await p.waitForFunction(() => (window as any).kiwiOverlayStats?.ready === true);
   // O helper de verdade é headless e não mostra nada: a página aplica o que ele recebeu, como o CatOverlay.swift.
-  const apply = async (c: Cmd) => {
+  // Devolve o texto do balão que a página mostra logo depois de aplicar o comando.
+  const apply = async (c: Cmd): Promise<string | null> => {
     if (c.type === "catOverlay.show" || c.type === "catOverlay.state") await p.evaluate((e) => (window as any).kiwiOverlay.set({ estado: e, visible: true }), c.estado);
     else if (c.type === "catOverlay.hide") await p.evaluate(() => (window as any).kiwiOverlay.set({ visible: false, bubble: null }));
     else if (c.type === "catOverlay.bubble") await p.evaluate((b) => (window as any).kiwiOverlay.set({ bubble: b.text ? b : null }), c);
+    return p.evaluate(() => (window as any).kiwiOverlayStats.bubble?.text ?? null);
   };
+  // `shown[i]`: o balão da página logo depois do comando `log[i]` (a fila e o log andam juntos). O balão do 1º texto
+  // pode durar um instante (o passo do andamento, T33177, logo trocado pela resposta): olhar a página depois, com
+  // `waitForFunction`, às vezes já pega o texto seguinte e espera em vão (#543).
+  const shown: (string | null)[] = [];
   const queue: Cmd[] = [];
   const sub = await connect(data, (line: any) => {
     if ("id" in line || line.event !== "catOverlay.command") return;
@@ -103,7 +109,7 @@ try {
   const pump = (async () => {
     while (pumping) {
       const c = queue.shift();
-      if (c) await apply(c);
+      if (c) shown.push(await apply(c));
       else await Bun.sleep(5);
     }
   })();
@@ -125,7 +131,8 @@ try {
     await waitFor(`o balão (${name})`, () => at((c) => c.type === "catOverlay.bubble" && !!c.text, from) >= 0);
     const b = at((c) => c.type === "catOverlay.bubble" && !!c.text, from);
     assert.equal(at((c) => c.type === "catOverlay.hide", from), -1, "o overlay não sai antes do balão");
-    await p.waitForFunction((t) => (window as any).kiwiOverlayStats.bubble?.text === t, log[b]!.cmd.text);
+    await waitFor(`o balão na página (${name})`, () => shown.length > b, 30_000);
+    assert.equal(shown[b], log[b]!.cmd.text, `a página mostrou o balão (${name})`);
     await Bun.sleep(400);
     // O tema do Mac decide o balão (os tokens do app): um print no claro e outro no escuro.
     await p.emulateMedia({ colorScheme: "light" });
@@ -134,32 +141,42 @@ try {
     await p.emulateMedia({ colorScheme: "dark" });
     await Bun.sleep(150);
     await p.screenshot({ path: join(out, shot.replace(".png", "-dark.png")) });
-    await waitFor(`a saída (${name})`, () => at((c) => c.type === "catOverlay.hide", b) >= 0, 60_000);
+    // Sem mouse, o balão sai pelo relógio dele (45 s até a pergunta, mais 15 s): esperar só 60 s, contados um pouco
+    // depois da resposta, deixava ~1 s de folga, e o passo caía às vezes (T37332).
+    await waitFor(`a saída (${name})`, () => at((c) => c.type === "catOverlay.hide", b) >= 0, OVERLAY_TIMES.idleAsk + OVERLAY_TIMES.askLeave + 15_000);
     const h = at((c) => c.type === "catOverlay.hide", b);
     const texts = log.slice(from, h).filter((l) => l.cmd.type === "catOverlay.bubble").map((l) => l.cmd.text!);
     const shownMs = log[h]!.at - log[b]!.at;
+    // O 1º balão costuma ser um passo do andamento (T33177); o último, antes da saída, é a resposta. A página também
+    // a mostra (o `shown` do comando dela), não só o helper a manda.
+    const last = log.findLastIndex((l, i) => i >= b && i < h && l.cmd.type === "catOverlay.bubble" && !!l.cmd.text);
+    const answer = log[last]!.cmd;
+    assert.ok(!answer.progress, `o último balão é a resposta, não um passo do andamento (${name}): ${answer.text}`);
+    await waitFor(`o último balão na página (${name})`, () => shown.length > last, 30_000);
+    assert.equal(shown[last], answer.text, `a página mostrou a resposta (${name})`);
     // O balão do overlay fica até a pergunta (`idleAsk`): ao menos o `pronto`, nunca sai antes (spec #13378).
     const minMs = texts.length ? OVERLAY_TIMES.pronto : 0;
     // O relógio do teste vê o evento um pouco depois do app: uma folga de 100 ms para baixo.
     assert.ok(shownMs >= minMs - 100, `o balão ficou ${shownMs} ms, o tempo de leitura é ${minMs} ms`);
     await p.waitForFunction(() => (window as any).kiwiOverlayStats.bubble === null && (window as any).kiwiOverlayStats.visible === false);
     const states = log.slice(from, h).filter((l) => l.cmd.type === "catOverlay.state").map((l) => l.cmd.estado);
-    report.talks.push({ spoken, states, bubbles: texts, shownMs, minMs, error: log[b]!.cmd.error });
-    return { texts, states, error: log[b]!.cmd.error };
+    report.talks.push({ spoken, states, bubbles: texts, answer: answer.text, shownMs, minMs, error: log[b]!.cmd.error });
+    return { texts, answer: answer.text!, states, error: log[b]!.cmd.error };
   }
 
   // 1. Uma conversa, sem ação: a resposta vai ao balão.
   const chat = await talk("conversa", "Bom dia, Kiwi. Hoje o dia está bonito.", "1-conversa.png");
   assert.equal(chat.error, false);
-  assert.match(chat.texts.join(" "), /Você disse/i);
-  report.checks.push(`a conversation through Control ends with the answer in the overlay bubble ("${chat.texts[0]}"), and the overlay leaves only after the reading time`);
+  assert.match(chat.answer, /Você disse/i);
+  report.checks.push(`a conversation through Control ends with the answer in the overlay bubble ("${chat.answer}"), and the overlay leaves only after the reading time`);
 
   // 2. Uma pergunta: o agente falso procura e lê a 1ª nota achada (as ferramentas), e o balão diz o que ele achou.
   await invoke("notes.create", { folder: "Kiwi", title: "Prazo", content: "# Prazo\n\nO prazo do Kiwi é abril.\n" });
   const asked = await talk("pergunta", "Qual é o prazo do Kiwi?", "2-pergunta.png");
   assert.equal(asked.error, false);
   assert.ok(asked.states.includes("agindo"), JSON.stringify(asked.states));
-  report.checks.push(`a question with tools (search and read) ends with what the agent found in the bubble ("${asked.texts[0]}")`);
+  assert.match(asked.answer, /abril/i, "o balão diz o que a nota diz");
+  report.checks.push(`a question with tools (search and read) ends with what the agent found in the bubble ("${asked.answer}")`);
 
   assert.deepEqual(problems, []);
   pumping = false;

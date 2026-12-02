@@ -43,6 +43,25 @@ public struct PastedRegion: Equatable, Sendable {
     }
 }
 
+/// Issue #1: after a confirmed paste, whether the field is watched for an edit. The region, or why not, for the log:
+/// `unreadable_before`, `focus_left`, `element_changed`, `unreadable`, or a `PastedRegion.whyNotLocated` reason.
+public enum PasteEditStart: Equatable, Sendable {
+    case watch(PastedRegion)
+    case skip(String)
+
+    /// `before`: the field before the ⌘V; `now`: the focused field read once the paste was confirmed (nil: no field).
+    public static func decide(before: PasteSnapshot, now: PasteSnapshot?, pasted: String) -> PasteEditStart {
+        guard let beforeValue = before.value else { return .skip("unreadable_before") }
+        guard let now else { return .skip("focus_left") }
+        guard now.element == before.element else { return .skip("element_changed") }
+        guard let afterValue = now.value else { return .skip("unreadable") }
+        guard let region = PastedRegion.locate(before: beforeValue, after: afterValue, pasted: pasted) else {
+            return .skip(PastedRegion.whyNotLocated(before: beforeValue, after: afterValue, pasted: pasted))
+        }
+        return .watch(region)
+    }
+}
+
 /// When to report an edit: once it has stopped changing for a moment, inside a short window after the paste.
 public enum PasteEditWatch {
     /// How long after the paste an edit still counts as correcting it.

@@ -159,6 +159,27 @@ final class CaptureTests: XCTestCase {
         XCTAssertFalse(rig.capture.isRecording)
     }
 
+    /// L22 (issue #4): the live text reads the end of the recording being made, without ending it; nothing outside one.
+    func testRecordedHandsOverTheAskedPartWhileRecording() throws {
+        let rig = Rig()
+        XCTAssertNil(rig.capture.recorded { 0..<$0 }, "nothing before a recording")
+        try rig.capture.start()
+        rig.engine.feed(rate: 16_000, seconds: 0.5, clock: rig.clock)
+        var seen: Int?
+        let tail = try XCTUnwrap(rig.capture.recorded { total in
+            seen = total
+            return (total - 1600)..<total
+        })
+        XCTAssertEqual(seen, 8000)
+        XCTAssertEqual(tail.total, 8000)
+        XCTAssertEqual(tail.samples.count, 1600)
+        XCTAssertNil(rig.capture.recorded { _ in nil }, "nil when the caller wants nothing now")
+        XCTAssertEqual(try XCTUnwrap(rig.capture.recorded { _ in -50..<99_999 }).samples.count, 8000, "clamped to what there is")
+        rig.engine.feed(rate: 16_000, seconds: 0.1, clock: rig.clock)
+        XCTAssertEqual(rig.capture.stop().count, 9600, "reading it took nothing out of the recording")
+        XCTAssertNil(rig.capture.recorded { 0..<$0 }, "nothing after it ends")
+    }
+
     func testNoInputIsOpenOutsideARecording() throws {
         let rig = Rig()
         let running = { rig.engines.filter(\.started).count }

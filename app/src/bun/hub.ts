@@ -20,6 +20,14 @@ export interface HubDeps {
   intro?(): Promise<boolean | void>;
 }
 
+/**
+ * Abrir o hub quando o app sobe (issue #550, T37363)? Sim, menos com "Abrir sem janela" ligado; a primeira abertura
+ * (`firstRun: "pending"`, o passo das permissões) abre sempre.
+ */
+export function opensHubAtStart(s: { firstRun: "pending" | "done"; startWithoutWindow: boolean }): boolean {
+  return s.firstRun === "pending" || !s.startWithoutWindow;
+}
+
 export class Hub {
   private cold = true;
   private pending: HubSection | null = null;
@@ -79,6 +87,14 @@ export class Hub {
       else if (section) this.deps.navigate(section);
     } else await this.deps.show();
     if (!this.deps.isOpen()) this.closed();
+  }
+
+  /**
+   * O app subiu sem janela ("Abrir sem janela", T37363): a abertura do zero já passou, então o primeiro clique no ícone
+   * (ou o atalho, ou o reopen) mostra o hub direto, sem a intro, que é a animação de quando o app sobe.
+   */
+  startedQuiet(): void {
+    this.cold = false;
   }
 
   /** O que o hub que abriu pede (`hub.section`): a seção pedida, uma vez só. */

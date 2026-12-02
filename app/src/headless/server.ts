@@ -203,8 +203,17 @@ export async function startHeadless(o: HeadlessOptions): Promise<{ stop(): Promi
     ? (await import("./fake-google-tts.ts")).fakeGoogleTts(process.env.KIWI_FAKE_GOOGLE_TTS, () => googleTtsLanguage(mainLocale.get()))
     : undefined;
   const appearance = process.env.KIWI_FAKE_UI ? (await import("./fake-ui.ts")).fakeAppearance(process.env.KIWI_FAKE_UI) : undefined;
+  // "Abrir ao iniciar a sessão" (T36876): o headless nunca registra um item de início. Sempre um falso, que começa
+  // desligado, ou no estado do `KIWI_FAKE_LOGIN_ITEM` (`on`, `needsApproval`, `unavailable`, `fail`) para os prints.
+  // Cada clique vai ao headless.log, para os roteiros conferirem: nada registra nem abre os Ajustes do Sistema.
+  const { parseFakeLoginItem } = await import("../bun/login-item.ts");
+  const loginItem = parseFakeLoginItem(process.env.KIWI_FAKE_LOGIN_ITEM || "off", {
+    onSet: (on) => console.log(`[headless] login item: set ${on} (fake, nothing registered)`),
+    onOpenSettings: () => console.log("[headless] login item: open System Settings (fake, nothing opened)"),
+  });
   const capabilities = uiCapabilities({
     about,
+    loginItem,
     appearance,
     setup,
     spelling,
@@ -555,6 +564,22 @@ export async function startHeadless(o: HeadlessOptions): Promise<{ stop(): Promi
       case "mem":
         // A RAM do principal e do helper (spec #20953): só números, em bytes.
         return { id, ok: true, value: memReport(session?.sidecar.pid) };
+      case "background": {
+        // As passadas em segundo plano da pasta de notas terminadas (issue #542): o índice de texto, o OCR e a busca
+        // pelo sentido. É o sinal que a medição do "parado" espera; no meio da 1ª passada do índice, a CPU fica no teto
+        // dele (`DUTY`). Elas começam no 1º uso das notas (um `notes.*`); antes disso, não há o que esperar.
+        const timeoutMs = typeof msg.timeoutMs === "number" && msg.timeoutMs > 0 ? msg.timeoutMs : 600_000;
+        const f = stores.folders.fixed;
+        const t0 = performance.now();
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const done = await Promise.race([
+          Promise.all([f.text.idle(), f.ocr.idle(), f.semantic?.idle()]).then(() => true),
+          new Promise<false>((r) => { timer = setTimeout(() => r(false), timeoutMs); }),
+        ]);
+        clearTimeout(timer);
+        const ms = Math.round(performance.now() - t0);
+        return done ? { id, ok: true, value: { done: true, ms } } : { id, ok: false, code: "E_TIMEOUT", message: `background passes still running after ${ms} ms` };
+      }
       case "stop":
         setTimeout(() => void stop(), 10);
         return { id, ok: true, value: { stopping: true } };

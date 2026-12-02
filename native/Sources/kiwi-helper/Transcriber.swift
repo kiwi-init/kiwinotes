@@ -197,6 +197,18 @@ actor Transcriber {
         return Output(raw: raw, text: text, lang: SpokenLanguage.detect(text))
     }
 
+    /// L22 (issue #4): the live text of a recording's tail (`LiveText`), for the pill. Only with the model already
+    /// loaded and warmed up: it never starts the ~600 MB download nor makes the first dictation wait. No VAD and no CTC
+    /// (the final text has them); the dictionary's post-processing yes, so a term looks the same as in the final.
+    /// Nil when it can't run or fails: the pill simply shows no text.
+    func preview(_ samples: [Float]) async -> String? {
+        guard let manager, warmedUp, !samples.isEmpty else { return nil }
+        var state = TdtDecoderState.make(decoderLayers: await manager.decoderLayerCount)
+        let hint: Language? = language == .auto ? nil : Language(rawValue: language.rawValue)
+        guard let result = try? await manager.transcribe(STTInput.padded(samples), decoderState: &state, language: hint) else { return nil }
+        return TranscriptPostProcessor.process(result.text, dictionary: dictionary)
+    }
+
     /// The model's text after the CTC rescoring, swap by swap (T1973): the rescorer's answer mixes right swaps with wrong
     /// ones on Portuguese, and `VocabularyRescoreGuard` keeps only the ones that pass on their own. The dictation and the
     /// meetings (T22375) both go through here.

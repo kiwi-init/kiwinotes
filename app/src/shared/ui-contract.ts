@@ -26,6 +26,7 @@ import type { AliasWarning } from "../store/aliasCheck.ts";
 import type { DictionaryTerm } from "../store/dictionary.ts";
 import type { HistoryEntry, HistoryPage } from "../store/history.ts";
 import type { SystemClock } from "./system-clock.ts";
+import type { LoginItemView } from "./login-item.ts";
 import type { CalendarCreate, CalendarDelete, CalendarDuplicate, CalendarItems, CalendarSearchResult, CalendarSource, CalendarUndo, CalendarUpdate, CalendarUpdated } from "./calendar.ts";
 import type { HomePending, HomeToday, HomeWeek } from "./home.ts";
 import type { AgentMeetingSettings, AppSettings } from "../store/settings.ts";
@@ -383,7 +384,12 @@ export type { NoteModel };
 //   `googleTts.deleteKey` (a chave vai ao Keychain `com.kiwinotes.google-tts` e nunca volta), o `googleTts.voices` (as
 //   vozes Chirp 3 HD da língua do app, lidas da API com a chave) e o `googleTts.test` (fala a frase curta). Os motivos
 //   são os `GOOGLE_TTS_REASONS` (`src/shared/google-tts.ts`). Só acréscimo.
-export const UI_CONTRACT_VERSION = "1.120.0";
+// 1.121.0 (T36876, issue #3; T37363, issue #550): "Abrir ao iniciar a sessão". O `app.loginItem` novo diz o estado do
+//   item de início do macOS (`on`, `off`, `needsApproval`, `unavailable`), o `app.setLoginItem {on}` liga ou desliga, e
+//   o `app.openLoginItemsSettings` abre o painel dos Ajustes do Sistema, os dois só no clique da pessoa. E "Abrir sem
+//   janela", o `startWithoutWindow` nas settings (desligado por padrão): ligado, o app sobe só na barra, sem o hub,
+//   menos na primeira abertura. Só acréscimo.
+export const UI_CONTRACT_VERSION = "1.121.0";
 
 /** A voz do Kiwi pelo ElevenLabs nos Ajustes (T31628): só se há chave, nunca ela. */
 export interface ElevenLabsStatus {
@@ -501,6 +507,21 @@ export interface UiCapabilities {
    * ajuste da pessoa ganha; sem ele, vale a região. Lido uma vez por processo, só com `defaults read`.
    */
   "app.clock": { args: Record<string, never>; result: SystemClock };
+  /**
+   * "Abrir ao iniciar a sessão" (1.121.0, T36876): o estado do item de início do macOS agora, lido do sistema a cada vez
+   * (a pessoa pode tirar em Ajustes do Sistema). Fora do app de verdade, `unavailable`.
+   */
+  "app.loginItem": { args: Record<string, never>; result: LoginItemView };
+  /**
+   * Liga ou desliga o "Abrir ao iniciar a sessão" (1.121.0, T36876). Só no clique da pessoa: ligar faz o macOS mostrar o
+   * aviso "Item de início adicionado". Devolve o estado depois; E_LOGIN_ITEM se o macOS recusou.
+   */
+  "app.setLoginItem": { args: { on: boolean }; result: LoginItemView };
+  /**
+   * Abre o painel de itens de início dos Ajustes do Sistema (1.121.0, T36876), quando o macOS espera a permissão da
+   * pessoa (`needsApproval`). Só no clique no botão. Devolve o estado de agora.
+   */
+  "app.openLoginItemsSettings": { args: Record<string, never>; result: LoginItemView };
   /**
    * "Salvar diagnóstico" (1.25.0, T5350): um .txt com versões, permissões (só o estado), STT, quedas e o fim do log, sem
    * texto nem áudio. No app vai para ~/Downloads e aparece no Finder; no headless, para <dados>/diagnostics.
@@ -1475,6 +1496,9 @@ export const UI_CAPABILITIES = [
   "app.about",
   "app.locale",
   "app.clock",
+  "app.loginItem",
+  "app.setLoginItem",
+  "app.openLoginItemsSettings",
   "diagnostics.save",
   "diagnostics.slowFrame",
   "updates.check",

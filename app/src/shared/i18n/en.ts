@@ -36,6 +36,7 @@ const enBase: { readonly [K in keyof typeof PT_PARTS.base]: Entry } = {
   "settings.tab.recording": "Recording",
   "settings.tab.yours": "Your meetings",
   "settings.tab.language": "Language",
+  "settings.tab.startup": "Startup",
   "settings.tab.theme": "Theme",
   "settings.tab.text": "Text",
   "settings.tab.menuBar": "Menu bar",
@@ -63,6 +64,15 @@ const enBase: { readonly [K in keyof typeof PT_PARTS.base]: Entry } = {
   "settings.language.hint": "Automatic follows the macOS language. Dictation, Kiwi's voice and the agent's replies don't change here.",
   "settings.language.auto": "Automatic",
   "settings.language.autoNow": "From macOS, now in {language}.",
+
+  "settings.loginItem.section": "When your Mac starts",
+  "settings.loginItem.label": "Open at login",
+  "settings.loginItem.hint": "Kiwi Notes opens by itself when you log in to your Mac, with dictation ready.",
+  "settings.loginItem.needsApproval": "macOS is waiting for your permission to open Kiwi Notes at login.",
+  "settings.loginItem.openSettings": "Open System Settings",
+  "settings.loginItem.unavailable": "This copy of Kiwi Notes can't open at login: only the app installed in Applications can.",
+  "settings.startWithoutWindow.label": "Open without a window",
+  "settings.startWithoutWindow.hint": "Kiwi Notes opens with only its icon in the menu bar, without the window. Click the icon or use the shortcut to open it.",
 
   // The app menu, the tray and the dictation status (T28192).
   "menu.quit": "Quit Kiwi Notes",

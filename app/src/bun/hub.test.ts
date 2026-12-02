@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { HubSection } from "../shared/ui-contract.ts";
-import { Hub } from "./hub.ts";
+import { Hub, opensHubAtStart } from "./hub.ts";
 
 function fake(o: { intro?: boolean; failShow?: boolean } = {}) {
   const log: string[] = [];
@@ -23,7 +23,25 @@ function fake(o: { intro?: boolean; failShow?: boolean } = {}) {
   return { hub, log, close };
 }
 
+describe("opensHubAtStart (Abrir sem janela, T37363)", () => {
+  test("desligado abre o hub; ligado não, menos na primeira abertura", () => {
+    expect(opensHubAtStart({ firstRun: "done", startWithoutWindow: false })).toBe(true);
+    expect(opensHubAtStart({ firstRun: "done", startWithoutWindow: true })).toBe(false);
+    expect(opensHubAtStart({ firstRun: "pending", startWithoutWindow: true })).toBe(true);
+    expect(opensHubAtStart({ firstRun: "pending", startWithoutWindow: false })).toBe(true);
+  });
+});
+
 describe("Hub", () => {
+  test("subiu sem janela: o primeiro clique no ícone mostra o hub, sem a intro (T37363)", async () => {
+    const { hub, log } = fake({ intro: true });
+    hub.startedQuiet();
+    expect(log).toEqual([]);
+    await hub.open("notes");
+    expect(log).toEqual(["dock true", "show"]);
+    expect(hub.takeSection()).toBe("notes");
+  });
+
   test("abrir do zero: Dock, intro e o hub; abrir de novo não toca a intro", async () => {
     const { hub, log, close } = fake({ intro: true });
     await hub.open();

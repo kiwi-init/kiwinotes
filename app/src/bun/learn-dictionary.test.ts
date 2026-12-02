@@ -114,4 +114,24 @@ describe("CorrectionOffers", () => {
     expect(await b.offers.edited({ pasted: "o cluster de cubernetes caiu", edited: "o cluster de Kubernetes caiu" })).toBe(false);
     expect(b.offers.lastRefusal).toBe("card");
   });
+
+  // Issue #1: o trecho que o helper manda depois da correção num campo como o das Notas do macOS (o mesmo texto do
+  // NotesLikeFieldTests.swift, com o espaço que o Kiwi pôs na frente), e o cartão sobe.
+  const notes = { pasted: " o relatório foi para o clio.", edited: " o relatório foi para o Klio.", app: "com.apple.Notes" };
+
+  test("issue #1: a correção nas Notas do macOS vira cartão", async () => {
+    const { sent, offers } = setup();
+    expect(await offers.edited(notes)).toBe(true);
+    expect(sent).toEqual([{ from: "clio", to: "Klio" }]);
+    expect(offers.lastRefusal).toBeNull();
+  });
+
+  test("issue #1: com o termo já no dicionário, sem esse alias, o cartão sobe e Adicionar põe o alias", async () => {
+    const { store, sent, offers } = setup();
+    await store.save([{ term: "Klio", aliases: ["cleo"] }]);
+    expect(await offers.edited(notes)).toBe(true);
+    expect(sent).toEqual([{ from: "clio", to: "Klio" }]);
+    expect(await offers.answered({ from: "clio", to: "Klio", answer: "add" })).toBe("learned");
+    expect(await store.load()).toEqual([{ term: "Klio", aliases: ["cleo", "clio"] }]);
+  });
 });

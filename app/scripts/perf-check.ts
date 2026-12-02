@@ -3,14 +3,15 @@
 // nada na tela de ninguém, sem mic e sem colar de verdade.
 //
 // 0. o índice do cofre: quanto leva e se o Bun responde nesse meio;
-// 1. a CPU parada: o Bun com o hub fechado, e o Bun e o WebKit com ele aberto nas Notas (meta: perto de 0 %);
+// 1. a CPU parada: o Bun com o hub fechado, e o Bun e o WebKit com ele aberto nas Notas (meta: perto de 0 %), depois
+//    das passadas em segundo plano que vêm depois de indexar (o índice de texto, o OCR), que têm a meta delas;
 // 2. digitar numa nota no ritmo de uma pessoa: o eco de cada tecla (do envio ao quadro com a letra) e o quadro mais
 //    longo, com os saves de 500 ms e o que cada save refaz na tela;
 // 3. um ditado numa nota: o texto chega de uma vez no editor, como a colagem do helper (o STT e a colagem são do
 //    helper, fora daqui), e o save depois.
 // As metas estão em `GOALS`.
 //
-//   bun scripts/perf-check.ts [--notes N] [--folders N] [--files N] [--keys N] [--idle S] [--no-limits]
+//   bun scripts/perf-check.ts [--notes N] [--folders N] [--files N] [--keys N] [--idle S] [--settlemax S] [--opens N] [--no-limits]
 //
 // `--no-limits` só mede (os números de antes). Sai com exit 1 se alguma meta não bateu. Pesado (escreve 150 mil
 // arquivos num tmp): pegue `kiwi lock bench` antes.
@@ -35,6 +36,15 @@ const IDLE_S = arg("idle", 10);
 const BIG_FOLDER = arg("bigfolder", 5000);
 /** Quanto esperar, depois de abrir as Notas, antes de medir o parado (s). */
 const SETTLE_S = arg("settle", 3);
+/** Quantas vezes abrir as Notas e a pasta grande; as metas julgam a mediana (#548). */
+const NOTES_OPENS = arg("opens", 3);
+/** O prazo das passadas em segundo plano depois de indexar (s); passado, o check falha (issue #542). */
+const SETTLE_MAX_S = arg("settlemax", 300);
+/**
+ * A janela mínima para julgar a CPU da passada (ms): o `ps -o time=` anda em passos de 10 ms, e numa passada de poucos
+ * ms (já acabada, ou um cofre pequeno) um tique só vira 20–100 %. Abaixo disto, a linha sai sem a meta.
+ */
+const BACKGROUND_MIN_MS = 5000;
 const LIMITS = !process.argv.includes("--no-limits");
 /**
  * As metas do spec #13384. CPU parado em % de um núcleo; o resto em ms: o eco da tecla (a mediana num quadro de 60 Hz,
@@ -44,8 +54,14 @@ const LIMITS = !process.argv.includes("--no-limits");
 export const GOALS = {
   idleCpu: 2, keyEcho: 16, keyEchoP95: 33, keyFrame: 150, dictationEcho: 50, dictationFrame: 100,
   // Spec #13664 (T13694): abrir as Notas até a árvore na tela (antes: 9.561 ms, a lista inteira dos 150 mil arquivos), e
-  // abrir uma pasta com 5 mil arquivos até eles aparecerem.
-  notesOpen: 1500, bigFolder: 200,
+  // abrir uma pasta com 5 mil arquivos até eles aparecerem. Eram 1.500 e 200 ms com o roteiro junto. No relógio da página
+  // e pela mediana de 3 janelas a frio (#548, T36960), 6 rodadas no cofre de 150k deram 270–560 ms (a de costume, ~310)
+  // e 46–51 ms (de uma só, 46–56). Com folga para a máquina dividida (lead #37292, #37460). Com a de antes, um
+  // `notes.list` 1 s mais lento passava; com estas, ele e um `notes.files` 100 ms mais lento dão ✗.
+  notesOpen: 1000, bigFolder: 120,
+  // Issue #542: a 1ª passada do índice de texto (e do OCR e da busca pelo sentido) depois de indexar, em % de um núcleo.
+  // O índice trabalha no máximo `DUTY` (25 %) do tempo (spec #24228); a folga é o resto do Bun nesse meio.
+  backgroundCpu: 30,
 } as const;
 
 const app = resolve(import.meta.dir, "..");
@@ -104,6 +120,14 @@ async function cpuSeconds(pid: number): Promise<number> {
   assert.ok(m, `ps: ${out}`);
   return Number(m[1] ?? 0) * 3600 + Number(m[2]) * 60 + Number(m[3]);
 }
+/**
+ * A RAM do Bun em MB: o `phys_footprint` do `cli mem` (spec #20953), a coluna "Memória" do Monitor de Atividade. A RSS
+ * do `ps` não serve: com a máquina apertada, o macOS comprime as páginas, e ela cai sem o app ter devolvido nada.
+ */
+async function ramMb(): Promise<number> {
+  const r = (await ctx.send({ cmd: "mem" })) as { value?: { main?: { now?: number } } };
+  return (r.value?.main?.now ?? NaN) / 1e6;
+}
 /** Os processos do WebKit headless (o da página, o da rede, o da GPU), pelo caminho do Playwright. */
 async function webkitPids(): Promise<number[]> {
   const p = Bun.spawn(["ps", "-A", "-o", "pid=,command="], { stdout: "pipe" });
@@ -123,6 +147,67 @@ async function cpuPercent(pid: number, seconds: number): Promise<number> {
   const t = performance.now();
   await Bun.sleep(seconds * 1000);
   return ((await cpuSeconds(pid)) - a) / ((performance.now() - t) / 1000) * 100;
+}
+
+/**
+ * Espera as passadas em segundo plano das notas acabarem, pelo sinal do próprio headless (`background`: o índice de
+ * texto, o OCR e a busca pelo sentido), nunca pela CPU cair: um "parado" ruim de verdade não vira "ainda sossegando".
+ * Passado o prazo (`--settlemax`), o check falha. Devolve quanto levou e a CPU média do Bun nesse tempo.
+ */
+async function background(pid: number): Promise<{ ms: number; cpu: number }> {
+  const t0 = performance.now();
+  const c0 = await cpuSeconds(pid);
+  // O prazo é do headless; o socket espera um pouco mais (o `request` desiste em 120 s por padrão).
+  const r = (await request(data, { cmd: "background", timeoutMs: SETTLE_MAX_S * 1000 }, SETTLE_MAX_S * 1000 + 10_000)) ?? { ok: false, code: "E_NOT_RUNNING" };
+  const ms = performance.now() - t0;
+  const cpu = ((await cpuSeconds(pid)) - c0) / (ms / 1000) * 100;
+  if (!r.ok) {
+    fails.push("as passadas depois de indexar não acabaram");
+    console.log(`✗ as passadas depois de indexar não acabaram em ${SETTLE_MAX_S} s: ${JSON.stringify(r)}`);
+  }
+  return { ms, cpu };
+}
+
+/**
+ * Issue #548: o que se mede é o app, no relógio da página, sem o roteiro. O WebKit headless abrindo a página
+ * (`newPage`), o `settle` e o mouse no Kiwi do `openWindow` somavam ~1 s; e o `click` do Playwright espera o item parar
+ * de animar e tentar de novo (20 + 100 + 100 + 500 ms) quando o popover ainda abre, os ~950 ms da "pasta comum".
+ *
+ * O instante em que o editor aparece, desde o começo da navegação (um script antes da página).
+ */
+const EDITOR_AT = `(() => {
+  const mark = () => { if (document.querySelector(".cm-content")) { window.__kiwiEditorAt = performance.now(); return true; } return false; };
+  const mo = new MutationObserver(() => { if (mark()) mo.disconnect(); });
+  mo.observe(document, { subtree: true, childList: true });
+})();`;
+/**
+ * Do clique (o evento `click` de verdade, na página) até o quadro pintado com `waitSel` na tela, no relógio da página:
+ * a espera do Playwright antes do clique não entra.
+ */
+async function clickToPaint(p: Page, clickSel: string, waitSel: string): Promise<number> {
+  await p.evaluate((waitSel) => {
+    const w = window as unknown as { __ctp: { click: number; painted: number } };
+    w.__ctp = { click: 0, painted: 0 };
+    let seen = false;
+    const check = () => {
+      if (seen || !w.__ctp.click || !document.querySelector(waitSel)) return;
+      seen = true;
+      mo.disconnect();
+      requestAnimationFrame(() => (w.__ctp.painted = performance.now()));
+    };
+    const mo = new MutationObserver(check);
+    mo.observe(document, { subtree: true, childList: true, attributes: true });
+    document.addEventListener("click", () => {
+      w.__ctp.click = performance.now();
+      queueMicrotask(check);
+    }, { capture: true, once: true });
+  }, waitSel);
+  await p.click(clickSel);
+  await p.waitForFunction(() => (window as unknown as { __ctp: { painted: number } }).__ctp.painted > 0, undefined, { timeout: 60000 });
+  return p.evaluate(() => {
+    const c = (window as unknown as { __ctp: { click: number; painted: number } }).__ctp;
+    return c.painted - c.click;
+  });
 }
 
 /** O laço de quadros: guarda o instante de cada quadro, para achar o maior intervalo durante uma ação. */
@@ -202,42 +287,65 @@ try {
     for (let i = 0; i < 5; i++) await invoke("notes.files", { folder: "Muitos arquivos" });
     console.log(`notes.files da pasta grande: ${(bigList.length / 1e6).toFixed(2)} MB, ${((performance.now() - tl) / 5).toFixed(0)} ms por chamada`);
   }
-  // O que roda logo depois de indexar (a conferência do watcher, o OCR) passa antes de medir o parado.
-  await Bun.sleep(3000);
+  // O que roda logo depois de indexar (a 1ª passada do índice de texto, o OCR, a busca pelo sentido) passa antes de medir
+  // o parado (issue #542): o índice de texto lê os 150 mil arquivos a até `DUTY` de um núcleo (spec #24228), e medir
+  // no meio dele dava ~21 %. A passada tem a meta dela, a média da CPU até o sinal de fim.
+  const settled = await background(pid);
+  const judged = settled.ms >= BACKGROUND_MIN_MS;
+  console.log(judged
+    ? `   as passadas depois de indexar: ${(settled.ms / 1000).toFixed(0)} s, a ${settled.cpu.toFixed(1)} % de CPU em média`
+    : `   as passadas depois de indexar: passaram em ${settled.ms.toFixed(0)} ms, sem meta (janela abaixo de ${BACKGROUND_MIN_MS / 1000} s)`);
 
-  // 1. Parado, com o hub fechado.
+  // 1. Parado, com o hub fechado. A RAM antes e depois: o lixo da 1ª passada é coletado no fim dela (T37462).
+  const ramBefore = await ramMb();
   const idleClosed = await cpuPercent(pid, IDLE_S);
-  console.log(`1a. o Bun parado, hub fechado: ${idleClosed.toFixed(1)} % de CPU em ${IDLE_S} s`);
+  console.log(`1a. o Bun parado, hub fechado: ${idleClosed.toFixed(1)} % de CPU em ${IDLE_S} s; RAM ${ramBefore.toFixed(0)} → ${(await ramMb()).toFixed(0)} MB`);
 
-  const to = performance.now();
-  const w = await openWindow(browser, ctx, { window: "hub", scale: 1, theme: "light", width: 1100, height: 800, motion: true, browser: "webkit", query: { section: "notes" } }, 60000);
-  const p = w.page;
-  await p.waitForSelector(".cm-content", { timeout: 60000 });
-  // A árvore (spec #13664): ela fica no popover do botão do topo; abre e espera as pastas.
-  await p.click(".kn-crumb-bt");
-  await p.waitForSelector('.kn-side-item[data-kind="folder"]', { timeout: 60000 });
-  const notesOpen = performance.now() - to;
-  console.log(`   abrir o hub nas Notas, até o editor e a árvore: ${notesOpen.toFixed(0)} ms; chamadas: ${JSON.stringify(w.report.invokes)}`);
+  // A meta (#548): o app, no relógio da página: da navegação ao editor, mais do clique à árvore pintada. Abre
+  // `NOTES_OPENS` janelas e julga a mediana: um soluço da máquina numa abertura (o editor em 928 ms com a mediana em
+  // ~470, na revisão do T36960) não reprova, e uma regressão de verdade sobe a mediana. As pastas se medem em cada
+  // janela, a frio: na mesma página, a 2ª abertura da pasta grande vem do que a tela já guardou (15 ms contra ~50), e
+  // a mediana esconderia um `notes.files` mais lento. A última janela segue para os passos seguintes.
   // Com `--bigfolder 0`, sem a pasta grande nem os cliques: o mesmo cofre e os mesmos passos da main (para comparar).
-  let plainFolder = 0;
-  let bigFolder = 0;
-  if (BIG_FOLDER > 0) {
-    // A referência: abrir uma pasta comum (só subpastas), do clique até a primeira subpasta dela. É o custo do clique e do
-    // quadro no WebKit headless, sem arquivo nenhum.
-    const tr = performance.now();
-    await p.click('.kn-side-item[data-kind="folder"][data-path="Área 00"]');
-    await p.waitForSelector('.kn-side-item[data-kind="folder"][data-path^="Área 00/"]', { timeout: 60000 });
-    plainFolder = performance.now() - tr;
-    console.log(`   abrir uma pasta comum (referência): ${plainFolder.toFixed(0)} ms`);
-    await p.click('.kn-side-item[data-kind="folder"][data-path="Área 00"]');
-    // Uma pasta com muitos arquivos: do clique até o primeiro arquivo dela na árvore.
-    const tb = performance.now();
-    await p.click('.kn-side-item[data-kind="folder"][data-path="Muitos arquivos"]');
-    await p.waitForSelector('.kn-side-item[data-kind="file"][title^="Muitos arquivos/"]', { timeout: 60000 });
-    bigFolder = performance.now() - tb;
-    console.log(`   abrir a pasta com ${BIG_FOLDER} arquivos: ${bigFolder.toFixed(0)} ms`);
-    await p.click('.kn-side-item[data-kind="folder"][data-path="Muitos arquivos"]');
+  const bigFolderSel = '.kn-side-item[data-kind="folder"][data-path="Muitos arquivos"]';
+  const bigFileSel = '.kn-side-item[data-kind="file"][title^="Muitos arquivos/"]';
+  const opens: number[] = [];
+  const plainOpens: number[] = [];
+  const bigOpens: number[] = [];
+  let w: Awaited<ReturnType<typeof openWindow>> | undefined;
+  for (let i = 0; i < NOTES_OPENS; i++) {
+    await w?.close();
+    const to = performance.now();
+    w = await openWindow(browser, ctx, { window: "hub", scale: 1, theme: "light", width: 1100, height: 800, motion: true, browser: "webkit", query: { section: "notes" }, init: EDITOR_AT }, 60000);
+    const wp = w.page;
+    await wp.waitForSelector(".cm-content", { timeout: 60000 });
+    const editorAt = await wp.evaluate(() => (window as unknown as { __kiwiEditorAt?: number }).__kiwiEditorAt ?? NaN);
+    assert.ok(Number.isFinite(editorAt), "a página não marcou o editor");
+    // A árvore (spec #13664): ela fica no popover do botão do topo; abre e espera as pastas.
+    const treeMs = await clickToPaint(wp, ".kn-crumb-bt", '.kn-side-item[data-kind="folder"]');
+    opens.push(editorAt + treeMs);
+    let folders = "";
+    if (BIG_FOLDER > 0) {
+      // A referência: abrir uma pasta comum (só subpastas), do clique até o quadro com a primeira subpasta dela. É o
+      // custo do clique e do quadro, sem arquivo nenhum.
+      plainOpens.push(await clickToPaint(wp, '.kn-side-item[data-kind="folder"][data-path="Área 00"]', '.kn-side-item[data-kind="folder"][data-path^="Área 00/"]'));
+      await wp.click('.kn-side-item[data-kind="folder"][data-path="Área 00"]');
+      // Uma pasta com muitos arquivos: do clique até o primeiro arquivo dela na árvore.
+      bigOpens.push(await clickToPaint(wp, bigFolderSel, bigFileSel));
+      await wp.click(bigFolderSel);
+      await wp.waitForSelector(bigFileSel, { state: "detached", timeout: 60000 });
+      folders = `; a pasta comum ${plainOpens.at(-1)!.toFixed(0)} ms, a pasta com ${BIG_FOLDER} arquivos ${bigOpens.at(-1)!.toFixed(0)} ms`;
+    }
+    console.log(`   abrir o hub nas Notas (${i + 1}/${NOTES_OPENS}): o editor em ${editorAt.toFixed(0)} ms da navegação, a árvore ${treeMs.toFixed(0)} ms depois do clique: ${(editorAt + treeMs).toFixed(0)} ms (com o roteiro: ${(performance.now() - to).toFixed(0)} ms)${folders}`);
   }
+  assert.ok(w);
+  const p = w.page;
+  const notesOpen = median(opens);
+  const plainFolder = BIG_FOLDER > 0 ? median(plainOpens) : 0;
+  const bigFolder = BIG_FOLDER > 0 ? median(bigOpens) : 0;
+  console.log(`   as medianas de ${NOTES_OPENS}: abrir as Notas ${notesOpen.toFixed(0)} ms` +
+    (BIG_FOLDER > 0 ? `, a pasta comum (referência) ${plainFolder.toFixed(0)} ms, a pasta com ${BIG_FOLDER} arquivos ${bigFolder.toFixed(0)} ms` : "") +
+    `; chamadas da última: ${JSON.stringify(w.report.invokes)}`);
   await p.click(".kn-crumb-bt");
   await Bun.sleep(SETTLE_S * 1000);
   const wk = await webkitPids();
@@ -296,8 +404,9 @@ try {
   await w.close();
 
   if (LIMITS) {
-    goal("abrir as Notas até a árvore", notesOpen, GOALS.notesOpen, "ms");
-    if (BIG_FOLDER > 0) goal(`abrir a pasta com ${BIG_FOLDER} arquivos`, bigFolder, GOALS.bigFolder, "ms");
+    goal(`abrir as Notas até a árvore (mediana de ${NOTES_OPENS})`, notesOpen, GOALS.notesOpen, "ms");
+    if (BIG_FOLDER > 0) goal(`abrir a pasta com ${BIG_FOLDER} arquivos (mediana de ${NOTES_OPENS})`, bigFolder, GOALS.bigFolder, "ms");
+    if (judged) goal("CPU das passadas depois de indexar", settled.cpu, GOALS.backgroundCpu, "%");
     goal("CPU parado, hub fechado", idleClosed, GOALS.idleCpu, "%");
     goal("CPU parado, Notas abertas", idleOpen, GOALS.idleCpu, "%");
     goal("CPU parado do WebKit, Notas abertas", idleWeb, GOALS.idleCpu, "%");

@@ -8,6 +8,7 @@ import { CopyIcon, TrashIcon } from "../src/kit/editable.tsx";
 import { Button, Empty, Window } from "../src/kit/index.tsx";
 import { useT, withStrong } from "../src/i18n.ts";
 import { NO_TEXT_ASSIST } from "../src/textAssist.ts";
+import { useFittingPlaceholder } from "./searchPlaceholder.ts";
 import { INBOX_LABEL, sentText, targetItems } from "./toNote.ts";
 
 const PAGE = 50;
@@ -160,6 +161,8 @@ function matches(e: HistoryEntry, words: string[]): boolean {
 export function History() {
   const { t, locale } = useT();
   const [query, setQuery] = useState("");
+  // Na barra estreita do hub, o placeholder curto quando o inteiro não cabe (#520, T36873).
+  const [searchRef, placeholder] = useFittingPlaceholder(t("history.search"), t("history.searchShort"));
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
   const [nextBefore, setNextBefore] = useState<string | undefined>();
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
@@ -238,10 +241,11 @@ export function History() {
 
   const search = (
     <input
+      ref={searchRef}
       className="kn-search"
       type="search"
       {...NO_TEXT_ASSIST}
-      placeholder={t("history.search")}
+      placeholder={placeholder}
       aria-label={t("history.search")}
       value={query}
       onChange={(e) => setQuery(e.target.value)}
