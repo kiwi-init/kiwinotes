@@ -141,7 +141,9 @@ try {
     await p.emulateMedia({ colorScheme: "dark" });
     await Bun.sleep(150);
     await p.screenshot({ path: join(out, shot.replace(".png", "-dark.png")) });
-    await waitFor(`a saída (${name})`, () => at((c) => c.type === "catOverlay.hide", b) >= 0, 60_000);
+    // Sem mouse, o balão sai pelo relógio dele (45 s até a pergunta, mais 15 s): esperar só 60 s, contados um pouco
+    // depois da resposta, deixava ~1 s de folga, e o passo caía às vezes (T37332).
+    await waitFor(`a saída (${name})`, () => at((c) => c.type === "catOverlay.hide", b) >= 0, OVERLAY_TIMES.idleAsk + OVERLAY_TIMES.askLeave + 15_000);
     const h = at((c) => c.type === "catOverlay.hide", b);
     const texts = log.slice(from, h).filter((l) => l.cmd.type === "catOverlay.bubble").map((l) => l.cmd.text!);
     const shownMs = log[h]!.at - log[b]!.at;
