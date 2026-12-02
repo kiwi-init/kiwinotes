@@ -38,6 +38,11 @@ const BIG_FOLDER = arg("bigfolder", 5000);
 const SETTLE_S = arg("settle", 3);
 /** O prazo das passadas em segundo plano depois de indexar (s); passado, o check falha (issue #542). */
 const SETTLE_MAX_S = arg("settlemax", 300);
+/**
+ * A janela mínima para julgar a CPU da passada (ms): o `ps -o time=` anda em passos de 10 ms, e numa passada de poucos
+ * ms (já acabada, ou um cofre pequeno) um tique só vira 20–100 %. Abaixo disto, a linha sai sem a meta.
+ */
+const BACKGROUND_MIN_MS = 5000;
 const LIMITS = !process.argv.includes("--no-limits");
 /**
  * As metas do spec #13384. CPU parado em % de um núcleo; o resto em ms: o eco da tecla (a mediana num quadro de 60 Hz,
@@ -231,7 +236,10 @@ try {
   // o parado (issue #542): o índice de texto lê os 150 mil arquivos a até `DUTY` de um núcleo (spec #24228), e medir
   // no meio dele dava ~21 %. A passada tem a meta dela, a média da CPU até o sinal de fim.
   const settled = await background(pid);
-  console.log(`   as passadas depois de indexar: ${(settled.ms / 1000).toFixed(0)} s, a ${settled.cpu.toFixed(1)} % de CPU em média`);
+  const judged = settled.ms >= BACKGROUND_MIN_MS;
+  console.log(judged
+    ? `   as passadas depois de indexar: ${(settled.ms / 1000).toFixed(0)} s, a ${settled.cpu.toFixed(1)} % de CPU em média`
+    : `   as passadas depois de indexar: passaram em ${settled.ms.toFixed(0)} ms, sem meta (janela abaixo de ${BACKGROUND_MIN_MS / 1000} s)`);
 
   // 1. Parado, com o hub fechado.
   const idleClosed = await cpuPercent(pid, IDLE_S);
@@ -326,7 +334,7 @@ try {
   if (LIMITS) {
     goal("abrir as Notas até a árvore", notesOpen, GOALS.notesOpen, "ms");
     if (BIG_FOLDER > 0) goal(`abrir a pasta com ${BIG_FOLDER} arquivos`, bigFolder, GOALS.bigFolder, "ms");
-    goal("CPU das passadas depois de indexar", settled.cpu, GOALS.backgroundCpu, "%");
+    if (judged) goal("CPU das passadas depois de indexar", settled.cpu, GOALS.backgroundCpu, "%");
     goal("CPU parado, hub fechado", idleClosed, GOALS.idleCpu, "%");
     goal("CPU parado, Notas abertas", idleOpen, GOALS.idleCpu, "%");
     goal("CPU parado do WebKit, Notas abertas", idleWeb, GOALS.idleCpu, "%");
