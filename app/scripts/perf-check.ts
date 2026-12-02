@@ -3,14 +3,15 @@
 // nada na tela de ninguém, sem mic e sem colar de verdade.
 //
 // 0. o índice do cofre: quanto leva e se o Bun responde nesse meio;
-// 1. a CPU parada: o Bun com o hub fechado, e o Bun e o WebKit com ele aberto nas Notas (meta: perto de 0 %);
+// 1. a CPU parada: o Bun com o hub fechado, e o Bun e o WebKit com ele aberto nas Notas (meta: perto de 0 %), depois
+//    das passadas em segundo plano que vêm depois de indexar (o índice de texto, o OCR), que têm a meta delas;
 // 2. digitar numa nota no ritmo de uma pessoa: o eco de cada tecla (do envio ao quadro com a letra) e o quadro mais
 //    longo, com os saves de 500 ms e o que cada save refaz na tela;
 // 3. um ditado numa nota: o texto chega de uma vez no editor, como a colagem do helper (o STT e a colagem são do
 //    helper, fora daqui), e o save depois.
 // As metas estão em `GOALS`.
 //
-//   bun scripts/perf-check.ts [--notes N] [--folders N] [--files N] [--keys N] [--idle S] [--no-limits]
+//   bun scripts/perf-check.ts [--notes N] [--folders N] [--files N] [--keys N] [--idle S] [--settlemax S] [--no-limits]
 //
 // `--no-limits` só mede (os números de antes). Sai com exit 1 se alguma meta não bateu. Pesado (escreve 150 mil
 // arquivos num tmp): pegue `kiwi lock bench` antes.
@@ -35,6 +36,8 @@ const IDLE_S = arg("idle", 10);
 const BIG_FOLDER = arg("bigfolder", 5000);
 /** Quanto esperar, depois de abrir as Notas, antes de medir o parado (s). */
 const SETTLE_S = arg("settle", 3);
+/** O prazo das passadas em segundo plano depois de indexar (s); passado, o check falha (issue #542). */
+const SETTLE_MAX_S = arg("settlemax", 300);
 const LIMITS = !process.argv.includes("--no-limits");
 /**
  * As metas do spec #13384. CPU parado em % de um núcleo; o resto em ms: o eco da tecla (a mediana num quadro de 60 Hz,
@@ -46,6 +49,9 @@ export const GOALS = {
   // Spec #13664 (T13694): abrir as Notas até a árvore na tela (antes: 9.561 ms, a lista inteira dos 150 mil arquivos), e
   // abrir uma pasta com 5 mil arquivos até eles aparecerem.
   notesOpen: 1500, bigFolder: 200,
+  // Issue #542: a 1ª passada do índice de texto (e do OCR e da busca pelo sentido) depois de indexar, em % de um núcleo.
+  // O índice trabalha no máximo `DUTY` (25 %) do tempo (spec #24228); a folga é o resto do Bun nesse meio.
+  backgroundCpu: 30,
 } as const;
 
 const app = resolve(import.meta.dir, "..");
@@ -125,6 +131,25 @@ async function cpuPercent(pid: number, seconds: number): Promise<number> {
   return ((await cpuSeconds(pid)) - a) / ((performance.now() - t) / 1000) * 100;
 }
 
+/**
+ * Espera as passadas em segundo plano das notas acabarem, pelo sinal do próprio headless (`background`: o índice de
+ * texto, o OCR e a busca pelo sentido), nunca pela CPU cair: um "parado" ruim de verdade não vira "ainda sossegando".
+ * Passado o prazo (`--settlemax`), o check falha. Devolve quanto levou e a CPU média do Bun nesse tempo.
+ */
+async function background(pid: number): Promise<{ ms: number; cpu: number }> {
+  const t0 = performance.now();
+  const c0 = await cpuSeconds(pid);
+  // O prazo é do headless; o socket espera um pouco mais (o `request` desiste em 120 s por padrão).
+  const r = (await request(data, { cmd: "background", timeoutMs: SETTLE_MAX_S * 1000 }, SETTLE_MAX_S * 1000 + 10_000)) ?? { ok: false, code: "E_NOT_RUNNING" };
+  const ms = performance.now() - t0;
+  const cpu = ((await cpuSeconds(pid)) - c0) / (ms / 1000) * 100;
+  if (!r.ok) {
+    fails.push("as passadas depois de indexar não acabaram");
+    console.log(`✗ as passadas depois de indexar não acabaram em ${SETTLE_MAX_S} s: ${JSON.stringify(r)}`);
+  }
+  return { ms, cpu };
+}
+
 /** O laço de quadros: guarda o instante de cada quadro, para achar o maior intervalo durante uma ação. */
 async function frameMonitor(p: Page) {
   await p.evaluate(() => {
@@ -202,8 +227,11 @@ try {
     for (let i = 0; i < 5; i++) await invoke("notes.files", { folder: "Muitos arquivos" });
     console.log(`notes.files da pasta grande: ${(bigList.length / 1e6).toFixed(2)} MB, ${((performance.now() - tl) / 5).toFixed(0)} ms por chamada`);
   }
-  // O que roda logo depois de indexar (a conferência do watcher, o OCR) passa antes de medir o parado.
-  await Bun.sleep(3000);
+  // O que roda logo depois de indexar (a 1ª passada do índice de texto, o OCR, a busca pelo sentido) passa antes de medir
+  // o parado (issue #542): o índice de texto lê os 150 mil arquivos a até `DUTY` de um núcleo (spec #24228), e medir
+  // no meio dele dava ~21 %. A passada tem a meta dela, a média da CPU até o sinal de fim.
+  const settled = await background(pid);
+  console.log(`   as passadas depois de indexar: ${(settled.ms / 1000).toFixed(0)} s, a ${settled.cpu.toFixed(1)} % de CPU em média`);
 
   // 1. Parado, com o hub fechado.
   const idleClosed = await cpuPercent(pid, IDLE_S);
@@ -298,6 +326,7 @@ try {
   if (LIMITS) {
     goal("abrir as Notas até a árvore", notesOpen, GOALS.notesOpen, "ms");
     if (BIG_FOLDER > 0) goal(`abrir a pasta com ${BIG_FOLDER} arquivos`, bigFolder, GOALS.bigFolder, "ms");
+    goal("CPU das passadas depois de indexar", settled.cpu, GOALS.backgroundCpu, "%");
     goal("CPU parado, hub fechado", idleClosed, GOALS.idleCpu, "%");
     goal("CPU parado, Notas abertas", idleOpen, GOALS.idleCpu, "%");
     goal("CPU parado do WebKit, Notas abertas", idleWeb, GOALS.idleCpu, "%");

@@ -548,6 +548,22 @@ export async function startHeadless(o: HeadlessOptions): Promise<{ stop(): Promi
       case "mem":
         // A RAM do principal e do helper (spec #20953): só números, em bytes.
         return { id, ok: true, value: memReport(session?.sidecar.pid) };
+      case "background": {
+        // As passadas em segundo plano da pasta de notas terminadas (issue #542): o índice de texto, o OCR e a busca
+        // pelo sentido. É o sinal que a medição do "parado" espera; no meio da 1ª passada do índice, a CPU fica no teto
+        // dele (`DUTY`). Elas começam no 1º uso das notas (um `notes.*`); antes disso, não há o que esperar.
+        const timeoutMs = typeof msg.timeoutMs === "number" && msg.timeoutMs > 0 ? msg.timeoutMs : 600_000;
+        const f = stores.folders.fixed;
+        const t0 = performance.now();
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const done = await Promise.race([
+          Promise.all([f.text.idle(), f.ocr.idle(), f.semantic?.idle()]).then(() => true),
+          new Promise<false>((r) => { timer = setTimeout(() => r(false), timeoutMs); }),
+        ]);
+        clearTimeout(timer);
+        const ms = Math.round(performance.now() - t0);
+        return done ? { id, ok: true, value: { done: true, ms } } : { id, ok: false, code: "E_TIMEOUT", message: `background passes still running after ${ms} ms` };
+      }
       case "stop":
         setTimeout(() => void stop(), 10);
         return { id, ok: true, value: { stopping: true } };
