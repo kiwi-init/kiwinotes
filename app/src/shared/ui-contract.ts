@@ -25,6 +25,7 @@ import type { AliasWarning } from "../store/aliasCheck.ts";
 import type { DictionaryTerm } from "../store/dictionary.ts";
 import type { HistoryEntry, HistoryPage } from "../store/history.ts";
 import type { SystemClock } from "./system-clock.ts";
+import type { LoginItemView } from "./login-item.ts";
 import type { CalendarCreate, CalendarDelete, CalendarDuplicate, CalendarItems, CalendarSearchResult, CalendarSource, CalendarUndo, CalendarUpdate, CalendarUpdated } from "./calendar.ts";
 import type { HomePending, HomeToday, HomeWeek } from "./home.ts";
 import type { AgentMeetingSettings, AppSettings } from "../store/settings.ts";
@@ -374,7 +375,10 @@ export type { NoteModel };
 //   Desfazer, como no `calendar.update` (a linha nova sai; a nota que nasceu na ação vai para a lixeira). Só acréscimo.
 // 1.118.0 (T36556, #517): o `calendar.freeName` novo diz o arquivo que o tipo Nota do `calendar.create` escreveria
 //   agora (`Plano 2.md` quando a `Plano.md` já existe), para o rodapé do "+ Novo". Não cria nada. Só acréscimo.
-export const UI_CONTRACT_VERSION = "1.118.0";
+// 1.119.0 (T36876, issue #3): "Abrir ao iniciar a sessão". O `app.loginItem` novo diz o estado do item de início do
+//   macOS (`on`, `off`, `needsApproval`, `unavailable`), e o `app.setLoginItem {on}` liga ou desliga, só no clique da
+//   pessoa. Só acréscimo.
+export const UI_CONTRACT_VERSION = "1.119.0";
 
 /** A voz do Kiwi pelo ElevenLabs nos Ajustes (T31628): só se há chave, nunca ela. */
 export interface ElevenLabsStatus {
@@ -482,6 +486,16 @@ export interface UiCapabilities {
    * ajuste da pessoa ganha; sem ele, vale a região. Lido uma vez por processo, só com `defaults read`.
    */
   "app.clock": { args: Record<string, never>; result: SystemClock };
+  /**
+   * "Abrir ao iniciar a sessão" (1.119.0, T36876): o estado do item de início do macOS agora, lido do sistema a cada vez
+   * (a pessoa pode tirar em Ajustes do Sistema). Fora do app de verdade, `unavailable`.
+   */
+  "app.loginItem": { args: Record<string, never>; result: LoginItemView };
+  /**
+   * Liga ou desliga o "Abrir ao iniciar a sessão" (1.119.0, T36876). Só no clique da pessoa: ligar faz o macOS mostrar o
+   * aviso "Item de início adicionado". Devolve o estado depois; E_LOGIN_ITEM se o macOS recusou.
+   */
+  "app.setLoginItem": { args: { on: boolean }; result: LoginItemView };
   /**
    * "Salvar diagnóstico" (1.25.0, T5350): um .txt com versões, permissões (só o estado), STT, quedas e o fim do log, sem
    * texto nem áudio. No app vai para ~/Downloads e aparece no Finder; no headless, para <dados>/diagnostics.
@@ -1446,6 +1460,8 @@ export const UI_CAPABILITIES = [
   "app.about",
   "app.locale",
   "app.clock",
+  "app.loginItem",
+  "app.setLoginItem",
   "diagnostics.save",
   "diagnostics.slowFrame",
   "updates.check",

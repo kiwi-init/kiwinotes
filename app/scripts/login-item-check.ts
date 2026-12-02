@@ -1,0 +1,171 @@
+// "Abrir ao iniciar a sessão" (issue #3, T36876): a linha de Ajustes › Geral › Ao iniciar em cada estado do item de
+// início, no hub de verdade com o AppEngine headless, num WebKit headless. O item é sempre o falso do headless
+// (`KIWI_FAKE_LOGIN_ITEM`): nada registra um item de início no Mac, nada aparece na tela de ninguém.
+//
+//   bun scripts/login-item-check.ts [pasta]
+//
+// Sai na pasta: `login-item-<estado>-<língua>.png`, e o `login-item-ligado-pt.png` depois do clique.
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { webkit, type Browser, type Page } from "playwright-core";
+import { connect, request } from "./cli";
+import { openWindow, type UiContext } from "./ui-page";
+import { translate, type TextKey } from "../src/shared/i18n/index.ts";
+
+const app = resolve(import.meta.dir, "..");
+const out = resolve(process.argv[2] ?? join(tmpdir(), "kiwi-T36876-login-item"));
+mkdirSync(out, { recursive: true });
+const only = process.env.ONLY?.split(",").filter(Boolean);
+
+type Lang = "pt" | "en";
+const ROW = ".kn-prefs-topic[data-topic=general] .kn-prefs-tabpanel[data-tab=startup]";
+
+async function withHeadless(fake: string | null, lang: Lang, browser: Browser, run: (p: Page, invoke: (cap: string, args?: unknown) => Promise<any>) => Promise<void>) {
+  const data = mkdtempSync(join(tmpdir(), "kiwi-login-item-"));
+  writeFileSync(join(data, "settings.json"), JSON.stringify({ version: 1, firstRun: "done", language: lang }));
+  const env: Record<string, string | undefined> = { ...process.env, KIWI_FAKE_AGENT: "1", KIWI_SYSTEM_LANG: lang === "en" ? "en-US" : "pt-BR", KIWI_LANGUAGE_CHOICE: "1" };
+  if (fake) env.KIWI_FAKE_LOGIN_ITEM = fake;
+  else delete env.KIWI_FAKE_LOGIN_ITEM;
+  const cli = async (args: string[]) => {
+    const p = Bun.spawn([process.execPath, join(app, "scripts/cli.ts"), ...args, "--data", data], { cwd: app, stdout: "pipe", stderr: "pipe", env });
+    const text = await new Response(p.stdout).text();
+    assert.equal(await p.exited, 0, text + (await new Response(p.stderr).text()));
+  };
+  const ctx: UiContext = {
+    data,
+    send: async (msg) => {
+      const r = await request(data, msg);
+      assert.ok(r);
+      return r;
+    },
+    subscribe: async (topics, onMsg) => {
+      const c = await connect(data, (line) => {
+        if (!("id" in line)) onMsg(line);
+      });
+      assert.ok(c);
+      c.write({ id: 0, cmd: "subscribe", topics, follow: true, backlog: false });
+      return () => c.close();
+    },
+  };
+  const invoke = async (cap: string, args: unknown = {}) => {
+    const r = await ctx.send({ cmd: "invoke", cap, args });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    return r.value as any;
+  };
+  await cli(["start", "--no-helper"]);
+  try {
+    const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme: "light", width: 1000, height: 640, motion: false, browser: "webkit", query: { section: "settings", topic: "general", tab: "startup" } });
+    try {
+      await w.page.waitForSelector(`${ROW}:not([hidden]) .kn-row [role=switch]`, { timeout: 20000 });
+      await run(w.page, invoke);
+      assert.deepEqual(w.report.problems, [], "a página não teve erros");
+    } finally {
+      await w.close();
+    }
+  } finally {
+    await cli(["stop"]).catch(() => {});
+    rmSync(data, { recursive: true, force: true });
+  }
+}
+
+async function row(p: Page) {
+  return p.evaluate((sel) => {
+    const r = document.querySelector(`${sel} .kn-row`)!;
+    const sw = r.querySelector<HTMLButtonElement>("[role=switch]")!;
+    return {
+      section: document.querySelector(`${sel} .kn-section-title`)?.textContent ?? null,
+      label: r.querySelector(".kn-row-label")?.textContent ?? null,
+      hint: r.querySelector(".kn-row-hint")?.textContent ?? null,
+      checked: sw.getAttribute("aria-checked"),
+      disabled: sw.disabled,
+    };
+  }, ROW);
+}
+
+async function waitChecked(p: Page, value: "true" | "false") {
+  await p.waitForSelector(`${ROW} [role=switch][aria-checked=${value}]:not([disabled])`, { timeout: 10000 });
+}
+
+const checks: string[] = [];
+const browser = await webkit.launch({ headless: true });
+const step = (name: string) => !only || only.includes(name);
+try {
+  for (const lang of ["pt", "en"] as const) {
+    const tr = (k: TextKey) => translate(lang, k);
+
+    // 1. Desligado (o falso de sempre do headless): o interruptor liga e desliga, e o engine diz o mesmo.
+    if (step("off")) {
+      await withHeadless(null, lang, browser, async (p, invoke) => {
+        const names = await p.locator(".kn-prefs-topic[data-topic=general] .kn-prefs-tab").allTextContents();
+        assert.deepEqual(names, [tr("settings.tab.language"), tr("settings.tab.startup")], "as abas do Geral");
+        assert.deepEqual(await row(p), { section: tr("settings.loginItem.section"), label: tr("settings.loginItem.label"), hint: tr("settings.loginItem.hint"), checked: "false", disabled: false });
+        await Bun.sleep(150);
+        await p.screenshot({ path: join(out, `login-item-desligado-${lang}.png`) });
+        await p.locator(`${ROW} [role=switch]`).click();
+        await waitChecked(p, "true");
+        assert.deepEqual(await invoke("app.loginItem"), { state: "on" });
+        assert.equal((await row(p)).hint, tr("settings.loginItem.hint"));
+        await Bun.sleep(150);
+        await p.screenshot({ path: join(out, `login-item-ligado-${lang}.png`) });
+        await p.locator(`${ROW} [role=switch]`).click();
+        await waitChecked(p, "false");
+        assert.deepEqual(await invoke("app.loginItem"), { state: "off" });
+      });
+      checks.push(`${lang}: Geral › Ao iniciar shows the row off; a click turns it on (app.loginItem = on), another turns it off`);
+    }
+
+    // 2. Já ligado: a linha abre ligada.
+    if (step("on")) {
+      await withHeadless("on", lang, browser, async (p) => {
+        assert.deepEqual(await row(p), { section: tr("settings.loginItem.section"), label: tr("settings.loginItem.label"), hint: tr("settings.loginItem.hint"), checked: "true", disabled: false });
+      });
+      checks.push(`${lang}: already on, the row opens on`);
+    }
+
+    // 3. Tirado em Ajustes do Sistema: desligado, com o caminho de lá; ligar no Kiwi não liga; ao voltar o foco, relê.
+    if (step("needsApproval")) {
+      await withHeadless("needsApproval", lang, browser, async (p, invoke) => {
+        assert.deepEqual(await row(p), { section: tr("settings.loginItem.section"), label: tr("settings.loginItem.label"), hint: tr("settings.loginItem.needsApproval"), checked: "false", disabled: false });
+        await Bun.sleep(150);
+        await p.screenshot({ path: join(out, `login-item-permissao-${lang}.png`) });
+        await p.locator(`${ROW} [role=switch]`).click();
+        await waitChecked(p, "false");
+        assert.equal((await row(p)).hint, tr("settings.loginItem.needsApproval"));
+        // Desligar no Kiwi tira o registro (o falso passa a `off`); o foco da janela relê o estado.
+        assert.deepEqual(await invoke("app.setLoginItem", { on: false }), { state: "off" });
+        await p.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await p.waitForFunction(([sel, text]) => document.querySelector(`${sel} .kn-row-hint`)?.textContent === text, [ROW, tr("settings.loginItem.hint")] as const, { timeout: 10000 });
+        assert.equal((await row(p)).hint, tr("settings.loginItem.hint"));
+      });
+      checks.push(`${lang}: needing approval, the row is off with the System Settings path; turning it on in Kiwi keeps it there; the window's focus re-reads the state`);
+    }
+
+    // 4. Fora do app de verdade: o interruptor desligado e travado, com o motivo.
+    if (step("unavailable")) {
+      await withHeadless("unavailable", lang, browser, async (p) => {
+        assert.deepEqual(await row(p), { section: tr("settings.loginItem.section"), label: tr("settings.loginItem.label"), hint: tr("settings.loginItem.unavailable"), checked: "false", disabled: true });
+        await Bun.sleep(150);
+        await p.screenshot({ path: join(out, `login-item-indisponivel-${lang}.png`) });
+      });
+      checks.push(`${lang}: unavailable, the switch is off and disabled, with the reason`);
+    }
+
+    // 5. O macOS recusou: "Não deu para salvar", e o interruptor volta a desligado.
+    if (step("fail")) {
+      await withHeadless("fail", lang, browser, async (p, invoke) => {
+        await p.locator(`${ROW} [role=switch]`).click();
+        await p.waitForFunction(([sel, text]) => document.querySelector(`${sel} .kn-row-hint`)?.textContent === text, [ROW, tr("common.saveFailed")] as const, { timeout: 10000 });
+        await waitChecked(p, "false");
+        assert.deepEqual(await invoke("app.loginItem"), { state: "off" });
+      });
+      checks.push(`${lang}: when macOS refuses, the hint says the save failed and the switch stays off`);
+    }
+  }
+} finally {
+  await browser.close();
+}
+
+for (const c of checks) console.log(`ok: ${c}`);
+console.log(`prints em ${out}`);

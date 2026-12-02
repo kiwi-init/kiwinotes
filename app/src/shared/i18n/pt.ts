@@ -38,6 +38,7 @@ const ptBase = {
   "settings.tab.recording": "Gravação",
   "settings.tab.yours": "Suas reuniões",
   "settings.tab.language": "Idioma",
+  "settings.tab.startup": "Ao iniciar",
   "settings.tab.theme": "Tema",
   "settings.tab.text": "Texto",
   "settings.tab.requests": "Pedidos",
@@ -65,6 +66,13 @@ const ptBase = {
   "settings.language.hint": "Automático segue a língua do macOS. O ditado, a voz do Kiwi e as respostas do agente não mudam aqui.",
   "settings.language.auto": "Automático",
   "settings.language.autoNow": "Pelo macOS, agora em {language}.",
+
+  // Ajustes › Geral › Ao iniciar: o item de início do macOS (issue #3, T36876).
+  "settings.loginItem.section": "Ao iniciar o Mac",
+  "settings.loginItem.label": "Abrir ao iniciar a sessão",
+  "settings.loginItem.hint": "O Kiwi Notes abre sozinho quando você entra no Mac, com o ditado pronto.",
+  "settings.loginItem.needsApproval": "Ligado aqui, mas desligado em Ajustes do Sistema › Geral › Itens de Início. Ligue o Kiwi Notes lá.",
+  "settings.loginItem.unavailable": "Esta cópia do Kiwi Notes não abre sozinha: só o app instalado em Aplicativos.",
 
   // O menu do app, a bandeja e o status do ditado (T28192).
   "menu.quit": "Sair do Kiwi Notes",

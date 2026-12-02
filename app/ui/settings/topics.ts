@@ -5,7 +5,8 @@
 import { LANGUAGE_CHOICE, type TextKey } from "../../src/shared/i18n/index.ts";
 import { SHORTCUTS, type ShortcutDef } from "../../src/shared/shortcuts.ts";
 
-// "Geral" (T28190, spec #28171) é o primeiro, como nos Ajustes do macOS: o idioma do app.
+// "Geral" (T28190, spec #28171) é o primeiro, como nos Ajustes do macOS: o idioma do app e, desde o T36876, o "Abrir ao
+// iniciar a sessão".
 export const SETTINGS_TOPICS = ["general", "appearance", "dictation", "notes", "meetings", "agent", "activity", "privacy", "about"] as const;
 export type SettingsTopic = (typeof SETTINGS_TOPICS)[number];
 
@@ -50,6 +51,7 @@ type ShortcutGroup = ShortcutDef["group"];
 /** Os blocos de Ajustes: cada um é uma seção de hoje (os atalhos, um bloco por grupo). */
 export const SETTINGS_BLOCKS = [
   "language",
+  "startup",
   "appearance",
   "appearanceText",
   "shortcuts:Ditado",
@@ -92,7 +94,8 @@ const tab = (id: string, label: TextKey, blocks: readonly SettingsBlock[]): Topi
 
 export const TOPIC_TABS: Record<SettingsTopic, readonly TopicTab[]> = {
   // Os assuntos de um grupo só mostram a barra com uma aba, para a tela ser igual em todo lugar (T31766).
-  general: [tab("language", "settings.tab.language", ["language"])],
+  // O idioma do app e o "Abrir ao iniciar a sessão" (T36876).
+  general: [tab("language", "settings.tab.language", ["language"]), tab("startup", "settings.tab.startup", ["startup"])],
   // O modo e os temas; o tamanho do texto, a fonte e o movimento.
   appearance: [tab("theme", "settings.tab.theme", ["appearance"]), tab("text", "settings.tab.text", ["appearanceText"])],
   // O microfone e o atalho Fn ficam nos Atalhos; o som, na Transcrição.

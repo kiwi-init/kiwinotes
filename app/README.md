@@ -186,6 +186,12 @@ KIWI_AGENT_UI_ONLY=aviso bun scripts/agent-ui-check.ts                 # a linha
 KIWI_FAKE_UPDATES='{"state":"downloading","version":"2026.11.3","done":39845888,"total":63963136}' bun run cli start --no-helper --data /tmp/kn-test
 ```
 
+**"Abrir ao iniciar a sessão" (T36876, issue #3)**: o headless nunca registra um item de início do macOS. O dele é falso e começa desligado; `KIWI_FAKE_LOGIN_ITEM` dá outro estado (`on`, `needsApproval`, `unavailable`, ou `fail`, em que ligar falha). Um build com `KIWI_DEBUG=1` também usa um falso. `bun scripts/login-item-check.ts` roda a linha de Ajustes › Geral › Início em cada estado e tira os prints:
+
+```sh
+KIWI_FAKE_LOGIN_ITEM=needsApproval bun run cli start --no-helper --data /tmp/kn-test
+```
+
 **O passo da primeira abertura (T20796, spec #20780)**: `KIWI_FAKE_SETUP` é o `{permissions, model}` em JSON que o `setup.status` mostra; o botão de uma permissão só a marca como dada, sem helper nem macOS. O headless não grava o `firstRun` sozinho: um `settings.json` com `"firstRun": "pending"` na pasta de dados mostra o passo no hub. `bun scripts/first-run-check.ts [pasta]` faz isso e tira os prints:
 
 ```sh

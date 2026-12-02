@@ -143,6 +143,9 @@ export const api = {
     about: () => invoke("app.about", {}),
     /** O idioma do app (1.104.0, spec #28171): a escolha, a língua de agora e a do macOS. */
     locale: () => invoke("app.locale", {}),
+    /** "Abrir ao iniciar a sessão" (1.119.0, T36876): o estado do item de início do macOS, e ligar ou desligar no clique. */
+    loginItem: () => invoke("app.loginItem", {}),
+    setLoginItem: (on: boolean) => invoke("app.setLoginItem", { on }),
     onLocaleChanged: (fn: (e: UiEvents["app.localeChanged"]) => void) => on("app.localeChanged", fn),
   },
   /** "Salvar diagnóstico" (T5350): o .txt sem texto nem áudio; no app, em ~/Downloads e no Finder. */

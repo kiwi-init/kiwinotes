@@ -51,7 +51,8 @@ let package = Package(
         // Exportar nota em PDF (T2684): um WKWebView fora da tela, sem janela, imprime o HTML que o app gera.
         .target(name: "KiwiExport"),
         // A notificação quando o agente espera uma resposta (spec #9839, T10525). Nunca pede a permissão sozinha.
-        .target(name: "KiwiNotify", linkerSettings: [.linkedFramework("UserNotifications")]),
+        // Também o "Abrir ao iniciar a sessão" (issue #3, T36876): o `SMAppService.mainApp` precisa do processo do app.
+        .target(name: "KiwiNotify", linkerSettings: [.linkedFramework("UserNotifications"), .linkedFramework("ServiceManagement")]),
         // The sidecar the Bun app starts with `--socket <path>`.
         .executableTarget(
             name: "kiwi-helper",

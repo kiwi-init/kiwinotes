@@ -24,8 +24,9 @@ import { stores } from "./stores.ts";
 import { installFileLog } from "./file-log.ts";
 import { AppUpdates, channelOf, updateMenuLabel, updatesView } from "./updates.ts";
 import { watchBusy } from "./slow-log.ts";
-import { appSlowLog, closeWindow, setupChanged, hubInView, openNotesFolderFromMenu, onIntroDone, onWindowClosed, openWindows, prepareHub, provideAbout, revealHub, startCatOverlay, startAgentVoice, startCatVoiceOutput, startCalendarAlerts, provideHubSection, provideOpenInHub, sendToWindow, homeChanged, showWindow, type WindowName } from "./windows.ts";
+import { appSlowLog, closeWindow, setupChanged, hubInView, openNotesFolderFromMenu, onIntroDone, onWindowClosed, openWindows, prepareHub, provideAbout, provideLoginItem, revealHub, startCatOverlay, startAgentVoice, startCatVoiceOutput, startCalendarAlerts, provideHubSection, provideOpenInHub, sendToWindow, homeChanged, showWindow, type WindowName } from "./windows.ts";
 import { loadNotices, NOTIFY_LIBRARY } from "./notices.ts";
+import { fakeLoginItem, loadLoginItem } from "./login-item.ts";
 
 // Um Kiwi Notes por vez (T992): antes do ícone da barra e do helper. Com o mesmo .app já de pé, este sai; um build
 // velho de pé é substituído. Com KIWI_DEBUG=1 nunca derruba outro.
@@ -65,6 +66,13 @@ const CALENDAR_SECTION: string = "calendar";
 // Os avisos do Calendário (spec #32129, T32156) saem pelas mesmas notificações, depois que o helper (o ditado) existe.
 const noticesLoaded = loadNotices(path.join(PATHS.VIEWS_FOLDER, "..", "bin", NOTIFY_LIBRARY), (m) => console.log(m));
 void noticesLoaded.then((notices) => stores.agent.attachNotice({ notices, inView: hubInView, show: () => openHub(), locale: () => mainLocale.get() }));
+// "Abrir ao iniciar a sessão" (issue #3, T36876): o `SMAppService.mainApp`, pela mesma dylib. Num build dos agentes
+// (`KIWI_DEBUG=1`), um item falso: nenhum clique pelo agent control registra um item de início no Mac de ninguém.
+if (process.env.KIWI_DEBUG === "1") {
+  provideLoginItem(fakeLoginItem("off", { onSet: (on) => console.log(`[debug] login item: set ${on} (fake, nothing registered)`) }));
+} else {
+  void loadLoginItem(path.join(PATHS.VIEWS_FOLDER, "..", "bin", NOTIFY_LIBRARY), (m) => console.log(m)).then(provideLoginItem);
+}
 Electrobun.events.on("notification-response", (e) => {
   // O clique num aviso do Calendário abre a aba dele.
   if (e.data.id.startsWith(CALENDAR_NOTICE_PREFIX) && e.data.action === "default") return openHub(isHubSection(CALENDAR_SECTION) ? CALENDAR_SECTION : undefined);

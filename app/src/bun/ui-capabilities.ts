@@ -35,6 +35,7 @@ import { type AppSettings, MAX_PINNED, type SettingsPatch,
 import { filePath, folderPath, notePath, VaultError } from "../notes/paths.ts";
 import type { CalendarCreate, CalendarDelete, CalendarDuplicate, CalendarUndo, CalendarUpdate } from "../shared/calendar.ts";
 import { DEFAULT_CLOCK, type SystemClock } from "../shared/system-clock.ts";
+import type { LoginItem } from "./login-item.ts";
 import { CalendarError, calendarService, type CalendarToday, type CalendarVault } from "./calendar.ts";
 import { type AttachmentData, type Attachments, attachmentsFolder,
 } from "../notes/attachments.ts";
@@ -158,6 +159,11 @@ export interface CapabilityDeps {
   systemClock?(): SystemClock;
   /** O "hoje" do Calendário, `AAAA-MM-DD`. Sem isto (o app), o relógio; o headless fixa com `KIWI_TODAY` (T35893). */
   calendarToday?: CalendarToday;
+  /**
+   * "Abrir ao iniciar a sessão" (1.119.0, T36876): o item de início do macOS. No app, o `SMAppService.mainApp` pela dylib;
+   * no headless e nos builds dos agentes, um falso. Sem isto (testes), `unavailable` e nada a ligar.
+   */
+  loginItem?: LoginItem;
   /** O idioma do app mudou (1.104.0): o `app.localeChanged` para todas as janelas. Sem isto (testes), nada. */
   localeChanged?(locale: AppLocale): void;
   /** "Salvar diagnóstico" (T5350). Sem isto (testes), o `diagnostics.save` dá E_NO_DIAGNOSTICS. */
@@ -986,6 +992,20 @@ export function uiCapabilities(deps: CapabilityDeps,
     "app.clock": (args) => {
       noArgs(args, "app.clock");
       return deps.systemClock?.() ?? DEFAULT_CLOCK;
+    },
+    "app.loginItem": (args) => {
+      noArgs(args, "app.loginItem");
+      return { state: deps.loginItem?.state() ?? "unavailable" };
+    },
+    "app.setLoginItem": (args) => {
+      const a = object(args, "app.setLoginItem");
+      if (Object.keys(a).some((k) => k !== "on") || typeof a.on !== "boolean") throw bad("app.setLoginItem: on must be true or false");
+      if (!deps.loginItem) return { state: "unavailable" };
+      try {
+        return { state: deps.loginItem.set(a.on) };
+      } catch (e) {
+        throw new CapabilityError("E_LOGIN_ITEM", e instanceof Error ? e.message : String(e));
+      }
     },
     "diagnostics.save": async (args) => {
       noArgs(args, "diagnostics.save");
