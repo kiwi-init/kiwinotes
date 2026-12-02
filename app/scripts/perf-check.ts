@@ -11,7 +11,7 @@
 //    helper, fora daqui), e o save depois.
 // As metas estão em `GOALS`.
 //
-//   bun scripts/perf-check.ts [--notes N] [--folders N] [--files N] [--keys N] [--idle S] [--settlemax S] [--no-limits]
+//   bun scripts/perf-check.ts [--notes N] [--folders N] [--files N] [--keys N] [--idle S] [--settlemax S] [--opens N] [--no-limits]
 //
 // `--no-limits` só mede (os números de antes). Sai com exit 1 se alguma meta não bateu. Pesado (escreve 150 mil
 // arquivos num tmp): pegue `kiwi lock bench` antes.
@@ -36,6 +36,8 @@ const IDLE_S = arg("idle", 10);
 const BIG_FOLDER = arg("bigfolder", 5000);
 /** Quanto esperar, depois de abrir as Notas, antes de medir o parado (s). */
 const SETTLE_S = arg("settle", 3);
+/** Quantas vezes abrir as Notas; a meta julga a mediana (#548). */
+const NOTES_OPENS = arg("opens", 3);
 /** O prazo das passadas em segundo plano depois de indexar (s); passado, o check falha (issue #542). */
 const SETTLE_MAX_S = arg("settlemax", 300);
 /**
@@ -289,17 +291,28 @@ try {
   const idleClosed = await cpuPercent(pid, IDLE_S);
   console.log(`1a. o Bun parado, hub fechado: ${idleClosed.toFixed(1)} % de CPU em ${IDLE_S} s`);
 
-  const to = performance.now();
-  const w = await openWindow(browser, ctx, { window: "hub", scale: 1, theme: "light", width: 1100, height: 800, motion: true, browser: "webkit", query: { section: "notes" }, init: EDITOR_AT }, 60000);
+  // A meta (#548): o app, no relógio da página: da navegação ao editor, mais do clique à árvore pintada. Abre
+  // `NOTES_OPENS` vezes e julga a mediana: um soluço da máquina numa abertura (o editor em 928 ms com a mediana em ~470,
+  // na revisão do T36960) não reprova, e uma regressão de verdade sobe a mediana. A última janela segue para os passos
+  // seguintes.
+  const opens: number[] = [];
+  let w: Awaited<ReturnType<typeof openWindow>> | undefined;
+  for (let i = 0; i < NOTES_OPENS; i++) {
+    await w?.close();
+    const to = performance.now();
+    w = await openWindow(browser, ctx, { window: "hub", scale: 1, theme: "light", width: 1100, height: 800, motion: true, browser: "webkit", query: { section: "notes" }, init: EDITOR_AT }, 60000);
+    await w.page.waitForSelector(".cm-content", { timeout: 60000 });
+    const editorAt = await w.page.evaluate(() => (window as unknown as { __kiwiEditorAt?: number }).__kiwiEditorAt ?? NaN);
+    assert.ok(Number.isFinite(editorAt), "a página não marcou o editor");
+    // A árvore (spec #13664): ela fica no popover do botão do topo; abre e espera as pastas.
+    const treeMs = await clickToPaint(w.page, ".kn-crumb-bt", '.kn-side-item[data-kind="folder"]');
+    opens.push(editorAt + treeMs);
+    console.log(`   abrir o hub nas Notas (${i + 1}/${NOTES_OPENS}): o editor em ${editorAt.toFixed(0)} ms da navegação, a árvore ${treeMs.toFixed(0)} ms depois do clique: ${(editorAt + treeMs).toFixed(0)} ms (com o roteiro: ${(performance.now() - to).toFixed(0)} ms)`);
+  }
+  assert.ok(w);
   const p = w.page;
-  await p.waitForSelector(".cm-content", { timeout: 60000 });
-  const editorAt = await p.evaluate(() => (window as unknown as { __kiwiEditorAt?: number }).__kiwiEditorAt ?? NaN);
-  assert.ok(Number.isFinite(editorAt), "a página não marcou o editor");
-  // A árvore (spec #13664): ela fica no popover do botão do topo; abre e espera as pastas.
-  const treeMs = await clickToPaint(p, ".kn-crumb-bt", '.kn-side-item[data-kind="folder"]');
-  // A meta (#548): o app, no relógio da página: da navegação ao editor, mais do clique à árvore pintada.
-  const notesOpen = editorAt + treeMs;
-  console.log(`   abrir o hub nas Notas: o editor em ${editorAt.toFixed(0)} ms da navegação, a árvore ${treeMs.toFixed(0)} ms depois do clique: ${notesOpen.toFixed(0)} ms (com o roteiro: ${(performance.now() - to).toFixed(0)} ms); chamadas: ${JSON.stringify(w.report.invokes)}`);
+  const notesOpen = median(opens);
+  console.log(`   abrir as Notas, a mediana de ${NOTES_OPENS}: ${notesOpen.toFixed(0)} ms; chamadas da última: ${JSON.stringify(w.report.invokes)}`);
   // Com `--bigfolder 0`, sem a pasta grande nem os cliques: o mesmo cofre e os mesmos passos da main (para comparar).
   let plainFolder = 0;
   let bigFolder = 0;
@@ -372,7 +385,7 @@ try {
   await w.close();
 
   if (LIMITS) {
-    goal("abrir as Notas até a árvore", notesOpen, GOALS.notesOpen, "ms");
+    goal(`abrir as Notas até a árvore (mediana de ${NOTES_OPENS})`, notesOpen, GOALS.notesOpen, "ms");
     if (BIG_FOLDER > 0) goal(`abrir a pasta com ${BIG_FOLDER} arquivos`, bigFolder, GOALS.bigFolder, "ms");
     if (judged) goal("CPU das passadas depois de indexar", settled.cpu, GOALS.backgroundCpu, "%");
     goal("CPU parado, hub fechado", idleClosed, GOALS.idleCpu, "%");
