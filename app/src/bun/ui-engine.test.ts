@@ -105,7 +105,7 @@ const notesStub = {
 function fakeDeps() {
   const calls: string[] = [];
   const copied: string[] = [];
-  const settings: AppSettings = { shortcuts: { ...DEFAULT_SHORTCUTS }, notesShortcut: "control+option+n", pinned: [], appearance: { ...DEFAULT_APPEARANCE }, templatesFolder: "Modelos", dailyFolder: "Diário", attachmentsFolder: "Anexos", ocr: true, semanticSearch: true, checkUpdates: true, trayIcon: "waves", language: "auto", savedSearches: [], microphone: "auto", showExtensions: false, cues: true, preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, meetings: { ...DEFAULT_MEETING_SETTINGS }, noteWidth: 760, agent: DEFAULT_AGENT_SETTINGS, kiwicat: { show: true, overlay: true, cor: "prisma-original", posicao: "center", tamanho: 1, voz: "en-a" }, firstRun: "done" };
+  const settings: AppSettings = { shortcuts: { ...DEFAULT_SHORTCUTS }, notesShortcut: "control+option+n", pinned: [], appearance: { ...DEFAULT_APPEARANCE }, templatesFolder: "Modelos", dailyFolder: "Diário", attachmentsFolder: "Anexos", ocr: true, semanticSearch: true, checkUpdates: true, trayIcon: "waves", language: "auto", savedSearches: [], microphone: "auto", showExtensions: false, cues: true, preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, googleTtsVoice: "Aoede", meetings: { ...DEFAULT_MEETING_SETTINGS }, noteWidth: 760, agent: DEFAULT_AGENT_SETTINGS, kiwicat: { show: true, overlay: true, cor: "prisma-original", posicao: "center", tamanho: 1, voz: "en-a" }, firstRun: "done" };
   let t = 0;
   return {
     calls,
@@ -295,7 +295,7 @@ describe("contrato 1.0.0 (T1192)", () => {
     const call = (cap: string, args: unknown) => directInvoke(caps, cap, args);
     expect((await call("settings.get", {})) as { value: AppSettings }).toMatchObject({ value: { catVoiceProvider: "local", elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" } });
     for (const args of [
-      { catVoiceProvider: "google" }, { catVoiceProvider: true }, { catVoiceProvider: null },
+      { catVoiceProvider: "nuvem" }, { catVoiceProvider: true }, { catVoiceProvider: null },
       { elevenLabsVoiceId: "" }, { elevenLabsVoiceId: "voz/../x" }, { elevenLabsVoiceId: "a b" }, { elevenLabsVoiceId: "x".repeat(65) }, { elevenLabsVoiceId: 1 },
       { elevenLabsModel: "eleven_v5" }, { elevenLabsModel: "" }, { elevenLabsModel: null },
     ])

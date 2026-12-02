@@ -15,6 +15,7 @@
 
 import { MARKER, SecretGuard } from "../guardrail/filter.ts";
 import { type CatVoiceProvider, ELEVENLABS_REASONS, type ElevenLabsModel, type ElevenLabsReason } from "../shared/elevenlabs.ts";
+import { type GoogleTtsReason, isGoogleTtsReason } from "../shared/google-tts.ts";
 import type { SinteseFala } from "./voice-process.ts";
 
 export const ELEVENLABS_BASE_URL = "https://api.elevenlabs.io";
@@ -173,14 +174,24 @@ export interface ElevenLabsFallback {
   reason: ElevenLabsReason;
   at: string;
 }
+/** A última queda do Google Cloud TTS para a voz local (spec #36976): o motivo e quando (ISO). */
+export interface GoogleTtsFallback {
+  reason: GoogleTtsReason;
+  at: string;
+}
 
 export interface SinteseComQuedaOpts {
   local: SinteseFala;
+  /** O ElevenLabs. */
   nuvem: SinteseFala;
+  /** O Google Cloud TTS (spec #36976). Sem ele, o provedor `google` fala com a local. */
+  google?: SinteseFala;
   /** O provedor de agora, das settings: lido no começo de cada fala. */
   provedor(): Promise<CatVoiceProvider>;
   /** O motivo de a voz ter caído para a local, para a UI (uma linha discreta); `null` quando o ElevenLabs voltou. */
   aviso(reason: ElevenLabsReason | null): void;
+  /** O mesmo do `aviso`, para o Google. */
+  avisoGoogle?(reason: GoogleTtsReason | null): void;
   log?(m: string): void;
   now?(): Date;
 }
@@ -189,18 +200,38 @@ export function reasonOfError(e: unknown): ElevenLabsReason {
   return e instanceof ElevenLabsError ? e.reason : "unknown";
 }
 
+/** O motivo de uma falha do provedor do Google (o `.reason` do `GoogleTtsError`), ou `unknown`. */
+export function googleReasonOfError(e: unknown): GoogleTtsReason {
+  const r = (e as { reason?: unknown } | null)?.reason;
+  return isGoogleTtsReason(r) ? r : "unknown";
+}
+
+type Nuvem = "elevenlabs" | "google";
+
 /**
- * A voz do Kiwi com a escolha da pessoa: a local, ou o ElevenLabs com a queda para a local. A escolha vale por fala (o
- * `signal` do turno, o mesmo em todas as frases dele), e uma falha passa o resto da fala para a local.
+ * A voz do Kiwi com a escolha da pessoa: a local, ou uma voz da nuvem (o ElevenLabs ou o Google) com a queda para a
+ * local. A escolha vale por fala (o `signal` do turno, o mesmo em todas as frases dele), e uma falha passa o resto da
+ * fala para a local. Cada nuvem tem a própria última queda: o motivo de uma não aparece nos Ajustes da outra.
  */
-export function sinteseComQueda(o: SinteseComQuedaOpts): SinteseFala & { lastFallback(): ElevenLabsFallback | null } {
-  const falas = new WeakMap<AbortSignal, Promise<{ nuvem: boolean }>>();
+export function sinteseComQueda(
+  o: SinteseComQuedaOpts,
+): SinteseFala & { lastFallback(): ElevenLabsFallback | null; lastGoogleFallback(): GoogleTtsFallback | null } {
+  const falas = new WeakMap<AbortSignal, Promise<{ nuvem: Nuvem | null }>>();
   let ultima: ElevenLabsFallback | null = null;
+  let ultimaGoogle: GoogleTtsFallback | null = null;
+  const at = () => (o.now?.() ?? new Date()).toISOString();
   const avisar = (r: ElevenLabsReason | null) => {
     if (r === (ultima?.reason ?? null)) return;
-    ultima = r ? { reason: r, at: (o.now?.() ?? new Date()).toISOString() } : null;
+    ultima = r ? { reason: r, at: at() } : null;
     try {
       o.aviso(r);
+    } catch {}
+  };
+  const avisarGoogle = (r: GoogleTtsReason | null) => {
+    if (r === (ultimaGoogle?.reason ?? null)) return;
+    ultimaGoogle = r ? { reason: r, at: at() } : null;
+    try {
+      o.avisoGoogle?.(r);
     } catch {}
   };
 
@@ -208,8 +239,8 @@ export function sinteseComQueda(o: SinteseComQuedaOpts): SinteseFala & { lastFal
     let f = falas.get(signal);
     if (!f) {
       f = o.provedor().then(
-        (p) => ({ nuvem: p === "elevenlabs" }),
-        () => ({ nuvem: false }),
+        (p): { nuvem: Nuvem | null } => ({ nuvem: p === "elevenlabs" ? "elevenlabs" : p === "google" && o.google ? "google" : null }),
+        () => ({ nuvem: null }),
       );
       falas.set(signal, f);
     }
@@ -219,24 +250,32 @@ export function sinteseComQueda(o: SinteseComQuedaOpts): SinteseFala & { lastFal
   async function* sintetizar(frase: string, signal: AbortSignal): AsyncGenerator<Int16Array> {
     const estado = await fala(signal);
     if (signal.aborted) return;
-    if (!estado.nuvem) {
+    const nuvem = estado.nuvem;
+    if (!nuvem) {
       yield* o.local.sintetizar(frase, signal);
       return;
     }
+    const google = nuvem === "google";
     let tocou = false;
     try {
-      for await (const pcm of o.nuvem.sintetizar(frase, signal)) {
+      for await (const pcm of (google ? o.google! : o.nuvem).sintetizar(frase, signal)) {
         tocou = true;
         yield pcm;
       }
-      if (!signal.aborted) avisar(null);
+      if (!signal.aborted) google ? avisarGoogle(null) : avisar(null);
       return;
     } catch (e) {
       if (signal.aborted) return;
-      const reason = reasonOfError(e);
-      o.log?.(`elevenlabs: ${reason}; a voz local segue esta fala`);
-      estado.nuvem = false;
-      avisar(reason);
+      estado.nuvem = null;
+      if (google) {
+        const reason = googleReasonOfError(e);
+        o.log?.(`google-tts: ${reason}; a voz local segue esta fala`);
+        avisarGoogle(reason);
+      } else {
+        const reason = reasonOfError(e);
+        o.log?.(`elevenlabs: ${reason}; a voz local segue esta fala`);
+        avisar(reason);
+      }
       // Uma frase que já tocou em parte não recomeça na outra voz: a local segue da próxima.
       if (tocou) return;
     }
@@ -246,5 +285,6 @@ export function sinteseComQueda(o: SinteseComQuedaOpts): SinteseFala & { lastFal
   return {
     sintetizar,
     lastFallback: () => ultima,
+    lastGoogleFallback: () => ultimaGoogle,
   };
 }

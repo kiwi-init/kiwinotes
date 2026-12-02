@@ -35,6 +35,7 @@ import { remoteImageUrl } from "../notes/remote-image.ts";
 import { type AudioInput, type AudioInputs, type MicInUse, type MicrophoneChoice, microphoneUid } from "../shared/microphone.ts";
 import { envSystemLanguages } from "../bun/system-language.ts";
 import { mainLocale } from "../bun/locale.ts";
+import { googleTtsLanguage } from "../shared/google-tts.ts";
 import { appLocale } from "../shared/i18n/index.ts";
 
 /** A imagem de fora do headless (um quadrado azul de 16 px): o roteiro testa o caminho do clique sem rede. */
@@ -196,6 +197,11 @@ export async function startHeadless(o: HeadlessOptions): Promise<{ stop(): Promi
   // A voz pelo ElevenLabs de mentira (T31628): `KIWI_FAKE_ELEVENLABS` é o estado dos Ajustes. Sem ela, o headless não tem
   // ElevenLabs: ele nunca usa o Keychain nem a rede.
   const elevenLabs = process.env.KIWI_FAKE_ELEVENLABS ? (await import("./fake-elevenlabs.ts")).fakeElevenLabs(process.env.KIWI_FAKE_ELEVENLABS) : undefined;
+  // O Google Cloud TTS de mentira (T37000, spec #36976): `KIWI_FAKE_GOOGLE_TTS` é o estado dos Ajustes, na língua do app.
+  // Sem ela, o headless não tem o Google: nunca o Keychain nem a rede.
+  const googleTts = process.env.KIWI_FAKE_GOOGLE_TTS
+    ? (await import("./fake-google-tts.ts")).fakeGoogleTts(process.env.KIWI_FAKE_GOOGLE_TTS, () => googleTtsLanguage(mainLocale.get()))
+    : undefined;
   const appearance = process.env.KIWI_FAKE_UI ? (await import("./fake-ui.ts")).fakeAppearance(process.env.KIWI_FAKE_UI) : undefined;
   const capabilities = uiCapabilities({
     about,
@@ -244,6 +250,7 @@ export async function startHeadless(o: HeadlessOptions): Promise<{ stop(): Promi
       return { catVoice: pair.model, catVoicePreview: createCatVoicePreview(pair, { saida: saidaMuda() }) };
     })()),
     elevenLabs,
+    googleTts,
     ocr: stores.ocr,
     textIndex: stores.textIndex,
     semanticEngine: stores.semantic,

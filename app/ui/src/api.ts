@@ -79,6 +79,14 @@ export const api = {
     deleteKey: () => invoke("elevenLabs.deleteKey", {}),
     test: () => invoke("elevenLabs.test", {}),
   },
+  /** A voz do Kiwi pelo Google Cloud TTS (T37000): a chave vai ao Keychain e nunca volta; a UI só sabe se há uma. */
+  googleTts: {
+    status: () => invoke("googleTts.status", {}),
+    setKey: (key: string) => invoke("googleTts.setKey", { key }),
+    deleteKey: () => invoke("googleTts.deleteKey", {}),
+    voices: () => invoke("googleTts.voices", {}),
+    test: () => invoke("googleTts.test", {}),
+  },
   dictionary: {
     get: () => invoke("dictionary.get", {}),
     set: (terms: UiCapabilities["dictionary.set"]["args"]["terms"]) => invoke("dictionary.set", { terms }),
