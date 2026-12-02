@@ -156,10 +156,12 @@ async function resize(p: Page, width: number) {
 }
 /**
  * A aba Voz numa janela estreita (revisão #37436): em cada linha, o controle não passa por cima do texto, não sai do
- * cartão, e o texto tem largura de leitura (≥ 160 px), nunca uma coluna de palavras soltas. Volta aos 900 px no fim.
+ * cartão, e o texto tem largura de leitura (≥ 160 px), nunca uma coluna de palavras soltas. Nenhum botão, campo ou
+ * seletor corta o próprio texto, e o realce do "Local | ElevenLabs | Google Cloud" fica em cima da opção escolhida,
+ * também depois de a janela mudar de largura. Termina nos 900 px, conferidos do mesmo jeito.
  */
 async function rowsFit(p: Page, what: string) {
-  for (const width of [400, 520]) {
+  for (const width of [400, 520, 900]) {
     await resize(p, width);
     const rows = await p.evaluate((sel) => {
       const box = (r: DOMRect) => ({ l: r.left, r: r.right, t: r.top, b: r.bottom });
@@ -173,7 +175,14 @@ async function rowsFit(p: Page, what: string) {
           const ctl = rects.length
             ? { l: Math.min(...rects.map((x) => x.left)), r: Math.max(...rects.map((x) => x.right)), t: Math.min(...rects.map((x) => x.top)), b: Math.max(...rects.map((x) => x.bottom)) }
             : null;
-          return { label: text.querySelector(".kn-row-label")?.textContent ?? "", text: box(text.getBoundingClientRect()), card: box(card), ctl, spill: text.scrollWidth - text.clientWidth };
+          const cut = parts
+            .filter((c): c is HTMLElement => c instanceof HTMLElement && c.matches("button, input, select") && c.getClientRects().length > 0)
+            .filter((c) => c.scrollWidth - c.clientWidth > 1 || c.scrollHeight - c.clientHeight > 1)
+            .map((c) => c.textContent || c.getAttribute("aria-label") || c.tagName);
+          const pillEl = r.querySelector<HTMLElement>(".kn-segmented-pill");
+          const on = r.querySelector<HTMLElement>('.kn-segmented button[aria-checked="true"]');
+          const pill = pillEl && on ? { pill: box(pillEl.getBoundingClientRect()), on: box(on.getBoundingClientRect()), name: on.textContent } : null;
+          return { label: text.querySelector(".kn-row-label")?.textContent ?? "", text: box(text.getBoundingClientRect()), card: box(card), ctl, spill: text.scrollWidth - text.clientWidth, cut, pill };
         });
     }, panel);
     assert.ok(rows.length >= 5, `${what} a ${width} px: só ${rows.length} linhas`);
@@ -185,9 +194,13 @@ async function rowsFit(p: Page, what: string) {
       const over = x.ctl.l < x.text.r - 1 && x.ctl.r > x.text.l + 1 && x.ctl.t < x.text.b - 1 && x.ctl.b > x.text.t + 1;
       assert.ok(!over, `${at}: o controle por cima do texto ${JSON.stringify({ text: x.text, ctl: x.ctl })}`);
       assert.ok(x.ctl.l >= x.card.l - 0.5 && x.ctl.r <= x.card.r + 0.5, `${at}: o controle sai do cartão ${JSON.stringify({ card: x.card, ctl: x.ctl })}`);
+      assert.deepEqual(x.cut, [], `${at}: controles que cortam o próprio texto`);
+      if (x.pill) {
+        const off = Math.max(...(["l", "r", "t", "b"] as const).map((k) => Math.abs(x.pill!.pill[k] - x.pill!.on[k])));
+        assert.ok(off <= 1, `${at}: o realce fora de "${x.pill.name}" (${Math.round(off)} px) ${JSON.stringify(x.pill)}`);
+      }
     }
   }
-  await resize(p, 900);
 }
 
 const browser = await webkit.launch({ headless: true });
