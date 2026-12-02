@@ -145,6 +145,11 @@ export interface TextIndexOptions {
   /** O que uma busca lê no total e por arquivo (testes usam menos). */
   readTotal?: number;
   readFile?: number;
+  /**
+   * Coleta o lixo do heap onde o índice roda, no fim de cada passada inteira (`sync`), antes do `idle()` (T37462). O
+   * padrão é um `Bun.gc(true)`; os testes contam as chamadas.
+   */
+  collect?(): void;
 }
 
 interface FileRow {
@@ -214,7 +219,7 @@ export class TextIndex {
   private wake: (() => void) | null = null;
   private gateWait: Promise<void> | null = null;
   /** O que a sessão fez (o teste da 2ª abertura e a medição). */
-  readonly stats = { read: 0, nameOnly: 0, removed: 0, skipped: 0, batches: 0, maxBatchText: 0, overCap: 0, alone: 0, docs: 0 };
+  readonly stats = { read: 0, nameOnly: 0, removed: 0, skipped: 0, batches: 0, maxBatchText: 0, overCap: 0, alone: 0, docs: 0, collects: 0 };
   /** Os bytes que a última busca leu do disco (o teste do orçamento). */
   lastSearchBytes = 0;
 
@@ -290,8 +295,25 @@ export class TextIndex {
       } finally {
         await this.drainSaved();
         this.syncing--;
+        this.collect();
       }
     });
+  }
+
+  /**
+   * O lixo da passada sai agora, não quando o GC do JSC decidir (T37462). A 1ª passada num cofre de 150 mil arquivos
+   * deixa o heap cheio (a lista, o texto lido, as linhas do banco), e o coletor passava por ele uns segundos depois,
+   * com ~65 ms de CPU no worker, já com o app parado. Coletado aqui, o heap volta logo (~140 MB de RSS a menos) e o
+   * custo fica na passada. Só no `sync`, uma vez por abertura: os avisos do watcher são pequenos.
+   */
+  private collect() {
+    if (this.closed) return;
+    this.stats.collects++;
+    try {
+      (this.o.collect ?? (() => Bun.gc(true)))();
+    } catch (e) {
+      console.warn("[text-index] collect:", e instanceof Error ? e.message : e);
+    }
   }
 
   /** A passada: tira o que saiu e indexa o que é novo ou mudou, com o portão antes de cada lote. */

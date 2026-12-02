@@ -21,7 +21,7 @@ import type { VaultFile } from "./vault.ts";
 export type TextIndexApi = Pick<TextIndex, "sync" | "update" | "search" | "idle" | "close" | "destroy">;
 
 /** As opções que vão ao worker: as do `TextIndex`, sem a função da pausa (`pauseMs: 0` é sem pausa, nos testes). */
-export type WorkerOptions = Omit<TextIndexOptions, "pause" | "gate">;
+export type WorkerOptions = Omit<TextIndexOptions, "pause" | "gate" | "collect">;
 
 export type WorkerRequest = { id: number } & (
   | { op: "init"; options: WorkerOptions; pauseMs?: number; gated?: boolean }
@@ -82,12 +82,18 @@ export class TextIndexWorker implements TextIndexApi {
   private closed = false;
   /** Quantos workers abriram (o teste da queda). */
   starts = 0;
+  /** Quantas vezes o main coletou o lixo de uma passada (o teste). */
+  collects = 0;
+  /** A última passada (`sync`) com a coleta do main: o `idle()` espera por ela. */
+  private passing: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly o: WorkerOptions,
     private readonly script: string,
     private readonly pauseMs?: number,
     private readonly gate?: IndexGate,
+    /** A coleta do heap do main no fim de uma passada (T37462); o padrão é um `Bun.gc(true)`. */
+    private readonly collect: () => void = () => Bun.gc(true),
   ) {}
 
   private worker(): Worker {
@@ -151,7 +157,20 @@ export class TextIndexWorker implements TextIndexApi {
   sync(files: Iterable<VaultFile>): Promise<void> {
     if (this.closed) return Promise.resolve();
     const json = JSON.stringify(Array.isArray(files) ? files : [...files], ["path", "size", "mtime"]);
-    return this.call({ op: "sync", json }).then(() => {}, log);
+    // O worker coleta o heap dele no fim da passada; o main, o seu: a lista de arquivos, o JSON dela e o que a abertura
+    // da pasta deixou. Sem isso, o GC do JSC passava pelo main uns segundos depois (~150 ms de CPU, com o app parado), e
+    // o "CPU parado" do perf-check às vezes passava da meta (T37462). Um GC cheio aqui prende o main ~40 ms, uma vez.
+    const pass = this.call({ op: "sync", json }).then(() => {}, log).then(() => {
+      if (this.closed) return;
+      this.collects++;
+      try {
+        this.collect();
+      } catch (e) {
+        log(e);
+      }
+    });
+    this.passing = pass;
+    return pass;
   }
 
   update(paths: readonly string[], stat: (p: string) => VaultFile | undefined): Promise<void> {
@@ -182,6 +201,7 @@ export class TextIndexWorker implements TextIndexApi {
   async idle(): Promise<void> {
     if (!this.w || this.closed) return;
     await this.call({ op: "idle" }).catch(log);
+    await this.passing;
   }
 
   /** O que o worker fez e o heap dele (a medição e os testes). */

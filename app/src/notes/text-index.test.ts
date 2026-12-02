@@ -539,3 +539,21 @@ describe("o ritmo e o portão (spec #24228, T24286)", () => {
     expect(isBuildOutput("projeto/vendor/lib.py")).toBe(true);
   });
 });
+
+describe("o lixo da passada (T37462)", () => {
+  test("a passada inteira coleta o heap uma vez, no fim e antes do idle; os avisos do watcher não", async () => {
+    const f = folder({ "Feira/a.txt": "abacaxi", "Feira/b.log": "caju" });
+    const seen: number[] = [];
+    const t: TextIndex = new TextIndex({ root: f.root, dir: path.join(f.base, "dados", "text-index"), pause: async () => {}, collect: () => seen.push(t.stats.read) });
+    open.push(t);
+    void t.sync(f.all());
+    await t.idle();
+    // Depois de ler os dois, e o `idle()` já espera por ela (o "parado" do perf-check vem depois do idle).
+    expect(seen).toEqual([2]);
+    writeFileSync(path.join(f.root, "Feira/a.txt"), "abacaxi maduro");
+    await t.update(["Feira/a.txt"], f.stat);
+    await t.idle();
+    expect(seen).toEqual([2]);
+    expect(t.stats.collects).toBe(1);
+  });
+});
