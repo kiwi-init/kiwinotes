@@ -38,6 +38,16 @@ final class Helper {
     private var agentGate = AgentMicGate()
     /// The agent's transcription is under way; Esc now drops it (`agentDropped`), and nothing is sent.
     private var agentTranscribing = false
+    /// L22 (issue #4): the live text in the pill. `KIWI_LIVE_TEXT=off` turns it off (to measure without it).
+    private let liveTextOn = ProcessInfo.processInfo.environment["KIWI_LIVE_TEXT"] != "off"
+    private var liveText = LiveText()
+    private var liveTimer: Timer?
+    /// Bumped at each start and stop: a decode that ends after its recording did is dropped.
+    private var liveGeneration = 0
+    /// The decode running now (one at a time). The final transcription waits for it: the model takes one at a time.
+    private var liveDecode: Task<Void, Never>?
+    /// Final transcriptions under way: no live decode meanwhile (a dictation right after another).
+    private var sttRunning = 0
     private var agentDropped = false
     /// The app says the agent is busy with a request: the Control doesn't start listening (one request at a time).
     private var agentBusy = false
@@ -212,6 +222,7 @@ final class Helper {
         }
         audio.onLost = { [weak self] code, samples in
             guard let self else { return }
+            self.stopLiveText()
             self.media.end()
             let target = self.recordingTarget ?? .dictation
             if target == .agent { self.agentGate.reset() }
@@ -719,6 +730,7 @@ final class Helper {
             return code
         }
         recordingStartedAt = ProcessInfo.processInfo.systemUptime
+        startLiveText { [audio] in audio.recorded($0) }
         // Sound before the engine is up is lost (the first syllable); this shows how long that is.
         let startMs = Int(((recordingStartedAt! - t0) * 1000).rounded())
         emit("log", ["level": "info", "message": "mic: engine started in \(startMs) ms"])
@@ -770,6 +782,7 @@ final class Helper {
             emit("agent.record.stopping", ["mode": mode])
             catOverlayVoice(nil)
         } else {
+            stopLiveText()
             overlay.set(.processing)
         }
         audio.stop(after: AudioCapture.releaseTail) { [weak self] samples in
@@ -781,6 +794,7 @@ final class Helper {
     private func finishRecording(_ samples: [Float], reason: String, mode: String, lost: String? = nil, releasedAt: TimeInterval? = nil) {
         if recordingTarget == .agent { return finishAgentRecording(samples, reason: reason, mode: mode, lost: lost, releasedAt: releasedAt) }
         recordingTarget = nil
+        stopLiveText()
         media.end()
         // T5833: o mic já fechou e a mídia já voltou (L8): o som de fim. O `debug.transcribe` não grava.
         if reason != "debug" { cues.playEnd() }
@@ -822,10 +836,16 @@ final class Helper {
         agentTranscribing = true
         agentDropped = false
         let previous = sttChain
+        let live = liveDecode
+        sttRunning += 1
         sttChain = Task { @MainActor [weak self] in
             await previous?.value
+            await live?.value // L22: the model takes one decode at a time
             guard let self else { return }
-            defer { self.agentTranscribing = false }
+            defer {
+                self.agentTranscribing = false
+                self.sttRunning -= 1
+            }
             do {
                 let (output, engine) = try await self.recognize(samples)
                 // Esc during the transcription: the text is dropped here, and nothing is sent.
@@ -847,9 +867,13 @@ final class Helper {
         // From the key let go, tail included (T5456): the person waits from there.
         let stoppedAt = releasedAt ?? ProcessInfo.processInfo.systemUptime
         let previous = sttChain
+        let live = liveDecode
+        sttRunning += 1
         sttChain = Task { @MainActor [weak self] in
             await previous?.value
+            await live?.value // L22: the model takes one decode at a time
             guard let self else { return }
+            defer { self.sttRunning -= 1 }
             do {
                 let (output, engine) = try await self.recognize(samples)
                 var fields: [String: Any] = [
@@ -900,6 +924,50 @@ final class Helper {
         return (try await stt.transcribe(samples), "parakeet")
     }
 
+    // MARK: L22: the live text (issue #4)
+
+    /// The samples recorded so far: `range` gets the count and says which part to take (nil: none now).
+    typealias LiveSource = (_ range: (Int) -> Range<Int>?) -> (samples: [Float], total: Int)?
+
+    /// Starts the live text of the dictation that just started: a check every 0.1 s, a decode when `LiveText` says.
+    private func startLiveText(_ source: @escaping LiveSource) {
+        stopLiveText()
+        guard liveTextOn else { return }
+        liveText = LiveText(sampleRate: AudioCapture.sampleRate)
+        let generation = liveGeneration
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in self?.liveTick(generation, source) }
+        RunLoop.main.add(timer, forMode: .common)
+        liveTimer = timer
+    }
+
+    private func stopLiveText() {
+        liveGeneration += 1
+        liveTimer?.invalidate()
+        liveTimer = nil
+    }
+
+    private func liveTick(_ generation: Int, _ source: LiveSource) {
+        guard generation == liveGeneration, recordingTarget == .dictation else { return stopLiveText() }
+        let now = ProcessInfo.processInfo.systemUptime
+        let busy = liveDecode != nil || sttRunning > 0
+        var plan: Range<Int>?
+        guard let got = source({ total in
+            plan = self.liveText.next(total: total, now: now, busy: busy)
+            return plan
+        }), let plan else { return }
+        let cut = plan.lowerBound > 0
+        let stt = stt
+        let samples = got.samples
+        liveDecode = Task { @MainActor [weak self] in
+            let raw = await stt.preview(samples)
+            guard let self else { return }
+            self.liveDecode = nil
+            guard generation == self.liveGeneration, let raw, let text = self.liveText.decoded(raw, cut: cut) else { return }
+            self.emit("transcript.partial", ["text": text])
+            self.overlay.setLive(text)
+        }
+    }
+
     private func cancelRecording(reason: String) {
         guard audio.isRecording else { return }
         if recordingTarget == .agent {
@@ -917,6 +985,7 @@ final class Helper {
             return
         }
         recordingTarget = nil
+        stopLiveText()
         _ = audio.stop()
         media.end()
         cues.playEnd() // T5833: cancelar também termina a gravação, com o mic fechado e a mídia de volta
@@ -1371,7 +1440,8 @@ final class Helper {
     /// be tested end to end without the mic. Synthetic audio only (`say`).
     private func debugTranscribe(_ id: String?, _ message: InboundMessage) {
         guard let path = message.string("path") else { return reply(id, ok: false, error: "invalid_value") }
-        if let error = Rules.recordStart(isRecording: audio.isRecording) { return reply(id, ok: false, error: error) }
+        // A realtime one still playing counts as a recording (L22).
+        if let error = Rules.recordStart(isRecording: audio.isRecording || recordingTarget != nil) { return reply(id, ok: false, error: error) }
         let samples: [Float]
         do {
             samples = try AudioFile.samples16k(URL(fileURLWithPath: (path as NSString).expandingTildeInPath))
@@ -1404,12 +1474,42 @@ final class Helper {
             guard target == "note" else { return reply(id, ok: false, error: "invalid_value") }
             started["target"] = "note"
         }
+        // L22 (issue #4): `realtime: true` plays the WAV at the mic's pace, like a key held while talking, so the live
+        // text (`transcript.partial`) comes out as it would; without it, the transcript comes at once, as before.
+        let realtime = message.fields["realtime"] as? Bool ?? false
+        if message.fields["realtime"] != nil, !(message.fields["realtime"] is Bool) { return reply(id, ok: false, error: "invalid_value") }
         beginRecovery(&started)
         if currentRecovery != nil { recordingJournal?.append(samples, at: 0) }
         reply(id, ok: true)
         emit("record.started", started)
         overlay.set(.listening)
-        finishRecording(samples, reason: "debug", mode: "debug")
+        guard realtime else { return finishRecording(samples, reason: "debug", mode: "debug") }
+        playDictationDebug(samples)
+    }
+
+    /// L22: the WAV of a `debug.transcribe {realtime}` as a dictation in real time: the levels (the waves) at the mic's
+    /// rate, the live text from what has played so far, then the end of the recording and the transcript.
+    private func playDictationDebug(_ samples: [Float]) {
+        recordingTarget = .dictation
+        var meter = LevelMeter()
+        let step = Int(AudioCapture.sampleRate / 30)
+        var played = 0
+        startLiveText { range in
+            guard let r = range(played) else { return nil }
+            return (Array(samples[r.clamped(to: 0..<played)]), played)
+        }
+        func tick() {
+            guard recordingTarget == .dictation else { return }
+            guard played < samples.count else { return finishRecording(samples, reason: "debug", mode: "debug") }
+            let end = min(played + step, samples.count)
+            for level in meter.push(Array(samples[played..<end])) {
+                emit("audio.level", ["rms": (Double(level) * 1000).rounded() / 1000])
+                overlay.push(level: level)
+            }
+            played = end
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 30, execute: tick)
+        }
+        tick()
     }
 
     /// T18410 (spec #17697): a fala com o Kiwi-cat pelo caminho de verdade, no headless, com o mic silencioso e o volume

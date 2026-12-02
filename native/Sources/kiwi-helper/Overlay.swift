@@ -7,7 +7,8 @@ import SwiftUI
 /// app being dictated into keeps the focus and the keyboard, even after a click on a button.
 /// Call everything on the main thread.
 final class Overlay {
-    static let panelSize = CGSize(width: 360, height: 64)
+    /// Room above the pill for the live text (L22, issue #4); transparent and click-through like the rest.
+    static let panelSize = CGSize(width: 440, height: 100)
     /// Transparent room under the pill for its shadow.
     static let pillBottom: CGFloat = 14
 
@@ -45,6 +46,12 @@ final class Overlay {
         trackMouse(model.phase == .listening)
     }
 
+    /// L22 (issue #4): what the person is saying, over the pill. Only while listening (the model drops it otherwise).
+    func setLive(_ text: String?) {
+        guard enabled, model.setLive(text) else { return }
+        state.live = model.live
+    }
+
     /// `audio.level`; any thread.
     func push(level: Float) {
         DispatchQueue.main.async { [self] in
@@ -60,6 +67,7 @@ final class Overlay {
         guard model.phase != .hidden else { return }
         state.phase = model.phase
         state.message = model.message
+        state.live = model.live
         state.bars = model.bars
     }
 
@@ -181,6 +189,8 @@ final class OverlayViewState: ObservableObject {
     @Published var visible = false
     @Published var phase: OverlayPhase = .hidden
     @Published var message: String?
+    /// L22: the live text over the pill.
+    @Published var live: String?
     @Published var bars: [Float] = Array(repeating: 0, count: 13)
     /// Where the pill is inside the panel (top-left based), for `Overlay.updateMouse`. Not published:
     /// nothing on screen depends on it.
@@ -221,8 +231,13 @@ struct OverlayView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack {
+        VStack(spacing: 8) {
             Spacer(minLength: 0)
+            if let live = state.live, state.phase == .listening {
+                LiveCaption(text: live)
+                    .opacity(state.visible ? 1 : 0)
+                    .transition(.opacity)
+            }
             pill
                 .opacity(state.visible ? 1 : 0)
                 .scaleEffect(state.visible || reduceMotion ? 1 : 0.86, anchor: .bottom)
@@ -303,6 +318,31 @@ struct OverlayView: View {
             .fixedSize() // as wide as the message; the model already caps its length
             .transition(.opacity)
         }
+    }
+}
+
+/// L22 (issue #4): the words being said, on one line over the pill. The head goes first ("…"), so the newest words are
+/// always in sight; the pill's dark fill, so it reads over anything.
+struct LiveCaption: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(OverlayStyle.text)
+            .lineLimit(1)
+            .truncationMode(.head)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(OverlayStyle.fill)
+                    .overlay(Capsule(style: .continuous).strokeBorder(OverlayStyle.border, lineWidth: 0.5))
+                    .shadow(color: .black.opacity(0.3), radius: 8, y: 3)
+            )
+            .frame(maxWidth: Overlay.panelSize.width - 24)
+            .animation(nil, value: text)
+            .accessibilityAddTraits(.updatesFrequently)
     }
 }
 
@@ -391,20 +431,30 @@ enum OverlaySnapshots {
             levels.forEach { m.push(level: $0) }
             return m.bars
         }
+        let speech = listening([0.1, 0.5, 0.3, 0.8, 0.6, 1, 0.4])
         let samples: [(String, OverlayPhase, String?, [Float])] = [
             ("listening-quiet", .listening, nil, listening(Array(repeating: 0.02, count: 7))),
-            ("listening-speech", .listening, nil, listening([0.1, 0.5, 0.3, 0.8, 0.6, 1, 0.4])),
+            ("listening-speech", .listening, nil, speech),
             ("processing", .processing, nil, []),
             ("done", .done, nil, []),
             ("done-message", .done, HelperLocale.code == "en" ? "The text is on the clipboard too" : "O texto também ficou no clipboard", []), // i18n-ok: a mensagem vem do app
             ("error", .error, OverlayText.error("no_input_device"), []),
             ("error-mic-busy", .error, MicBusy.message(app: "Chrome"), []),
         ]
-        for (name, phase, message, bars) in samples {
+        // L22: the live text, short and long (the head is cut). Made-up sentences.
+        let en = HelperLocale.code == "en"
+        let live: [(String, String)] = [
+            ("listening-live", en ? "Let's move the meeting to" : "Vamos passar a reunião para"), // i18n-ok: exemplo inventado do print
+            ("listening-live-long", en ? "and then we send the draft to Ana before Friday so she can read it over the weekend" // i18n-ok: exemplo inventado do print
+                : "e depois mandamos o rascunho para a Ana antes de sexta para ela ler com calma no fim de semana"), // i18n-ok: exemplo inventado do print
+        ]
+        let all = samples.map { ($0.0, $0.1, $0.2, $0.3, String?.none) } + live.map { ($0.0, OverlayPhase.listening, String?.none, speech, Optional($0.1)) }
+        for (name, phase, message, bars, liveText) in all {
             let state = OverlayViewState()
             state.visible = true
             state.phase = phase
             state.message = message
+            state.live = liveText
             if !bars.isEmpty { state.bars = bars }
             let view = OverlayView(state: state)
                 .background(LinearGradient(colors: [Color(white: 0.92), Color(white: 0.55)], startPoint: .top, endPoint: .bottom))
