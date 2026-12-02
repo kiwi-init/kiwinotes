@@ -107,6 +107,8 @@ export interface DictationOutcome {
   app?: AppRef;
   /** O que o `insert.text` faria (T1740: só com `simulate`, no dryRun): o plano, o motivo e o espaço automático. */
   insert?: { plan?: string; reason?: string; autoSpace: boolean; spaced?: boolean; error?: string };
+  /** L22: os textos ao vivo (`transcript.partial`) do `dictateWav` com `live`, na ordem. */
+  partials?: string[];
 }
 
 /** Um ditado da CLI dos agentes (T1740): o app da frente, a nota rápida e o campo descrito. Nunca cola de verdade. */
@@ -114,6 +116,8 @@ export interface SimulatedDictation {
   app?: AppRef;
   note?: boolean;
   simulate?: InsertSimulation;
+  /** L22 (issue #4): o WAV toca em tempo real e o resultado traz os textos ao vivo (`partials`). */
+  live?: boolean;
 }
 
 type Recording = {
@@ -284,13 +288,20 @@ export class Dictation {
       path,
       ...(request.app ? { app: request.app } : {}),
       ...(request.note ? { target: "note" as const } : {}),
+      ...(request.live ? { realtime: true } : {}),
     };
+    // L22: os textos ao vivo deste ditado. Um `debug.transcribe` por vez: o helper recusa outro enquanto este toca.
+    const partials: string[] = [];
+    const off = request.live ? this.options.sidecar.on("transcript.partial", (e) => void partials.push(e.text)) : undefined;
     const result = await this.options.sidecar.send(command).catch((e) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }));
     if (!result.ok) {
+      off?.();
       this.pendingWav = this.pendingWav.filter((r) => r !== recording);
       throw new Error(result.error);
     }
-    return outcome;
+    if (!off) return outcome;
+    const done = await outcome.finally(off);
+    return { ...done, partials };
   }
 
   /**

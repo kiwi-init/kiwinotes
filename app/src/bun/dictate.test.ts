@@ -31,6 +31,8 @@ describe("o pedido do dictate (T1740)", () => {
     bad({ text: "a", extra: 1 });
     bad({ text: "x".repeat(20_001) });
     bad([]);
+    bad({ text: "a", live: true }); // L22: o texto pula o STT, não tem texto ao vivo
+    bad({ wav: wav(), live: "sim" });
   });
 
   test("o app por alias ou bundle id, e o campo descrito vira o simulate", () => {
@@ -42,8 +44,10 @@ describe("o pedido do dictate (T1740)", () => {
       value: file,
       app: { bundleId: "com.mitchellh.ghostty" },
       note: false,
+      live: false,
       simulate: {},
     });
+    expect(parseRequest({ wav: file, live: true }).live).toBe(true);
     expect(parseRequest({ text: "oi", fieldBefore: "", field: { role: null, secureInput: true } }).simulate).toEqual({
       role: null,
       secureInput: true,

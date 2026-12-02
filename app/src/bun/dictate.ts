@@ -42,6 +42,8 @@ export interface DictateRequest {
   fieldBefore?: string | null;
   /** O resto do campo descrito: o papel na Acessibilidade, secure input, cursor, a permissão. */
   field?: Omit<InsertSimulation, "textBefore">;
+  /** L22 (issue #4): o WAV toca em tempo real, e o relatório traz o texto ao vivo da pílula (`partials`). Só com wav. */
+  live?: boolean;
 }
 
 export interface DictateReport {
@@ -64,6 +66,8 @@ export interface DictateReport {
   /** A nota rápida: a nota que o ditado virou. */
   createdNote?: { path: string; title: string; created: boolean };
   historyId?: string;
+  /** L22: com `live`, o texto ao vivo que a pílula mostrou, na ordem (o fim do que foi dito, a cada ~1 s). */
+  partials?: string[];
   /** `empty`: sem fala; `error`: o STT ou a gravação falhou, com o código em `error`. */
   skipped?: "empty" | "error";
   error?: string;
@@ -84,10 +88,10 @@ export function resolveApp(value: string): AppRef {
 }
 
 /** Valida o pedido inteiro antes de qualquer coisa: um pedido ruim não chega ao helper. */
-export function parseRequest(msg: unknown): { input: "wav" | "text"; value: string; app?: AppRef; note: boolean; simulate: InsertSimulation } {
+export function parseRequest(msg: unknown): { input: "wav" | "text"; value: string; app?: AppRef; note: boolean; live: boolean; simulate: InsertSimulation } {
   if (!msg || typeof msg !== "object" || Array.isArray(msg)) throw bad("dictate: expects an object");
   const m = msg as Record<string, unknown>;
-  const known = new Set(["cmd", "id", "wav", "text", "app", "note", "fieldBefore", "field", "siteTitle", "siteHost"]);
+  const known = new Set(["cmd", "id", "wav", "text", "app", "note", "fieldBefore", "field", "siteTitle", "siteHost", "live"]);
   for (const key of Object.keys(m)) if (!known.has(key)) throw bad(`dictate: unknown field ${key}`);
   if ((m.wav === undefined) === (m.text === undefined)) throw bad("dictate: give wav or text (one of them)");
   let input: "wav" | "text";
@@ -105,6 +109,8 @@ export function parseRequest(msg: unknown): { input: "wav" | "text"; value: stri
   }
   if (m.app !== undefined && typeof m.app !== "string") throw bad("app must be a string");
   if (m.note !== undefined && typeof m.note !== "boolean") throw bad("note must be true or false");
+  if (m.live !== undefined && typeof m.live !== "boolean") throw bad("live must be true or false");
+  if (m.live === true && m.wav === undefined) throw bad("live needs a wav (the text skips the STT)");
   for (const key of ["siteTitle", "siteHost"] as const) {
     if (m[key] !== undefined && (typeof m[key] !== "string" || !m[key])) throw bad(`${key} must be a non-empty string`);
   }
@@ -129,7 +135,7 @@ export function parseRequest(msg: unknown): { input: "wav" | "text"; value: stri
   if (m.fieldBefore !== undefined) simulate.textBefore = m.fieldBefore as string | null;
   const app = m.app ? resolveApp(m.app as string) : undefined;
   const site = { ...(m.siteTitle ? { title: m.siteTitle as string } : {}), ...(m.siteHost ? { urlHost: m.siteHost as string } : {}) };
-  return { input, value, app: app ? { ...app, ...site } : undefined, note: m.note === true, simulate };
+  return { input, value, app: app ? { ...app, ...site } : undefined, note: m.note === true, live: m.live === true, simulate };
 }
 
 export function report(input: "wav" | "text", note: boolean, o: DictationOutcome): DictateReport {
@@ -156,6 +162,7 @@ export function report(input: "wav" | "text", note: boolean, o: DictationOutcome
   };
   if (o.note) r.createdNote = { path: o.note.note.path, title: o.note.note.title, created: o.note.created };
   if (o.entry) r.historyId = o.entry.id;
+  if (o.partials) r.partials = o.partials;
   if (o.skipped) r.skipped = o.skipped;
   if (o.error) r.error = o.error;
   return r;
@@ -170,7 +177,7 @@ export async function dictate(session: DictateSession, msg: unknown): Promise<Di
     outcome = await session.dictation.dictateText(req.value, options);
   } else {
     try {
-      outcome = await session.dictation.dictateWav(req.value, options);
+      outcome = await session.dictation.dictateWav(req.value, req.live ? { ...options, live: true } : options);
     } catch (e) {
       throw new CapabilityError("E_HELPER", `debug.transcribe: ${e instanceof Error ? e.message : String(e)}`);
     }

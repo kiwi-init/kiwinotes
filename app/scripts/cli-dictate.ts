@@ -2,7 +2,7 @@
 //
 //   dictate <arquivo.wav> | --wav <arquivo.wav> | --text "<transcript>"
 //           [--app slack|teams|ghostty|mail|chrome|safari|…|<bundleId>] [--site-title "<título>"] [--site-host <host>]
-//           [--note] [--field-before "<texto>"]
+//           [--note] [--live] [--field-before "<texto>"]
 //           [--field-role AXTextArea|none] [--secure-input] [--no-accessibility] [--no-caret]
 //   dictate --batch <pasta|arquivo.jsonl>
 //
@@ -88,6 +88,10 @@ export function parseArgs(argv: string[]): { batch: string } | { request: Record
         break;
       case "--note":
         request.note = true;
+        break;
+      case "--live":
+        // L22: o wav toca em tempo real, e o relatório traz os textos ao vivo da pílula (`partials`).
+        request.live = true;
         break;
       case "--site-title":
         request.siteTitle = value(i++, a);

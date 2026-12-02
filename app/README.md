@@ -28,6 +28,7 @@ bun run cli dictate --text "hum manda o relatório" --app teams --field-before "
 bun run cli dictate --text "git status" --app ghostty      # tom literal: sem espaço automático
 bun run cli dictate --text "comprar pão" --note            # a nota rápida
 bun run cli dictate --batch casos.jsonl                    # bateria: um caso por linha, com "expect"
+bun run cli dictate /tmp/frase.wav --live                  # L22: toca em tempo real; o relatório traz os "partials" da pílula
 ```
 
 O relatório traz `raw`, `text`, `tone`, `latencyMs` e `insert {plan, reason, autoSpace, spaced, typed}`. O `typed` é

@@ -643,6 +643,34 @@ describe("o ditado da CLI dos agentes (T1740)", () => {
     expect(done).toBe(1);
   });
 
+  test("L22: com live, o wav toca em tempo real e o resultado traz os textos ao vivo daquele ditado", async () => {
+    const { sidecar, d } = setup(simulated);
+    const pending = d.dictateWav("/tmp/v.wav", { live: true });
+    await Bun.sleep(0);
+    expect(sidecar.sent.find((c) => c.type === "debug.transcribe")).toEqual({ type: "debug.transcribe", path: "/tmp/v.wav", realtime: true });
+    sidecar.emit({ type: "record.started", reason: "debug" });
+    sidecar.emit({ type: "transcript.partial", text: "Vamos ao" });
+    sidecar.emit({ type: "transcript.partial", text: "Vamos ao parque" });
+    sidecar.emit(transcript("vamos ao parque amanhã"));
+    const out = await pending;
+    expect(out.partials).toEqual(["Vamos ao", "Vamos ao parque"]);
+    expect(out.raw).toBe("vamos ao parque amanhã");
+    // Depois do ditado, um texto ao vivo de outro não entra mais na lista.
+    sidecar.emit({ type: "transcript.partial", text: "outro" });
+    expect(out.partials).toEqual(["Vamos ao", "Vamos ao parque"]);
+  });
+
+  test("sem live, nada de realtime nem de partials", async () => {
+    const { sidecar, d } = setup(simulated);
+    const pending = d.dictateWav("/tmp/u.wav");
+    await Bun.sleep(0);
+    expect(sidecar.sent.find((c) => c.type === "debug.transcribe")).not.toHaveProperty("realtime");
+    sidecar.emit({ type: "record.started", reason: "debug" });
+    sidecar.emit({ type: "transcript.partial", text: "Bom" });
+    sidecar.emit(transcript("bom dia"));
+    expect(await pending).not.toHaveProperty("partials");
+  });
+
   test("o helper reinicia no meio: o pedido resolve com helper_restarted em vez de ficar pendurado", async () => {
     const { sidecar, d } = setup(simulated);
     const pending = d.dictateWav("/tmp/w.wav");

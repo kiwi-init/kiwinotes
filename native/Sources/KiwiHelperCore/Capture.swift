@@ -422,6 +422,16 @@ public final class AudioCapture {
         return kept
     }
 
+    /// L22 (issue #4): the part of the recording being made, for the live text, with the count so far. Nil when not
+    /// capturing (or without kept samples, as in the meetings). Any thread.
+    public func recorded(_ range: (Int) -> Range<Int>?) -> (samples: [Float], total: Int)? {
+        samplesQueue.sync {
+            guard capturing, retainSamples, let r = range(samples.count) else { return nil }
+            let clamped = r.clamped(to: 0..<samples.count)
+            return (Array(samples[clamped]), samples.count)
+        }
+    }
+
     /// The input changed: the engine's configuration-change notification, or the default input device changed.
     /// The new engine comes once the input settles (`inputSettle`), one for a burst of changes.
     public func inputChanged(_ why: String) {

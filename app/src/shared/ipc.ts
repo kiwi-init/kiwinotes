@@ -236,7 +236,8 @@ export type Command =
    */
   /** `app` e `target` (T1740): a CLI dos agentes diz qual app está na frente e se é a nota rápida. */
   /** `target: "agent"` (spec #9876): o arquivo vira uma fala ao agente pelo Control, com os eventos `agent.*`. */
-  | { type: "debug.transcribe"; path: string; app?: AppRef; target?: "note" | "agent" }
+  /** `realtime` (L22, issue #4): o WAV toca no ritmo do mic, com o `transcript.partial` saindo como num ditado. */
+  | { type: "debug.transcribe"; path: string; app?: AppRef; target?: "note" | "agent"; realtime?: boolean }
   /** KIWI_DEBUG=1: processos inventados usando o mic, para testar o perceber a reunião sem olhar o áudio de verdade (R2). */
   | { type: "debug.meetingMicUsers"; users: { pid: number; bundleId: string }[] }
   /** Headless e KIWI_DEBUG=1 (T18410): a fala com o Kiwi-cat com o mic silencioso; `drop` é o mic que cai. */
@@ -507,6 +508,10 @@ export type Event =
    * `record.started`, porque a leitura fica fora do caminho do mic; chega bem antes da transcrição.
    */
   | { type: "record.site"; bundleId: string; title?: string; urlHost?: string }
+  /**
+   * L22 (issue #4): o texto ao vivo do ditado que está gravando, o mesmo da legenda acima da pílula. É só o fim do que
+   * foi dito (os últimos ~8 s), muda a cada ~1 s (nunca numa pausa) e nunca vai para o campo: o texto final é o `transcript.final`.
+   */
   | { type: "transcript.partial"; text: string }
   /**
    * O texto de uma gravação, na ordem em que terminaram. `text` já passou pelo pós-processamento do VoiceInk

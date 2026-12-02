@@ -45,6 +45,27 @@ final class OverlayModelTests: XCTestCase {
         XCTAssertEqual(m.bars, frozen, "a late audio.level doesn't move a processing pill")
     }
 
+    /// L22 (issue #4): the live text shows only while listening, and goes with the listening.
+    func testLiveTextOnlyWhileListening() {
+        var m = OverlayModel()
+        XCTAssertFalse(m.setLive("cedo demais"), "no pill, no text")
+        XCTAssertNil(m.live)
+        m.set(.listening, at: 0)
+        XCTAssertTrue(m.setLive("Vamos ao"))
+        XCTAssertFalse(m.setLive("Vamos ao"), "the same text changes nothing")
+        XCTAssertTrue(m.setLive("Vamos ao parque"))
+        XCTAssertEqual(m.live, "Vamos ao parque")
+        m.set(.processing, at: 1)
+        XCTAssertNil(m.live, "let go: the text leaves with the listening")
+        XCTAssertFalse(m.setLive("tarde demais"), "a late decode doesn't come back on the processing pill")
+        XCTAssertNil(m.live)
+        m.set(.listening, at: 2)
+        XCTAssertNil(m.live, "the next dictation starts blank")
+        XCTAssertTrue(m.setLive("x"))
+        XCTAssertTrue(m.setLive(""))
+        XCTAssertNil(m.live, "empty is none")
+    }
+
     func testNewRecordingStartsWithFlatBars() {
         var m = OverlayModel(barCount: 2)
         m.set(.listening, at: 0)
