@@ -60,7 +60,7 @@ describe("o índice num Worker (P0 #23988)", () => {
   test("no fim da passada, o worker e o main coletam o lixo deles antes do idle; os avisos não (T37462)", async () => {
     const f = folder({ "Loja/caixa.txt": "fechamento com goiaba", "Loja/estoque.csv": "item;qtd\ngoiaba;3" });
     let main = 0;
-    const t = new TextIndexWorker({ root: f.root, dir: path.join(f.base, "dados", "text-index") }, textIndexWorkerScript()!, 0, undefined, () => main++);
+    const t = new TextIndexWorker({ root: f.root, dir: path.join(f.base, "dados", "text-index") }, textIndexWorkerScript()!, 0, undefined, async () => { await Bun.sleep(30); main++; });
     open.push(t);
     void t.sync(f.all());
     await t.idle();

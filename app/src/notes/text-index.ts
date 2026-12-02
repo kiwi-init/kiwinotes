@@ -146,10 +146,10 @@ export interface TextIndexOptions {
   readTotal?: number;
   readFile?: number;
   /**
-   * Coleta o lixo do heap onde o índice roda, no fim de cada passada inteira (`sync`), antes do `idle()` (T37462). O
-   * padrão é um `Bun.gc(true)`; os testes contam as chamadas.
+   * Coleta o lixo do heap onde o índice roda e devolve a memória ao sistema, no fim de cada passada inteira (`sync`),
+   * antes do `idle()` (T37462). O padrão é o `shrinkHeap`; os testes contam as chamadas.
    */
-  collect?(): void;
+  collect?(): void | Promise<void>;
 }
 
 interface FileRow {
@@ -204,6 +204,20 @@ export function lineOf(text: string, terms: readonly string[], lead = 60): { lin
 /** Um arquivo lido para o lote: o texto (`null` entra só pelo nome) e, no pdf, docx e xlsx, os lugares. */
 type Item = { f: VaultFile; text: string | null; places?: string };
 const itemText = (it: Item): number => (it.text?.length ?? 0) + (it.places?.length ?? 0);
+
+/**
+ * O GC cheio e a memória livre de volta ao sistema, na thread que chama (T37462). O `Bun.shrink()` pede ao JSC o
+ * `shrinkFootprintWhenIdle`: um GC cheio, o código JIT descartado e as páginas livres devolvidas. Ele roda quando a pilha
+ * do JS esvazia, no fim da tarefa de agora; o `setTimeout` espera essa tarefa acabar.
+ *
+ * Só o `Bun.gc(true)` não bastava: ele solta os objetos, mas a memória volta ao sistema uns segundos depois (o
+ * `mi-scavenger` do mimalloc no `madvise` e a varredura dos blocos), e essa volta, de ~50 ms de CPU, caía na janela do
+ * "parado". O `gcAndSweep()` do `bun:jsc` também não.
+ */
+export async function shrinkHeap(): Promise<void> {
+  (Bun as unknown as { shrink(): void }).shrink();
+  await new Promise((r) => setTimeout(r, 0));
+}
 
 export class TextIndex {
   private db: Database | null = null;
@@ -295,22 +309,22 @@ export class TextIndex {
       } finally {
         await this.drainSaved();
         this.syncing--;
-        this.collect();
+        await this.collect();
       }
     });
   }
 
   /**
    * O lixo da passada sai agora, não quando o GC do JSC decidir (T37462). A 1ª passada num cofre de 150 mil arquivos
-   * deixa o heap cheio (a lista, o texto lido, as linhas do banco), e o coletor passava por ele uns segundos depois,
-   * com ~65 ms de CPU no worker, já com o app parado. Coletado aqui, o heap volta logo (~140 MB de RSS a menos) e o
-   * custo fica na passada. Só no `sync`, uma vez por abertura: os avisos do watcher são pequenos.
+   * deixa o heap cheio (a lista, o texto lido, as linhas do banco), e o coletor e a volta da memória ao sistema
+   * passavam por ele uns segundos depois, já com o app parado. Aqui, o custo fica na passada, e o "parado" começa com a
+   * memória devolvida. Só no `sync`, uma vez por abertura: os avisos do watcher são pequenos.
    */
-  private collect() {
+  private async collect() {
     if (this.closed) return;
     this.stats.collects++;
     try {
-      (this.o.collect ?? (() => Bun.gc(true)))();
+      await (this.o.collect ?? shrinkHeap)();
     } catch (e) {
       console.warn("[text-index] collect:", e instanceof Error ? e.message : e);
     }

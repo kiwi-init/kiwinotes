@@ -1,6 +1,6 @@
 // O índice do texto de todo arquivo de texto (T21240, spec #21165), num cofre inventado num tmp.
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { deflateRawSync } from "node:zlib";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -10,7 +10,7 @@ import { DEFAULT_SETTINGS } from "../store/settings.ts";
 import { tempDir } from "../../test/tmp.ts";
 import { zipBytes } from "../../test/office-files.ts";
 import { ABA_LARGA, MARCA, PASTA } from "../../test/regua/arquivos.ts";
-import { isBuildOutput, isIndexedFile, isIndexedText, lineOf, pauseAfter, TextIndex } from "./text-index.ts";
+import { isBuildOutput, isIndexedFile, isIndexedText, lineOf, pauseAfter, shrinkHeap, TextIndex } from "./text-index.ts";
 import { Vault, type VaultFile } from "./vault.ts";
 
 const open: { close(): unknown }[] = [];
@@ -544,16 +544,27 @@ describe("o lixo da passada (T37462)", () => {
   test("a passada inteira coleta o heap uma vez, no fim e antes do idle; os avisos do watcher não", async () => {
     const f = folder({ "Feira/a.txt": "abacaxi", "Feira/b.log": "caju" });
     const seen: number[] = [];
-    const t: TextIndex = new TextIndex({ root: f.root, dir: path.join(f.base, "dados", "text-index"), pause: async () => {}, collect: () => seen.push(t.stats.read) });
+    const t: TextIndex = new TextIndex({ root: f.root, dir: path.join(f.base, "dados", "text-index"), pause: async () => {}, collect: async () => { await Bun.sleep(30); seen.push(t.stats.read); } });
     open.push(t);
     void t.sync(f.all());
     await t.idle();
-    // Depois de ler os dois, e o `idle()` já espera por ela (o "parado" do perf-check vem depois do idle).
+    // Depois de ler os dois, e o `idle()` espera a coleta acabar, mesmo a que leva um tempo (o `shrinkHeap` espera a
+    // tarefa do `Bun.shrink()`): o "parado" do perf-check vem depois do idle.
     expect(seen).toEqual([2]);
     writeFileSync(path.join(f.root, "Feira/a.txt"), "abacaxi maduro");
     await t.update(["Feira/a.txt"], f.stat);
     await t.idle();
     expect(seen).toEqual([2]);
     expect(t.stats.collects).toBe(1);
+  });
+
+  test("a coleta de verdade pede o Bun.shrink, que devolve a memória ao sistema (não só o Bun.gc)", async () => {
+    const shrink = spyOn(Bun as unknown as { shrink(): void }, "shrink");
+    try {
+      await shrinkHeap();
+      expect(shrink).toHaveBeenCalledTimes(1);
+    } finally {
+      shrink.mockRestore();
+    }
   });
 });
