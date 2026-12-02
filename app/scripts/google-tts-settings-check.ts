@@ -145,6 +145,50 @@ const shot = async (p: Page, name: string) => {
   await Bun.sleep(300);
   await p.locator(panel).screenshot({ path: join(out, `${name}.png`) });
 };
+/** A janela com `width` px. Abaixo de 720 px, Ajustes mostra a lista dos assuntos: abre o Agente, que volta na aba Voz. */
+async function resize(p: Page, width: number) {
+  await p.setViewportSize({ width, height: 1500 });
+  await Bun.sleep(400);
+  const item = p.locator(".kn-prefs-side .kn-prefs-item[data-topic=agent]");
+  if (await item.count()) await item.click();
+  await p.waitForSelector(`${panel} .kn-row`, { timeout: 10_000 });
+  await Bun.sleep(300);
+}
+/**
+ * A aba Voz numa janela estreita (revisão #37436): em cada linha, o controle não passa por cima do texto, não sai do
+ * cartão, e o texto tem largura de leitura (≥ 160 px), nunca uma coluna de palavras soltas. Volta aos 900 px no fim.
+ */
+async function rowsFit(p: Page, what: string) {
+  for (const width of [400, 520]) {
+    await resize(p, width);
+    const rows = await p.evaluate((sel) => {
+      const box = (r: DOMRect) => ({ l: r.left, r: r.right, t: r.top, b: r.bottom });
+      return [...document.querySelectorAll<HTMLElement>(`${sel} .kn-row`)]
+        .filter((r) => r.getClientRects().length > 0)
+        .map((r) => {
+          const text = r.querySelector<HTMLElement>(":scope > .kn-row-text")!;
+          const card = r.closest(".kn-card")!.getBoundingClientRect();
+          const parts = [...r.children].filter((c) => c !== text).flatMap((c) => [c, ...c.querySelectorAll("*")]);
+          const rects = parts.map((c) => c.getBoundingClientRect()).filter((x) => x.width > 0 && x.height > 0);
+          const ctl = rects.length
+            ? { l: Math.min(...rects.map((x) => x.left)), r: Math.max(...rects.map((x) => x.right)), t: Math.min(...rects.map((x) => x.top)), b: Math.max(...rects.map((x) => x.bottom)) }
+            : null;
+          return { label: text.querySelector(".kn-row-label")?.textContent ?? "", text: box(text.getBoundingClientRect()), card: box(card), ctl, spill: text.scrollWidth - text.clientWidth };
+        });
+    }, panel);
+    assert.ok(rows.length >= 5, `${what} a ${width} px: só ${rows.length} linhas`);
+    for (const x of rows) {
+      const at = `${what} a ${width} px, "${x.label}"`;
+      assert.ok(x.text.r - x.text.l >= 160, `${at}: o texto com ${Math.round(x.text.r - x.text.l)} px de largura`);
+      assert.ok(x.spill <= 1, `${at}: o texto passa da própria caixa (${x.spill} px)`);
+      if (!x.ctl) continue;
+      const over = x.ctl.l < x.text.r - 1 && x.ctl.r > x.text.l + 1 && x.ctl.t < x.text.b - 1 && x.ctl.b > x.text.t + 1;
+      assert.ok(!over, `${at}: o controle por cima do texto ${JSON.stringify({ text: x.text, ctl: x.ctl })}`);
+      assert.ok(x.ctl.l >= x.card.l - 0.5 && x.ctl.r <= x.card.r + 0.5, `${at}: o controle sai do cartão ${JSON.stringify({ card: x.card, ctl: x.ctl })}`);
+    }
+  }
+  await resize(p, 900);
+}
 
 const browser = await webkit.launch({ headless: true });
 const checks: string[] = [];
@@ -166,6 +210,11 @@ try {
         assert.equal(await hintOf(p, pt("agent.voice.el.privacy")), pt("agent.voice.gg.privacy.hint"));
         assert.match(await hintOf(p, pt("agent.voice.label")), new RegExp(pt("agent.voice.gg.localBackup")));
         await shot(p, "1-sem-chave-pt");
+        await rowsFit(p, "pt, sem chave");
+        await resize(p, 400);
+        await shot(p, "5-sem-chave-pt-400");
+        await resize(p, 900);
+        checks.push("pt, sem chave, a 400 e a 520 px: nenhum controle por cima do texto nem fora do cartão, e o texto com ≥ 160 px");
         checks.push("pt, sem chave: Local | ElevenLabs | Google Cloud, a chave, 'guarde a chave', o Testar desligado, a política do Google e a voz local de reserva");
 
         // Uma chave com cara errada não sai do campo.
@@ -193,6 +242,11 @@ try {
         await p.locator(`${row(pt("agent.voice.el.test.label"))} button`).click();
         await waitText(p, `${row(pt("agent.voice.el.test.label"))} .kn-row-hint`, pt("agent.voice.el.test.ok"));
         await shot(p, "2-com-chave-pt");
+        await rowsFit(p, "pt, com chave e o \"Voltar à Aoede\"");
+        await resize(p, 520);
+        await shot(p, "6-com-chave-pt-520");
+        await resize(p, 900);
+        checks.push("pt, com chave e outra voz, a 400 e a 520 px: as linhas cabem");
         checks.push("pt: a chave colada vai ao Keychain (falso) e o campo some; as 3 vozes Chirp 3 HD (sem a Neural2), a escolha vai às settings, o Testar fala");
 
         // A chave não fica na tela nem em nada que o app escreveu.
@@ -262,6 +316,12 @@ try {
           if (piece.length >= 12) assert.ok(!text.includes(piece), `português na tela em inglês: "${piece}"`);
         }
         await shot(p, "4-com-chave-en");
+        await rowsFit(p, "en, com chave");
+        // O ElevenLabs divide a linha da chave: a 400 e a 520 px ela também cabe.
+        await s.invoke("settings.set", { catVoiceProvider: "elevenlabs" });
+        await p.waitForSelector(`${row(en("agent.voice.el.voice"))}`, { timeout: 10_000 });
+        await rowsFit(p, "en, ElevenLabs");
+        checks.push("en, com o Google e com o ElevenLabs, a 400 e a 520 px: as linhas cabem");
         checks.push("en, com chave: as vozes em US English com o gênero, a política do Google e nenhuma frase em português");
         assert.deepEqual(w.report.problems, []);
       } finally {
