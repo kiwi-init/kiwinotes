@@ -54,21 +54,40 @@ final class PDFExportTests: XCTestCase {
         "Parágrafo \(n) do exemplo, um texto inventado que ocupa mais de uma linha na folha para que a quebra possa cair no meio dele se o corte for ingênuo."
     }
 
+    /// Cada linha inteira numa folha só, e o texto todo, na ordem, sem nada perdido nem repetido. Um parágrafo pode
+    /// passar de uma folha à outra entre duas linhas, como em qualquer PDF: onde a quebra cai depende das fontes e do
+    /// WebKit da máquina (o runner do CI quebra noutro lugar, T37765), então o teste roda em três tamanhos de letra.
     @MainActor
     func testALongNoteGoesIntoA4PagesWithEveryLineWhole() async throws {
-        let doc = try await render("<h1>Plano</h1>" + (1...90).map { "<p>\(paragraph($0))</p>" }.joined())
-        XCTAssertGreaterThanOrEqual(doc.pageCount, 4)
-        assertA4(doc)
-        let pages = (0..<doc.pageCount).map { (doc.page(at: $0)!.string ?? "").replacingOccurrences(of: "\n", with: " ") }
-        // Cada parágrafo inteiro numa folha só: nenhuma linha cortada nem repetida entre duas folhas.
-        var last = 0
-        for n in 1...90 {
-            let on = pages.indices.filter { pages[$0].contains(paragraph(n)) }
-            XCTAssertEqual(on.count, 1, "parágrafo \(n) em \(on.map { $0 + 1 })")
-            XCTAssertEqual(pages.joined().components(separatedBy: "Parágrafo \(n) do").count, 2, "parágrafo \(n) repetido")
-            if let page = on.first { XCTAssertGreaterThanOrEqual(page, last); last = page }
+        let squash = { (s: String) in s.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        // A folha leva a margem de 48 px em cima (menos na 1ª) e embaixo: em pontos, 48 × 595,28 / 794.
+        let margin: CGFloat = 48 * 595.28 / 794
+        for size in [15, 16, 17] {
+            let doc = try await render("<h1>Plano</h1>" + (1...90).map { "<p>\(paragraph($0))</p>" }.joined(), style: "article{font-size:\(size)px}")
+            XCTAssertGreaterThanOrEqual(doc.pageCount, 4)
+            assertA4(doc)
+            let pages = (0..<doc.pageCount).map { squash(doc.page(at: $0)!.string ?? "") }
+            XCTAssertTrue(pages[0].hasPrefix("Plano"))
+            // O texto das folhas, em sequência, é a nota inteira: uma linha cortada sairia nas duas folhas (repetida)
+            // ou em nenhuma (perdida), e o parágrafo dela não apareceria uma vez só.
+            let all = pages.joined(separator: " ")
+            var last = all.startIndex
+            for n in 1...90 {
+                XCTAssertEqual(all.components(separatedBy: paragraph(n)).count, 2, "\(size) px: parágrafo \(n) perdido, cortado ou repetido")
+                if let r = all.range(of: paragraph(n)) { XCTAssertGreaterThanOrEqual(r.lowerBound, last, "\(size) px: parágrafo \(n) fora de ordem"); last = r.lowerBound }
+            }
+            // Cada linha cabe inteira dentro das margens da folha: uma linha que a quebra cortasse passaria da borda.
+            for i in 0..<doc.pageCount {
+                let page = doc.page(at: i)!
+                let box = page.bounds(for: .mediaBox)
+                for line in page.selection(for: box)?.selectionsByLine() ?? [] {
+                    guard let text = line.string, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+                    let b = line.bounds(for: page)
+                    XCTAssertGreaterThanOrEqual(b.minY, margin - 1, "\(size) px, folha \(i + 1): a linha “\(text)” passa da margem de baixo")
+                    if i > 0 { XCTAssertLessThanOrEqual(b.maxY, box.height - margin + 1, "\(size) px, folha \(i + 1): a linha “\(text)” passa da margem de cima") }
+                }
+            }
         }
-        XCTAssertTrue(pages[0].hasPrefix("Plano"))
     }
 
     /// Um bloco de código que cabe numa folha não se parte, e um título não fica sozinho no fim da folha.
