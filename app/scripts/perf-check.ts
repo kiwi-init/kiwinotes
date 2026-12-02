@@ -155,6 +155,48 @@ async function background(pid: number): Promise<{ ms: number; cpu: number }> {
   return { ms, cpu };
 }
 
+/**
+ * Issue #548: o que se mede é o app, no relógio da página, sem o roteiro. O WebKit headless abrindo a página
+ * (`newPage`), o `settle` e o mouse no Kiwi do `openWindow` somavam ~1 s; e o `click` do Playwright espera o item parar
+ * de animar e tentar de novo (20 + 100 + 100 + 500 ms) quando o popover ainda abre, os ~950 ms da "pasta comum".
+ *
+ * O instante em que o editor aparece, desde o começo da navegação (um script antes da página).
+ */
+const EDITOR_AT = `(() => {
+  const mark = () => { if (document.querySelector(".cm-content")) { window.__kiwiEditorAt = performance.now(); return true; } return false; };
+  const mo = new MutationObserver(() => { if (mark()) mo.disconnect(); });
+  mo.observe(document, { subtree: true, childList: true });
+})();`;
+/**
+ * Do clique (o evento `click` de verdade, na página) até o quadro pintado com `waitSel` na tela, no relógio da página:
+ * a espera do Playwright antes do clique não entra.
+ */
+async function clickToPaint(p: Page, clickSel: string, waitSel: string): Promise<number> {
+  await p.evaluate((waitSel) => {
+    const w = window as unknown as { __ctp: { click: number; painted: number } };
+    w.__ctp = { click: 0, painted: 0 };
+    let seen = false;
+    const check = () => {
+      if (seen || !w.__ctp.click || !document.querySelector(waitSel)) return;
+      seen = true;
+      mo.disconnect();
+      requestAnimationFrame(() => (w.__ctp.painted = performance.now()));
+    };
+    const mo = new MutationObserver(check);
+    mo.observe(document, { subtree: true, childList: true, attributes: true });
+    document.addEventListener("click", () => {
+      w.__ctp.click = performance.now();
+      queueMicrotask(check);
+    }, { capture: true, once: true });
+  }, waitSel);
+  await p.click(clickSel);
+  await p.waitForFunction(() => (window as unknown as { __ctp: { painted: number } }).__ctp.painted > 0, undefined, { timeout: 60000 });
+  return p.evaluate(() => {
+    const c = (window as unknown as { __ctp: { click: number; painted: number } }).__ctp;
+    return c.painted - c.click;
+  });
+}
+
 /** O laço de quadros: guarda o instante de cada quadro, para achar o maior intervalo durante uma ação. */
 async function frameMonitor(p: Page) {
   await p.evaluate(() => {
@@ -246,31 +288,27 @@ try {
   console.log(`1a. o Bun parado, hub fechado: ${idleClosed.toFixed(1)} % de CPU em ${IDLE_S} s`);
 
   const to = performance.now();
-  const w = await openWindow(browser, ctx, { window: "hub", scale: 1, theme: "light", width: 1100, height: 800, motion: true, browser: "webkit", query: { section: "notes" } }, 60000);
+  const w = await openWindow(browser, ctx, { window: "hub", scale: 1, theme: "light", width: 1100, height: 800, motion: true, browser: "webkit", query: { section: "notes" }, init: EDITOR_AT }, 60000);
   const p = w.page;
   await p.waitForSelector(".cm-content", { timeout: 60000 });
+  const editorAt = await p.evaluate(() => (window as unknown as { __kiwiEditorAt?: number }).__kiwiEditorAt ?? NaN);
+  assert.ok(Number.isFinite(editorAt), "a página não marcou o editor");
   // A árvore (spec #13664): ela fica no popover do botão do topo; abre e espera as pastas.
-  await p.click(".kn-crumb-bt");
-  await p.waitForSelector('.kn-side-item[data-kind="folder"]', { timeout: 60000 });
-  const notesOpen = performance.now() - to;
-  console.log(`   abrir o hub nas Notas, até o editor e a árvore: ${notesOpen.toFixed(0)} ms; chamadas: ${JSON.stringify(w.report.invokes)}`);
+  const treeMs = await clickToPaint(p, ".kn-crumb-bt", '.kn-side-item[data-kind="folder"]');
+  // A meta (#548): o app, no relógio da página: da navegação ao editor, mais do clique à árvore pintada.
+  const notesOpen = editorAt + treeMs;
+  console.log(`   abrir o hub nas Notas: o editor em ${editorAt.toFixed(0)} ms da navegação, a árvore ${treeMs.toFixed(0)} ms depois do clique: ${notesOpen.toFixed(0)} ms (com o roteiro: ${(performance.now() - to).toFixed(0)} ms); chamadas: ${JSON.stringify(w.report.invokes)}`);
   // Com `--bigfolder 0`, sem a pasta grande nem os cliques: o mesmo cofre e os mesmos passos da main (para comparar).
   let plainFolder = 0;
   let bigFolder = 0;
   if (BIG_FOLDER > 0) {
-    // A referência: abrir uma pasta comum (só subpastas), do clique até a primeira subpasta dela. É o custo do clique e do
-    // quadro no WebKit headless, sem arquivo nenhum.
-    const tr = performance.now();
-    await p.click('.kn-side-item[data-kind="folder"][data-path="Área 00"]');
-    await p.waitForSelector('.kn-side-item[data-kind="folder"][data-path^="Área 00/"]', { timeout: 60000 });
-    plainFolder = performance.now() - tr;
+    // A referência: abrir uma pasta comum (só subpastas), do clique até o quadro com a primeira subpasta dela, no relógio
+    // da página (#548). É o custo do clique e do quadro, sem arquivo nenhum.
+    plainFolder = await clickToPaint(p, '.kn-side-item[data-kind="folder"][data-path="Área 00"]', '.kn-side-item[data-kind="folder"][data-path^="Área 00/"]');
     console.log(`   abrir uma pasta comum (referência): ${plainFolder.toFixed(0)} ms`);
     await p.click('.kn-side-item[data-kind="folder"][data-path="Área 00"]');
     // Uma pasta com muitos arquivos: do clique até o primeiro arquivo dela na árvore.
-    const tb = performance.now();
-    await p.click('.kn-side-item[data-kind="folder"][data-path="Muitos arquivos"]');
-    await p.waitForSelector('.kn-side-item[data-kind="file"][title^="Muitos arquivos/"]', { timeout: 60000 });
-    bigFolder = performance.now() - tb;
+    bigFolder = await clickToPaint(p, '.kn-side-item[data-kind="folder"][data-path="Muitos arquivos"]', '.kn-side-item[data-kind="file"][title^="Muitos arquivos/"]');
     console.log(`   abrir a pasta com ${BIG_FOLDER} arquivos: ${bigFolder.toFixed(0)} ms`);
     await p.click('.kn-side-item[data-kind="folder"][data-path="Muitos arquivos"]');
   }
