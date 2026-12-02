@@ -13,7 +13,7 @@ import { repairInstallRegistry, runningBundle } from "./install-registry.ts";
 import { cleanLaunchServices, realLsRegister } from "./launch-services.ts";
 import { claimInstance, releaseInstance } from "./instance.ts";
 import { mainLocale } from "./locale.ts";
-import { appMenu, trayMenu } from "./menus.ts";
+import { appMenu, trayMenu, type TrayMenuItems } from "./menus.ts";
 import { appLocale } from "../shared/i18n/index.ts";
 import { systemLanguages } from "./system-language.ts";
 import { helperPath, Session, session, type SessionStatus } from "./session.ts";
@@ -24,8 +24,10 @@ import { stores } from "./stores.ts";
 import { installFileLog } from "./file-log.ts";
 import { AppUpdates, channelOf, updateMenuLabel, updatesView } from "./updates.ts";
 import { watchBusy } from "./slow-log.ts";
-import { appSlowLog, closeWindow, setupChanged, hubInView, openNotesFolderFromMenu, onIntroDone, onWindowClosed, openWindows, prepareHub, provideAbout, revealHub, startCatOverlay, startAgentVoice, startCatVoiceOutput, startCalendarAlerts, provideHubSection, provideOpenInHub, sendToWindow, homeChanged, showWindow, type WindowName } from "./windows.ts";
+import { appSlowLog, closeWindow, setupChanged, hubInView, openNotesFolderFromMenu, onIntroDone, onWindowClosed, openWindows, prepareHub, provideAbout, onSettingsChanged, revealHub, startCatOverlay, startAgentVoice, startCatVoiceOutput, startCalendarAlerts, provideHubSection, provideOpenInHub, sendToWindow, homeChanged, showWindow, type WindowName } from "./windows.ts";
 import { loadNotices, NOTIFY_LIBRARY } from "./notices.ts";
+import { TrayHost } from "./tray-host.ts";
+import { DEFAULT_TRAY_ICON, trayIconFile } from "../shared/tray-icons.ts";
 
 // Um Kiwi Notes por vez (T992): antes do ícone da barra e do helper. Com o mesmo .app já de pé, este sai; um build
 // velho de pé é substituído. Com KIWI_DEBUG=1 nunca derruba outro.
@@ -80,13 +82,14 @@ ApplicationMenu.on("application-menu-clicked", (event) => {
 // Abrir o app com ele já rodando (Finder, Dock, Spotlight): o hub, sem a intro.
 Electrobun.events.on("reopen", () => openHub());
 
-const tray = new Tray({
-  title: "",
-  image: path.join(PATHS.VIEWS_FOLDER, "..", "assets", "trayTemplate@2x.png"),
-  template: true,
-  width: 18,
-  height: 18,
+// O ícone na barra de menus (spec #37008, T37021): o dos Ajustes, trocado na hora. O host cria um tray novo a cada
+// troca, porque o `setImage` da engine perde o template (src/bun/tray-host.ts). Ele nasce quando os Ajustes são lidos.
+const tray = new TrayHost<TrayMenuItems>({
+  create: (image) => new Tray({ title: "", image, template: true, width: 18, height: 18 }),
+  imagePath: (id) => path.join(PATHS.VIEWS_FOLDER, "..", "assets", trayIconFile(id)),
+  onClick: (event) => onTrayClick(event),
 });
+onSettingsChanged((s) => tray.show(s.trayIcon));
 
 // A atualização automática (T1969): o menu ganha "Atualizar e reiniciar" quando uma versão nova, já conferida, está
 // pronta. Nada reinicia sem o clique.
@@ -192,12 +195,15 @@ mainLocale.onChange(() => {
   void sendToWindow("hub", "updates.status", updatesNow());
 });
 void stores.settings.load().then(
-  (s) => mainLocale.set(appLocale(s.language, systemLanguages()).locale),
-  () => {},
+  (s) => {
+    mainLocale.set(appLocale(s.language, systemLanguages()).locale);
+    tray.show(s.trayIcon);
+  },
+  () => tray.show(DEFAULT_TRAY_ICON),
 );
 void updates.start();
 
-tray.on("tray-clicked", (event) => {
+function onTrayClick(event: unknown): void {
   const action = (event as { data?: { action?: string } }).data?.action;
   switch (action) {
     case "hub":
@@ -223,7 +229,7 @@ tray.on("tray-clicked", (event) => {
     case "quit":
       quit();
   }
-});
+}
 
 function quit(): void {
   updates.stop();

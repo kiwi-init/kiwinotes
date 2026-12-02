@@ -35,6 +35,7 @@ import { type AppSettings, MAX_PINNED, type SettingsPatch,
 import { filePath, folderPath, notePath, VaultError } from "../notes/paths.ts";
 import type { CalendarCreate, CalendarDelete, CalendarDuplicate, CalendarUndo, CalendarUpdate } from "../shared/calendar.ts";
 import { DEFAULT_CLOCK, type SystemClock } from "../shared/system-clock.ts";
+import { isTrayIconId, TRAY_ICONS } from "../shared/tray-icons.ts";
 import { CalendarError, calendarService, type CalendarToday, type CalendarVault } from "./calendar.ts";
 import { type AttachmentData, type Attachments, attachmentsFolder,
 } from "../notes/attachments.ts";
@@ -899,6 +900,10 @@ export function uiCapabilities(deps: CapabilityDeps,
           if (typeof value !== "boolean") throw bad("checkUpdates must be true or false");
           patch.checkUpdates = value;
           turnUpdates = value;
+        } else if (key === "trayIcon") {
+          // O ícone da barra de menus (1.119.0, spec #37008, T37021): o main troca o tray na hora, pelo `settingsChanged`.
+          if (!isTrayIconId(value)) throw bad(`trayIcon must be one of ${TRAY_ICONS.join(", ")}`);
+          patch.trayIcon = value;
         } else if (key === "language") {
           // O idioma do app (1.104.0, spec #28171): as janelas trocam pelo `app.localeChanged`.
           if (!isLanguageSetting(value)) throw bad('language must be "auto", "pt" or "en"');

@@ -3,7 +3,7 @@
 // - na primeira vez que o app abre, uma por vez: o Monitoramento de Entrada (sem ele o atalho não chega) e depois a
 //   Acessibilidade (para colar). A próxima só sai quando a anterior foi dada, para não empilhar janelas;
 // - o microfone no primeiro ditado, quando o macOS ainda não perguntou (`record.error` com `undetermined`);
-// - e sempre que a pessoa clicar em "Permitir acesso…" no menu da barra, enquanto faltar alguma. Esse clique pede com
+// - e sempre que a pessoa clicar em "Permitir acesso" no menu da barra, enquanto faltar alguma. Esse clique pede com
 //   `reset`: se a permissão já foi pedida e segue faltando (a chave ligada nos Ajustes que não vale, T658), o helper
 //   apaga a entrada e pede de novo, e depois abre os Ajustes, para o clique nunca terminar em nada (T825).
 // O que já foi pedido sozinho fica em <dados>/permissions.json, para não abrir os Ajustes a cada vez que o app sobe.
@@ -121,7 +121,7 @@ export class PermissionFlow {
     return missing(this.current);
   }
 
-  /** O clique em "Permitir acesso…": pede a primeira que falta (o helper abre o diálogo ou os Ajustes). */
+  /** O clique em "Permitir acesso": pede a primeira que falta (o helper abre o diálogo ou os Ajustes). */
   async askNext(): Promise<Permission | undefined> {
     const next = this.missing()[0];
     if (next) await this.request(next, this.resetOnClick);

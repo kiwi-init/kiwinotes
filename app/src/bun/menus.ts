@@ -10,7 +10,7 @@ import { statusLabel } from "./session-status.ts";
 
 // Só os tipos: o teste não carrega a engine.
 type AppMenuItems = Parameters<typeof ApplicationMenu.setApplicationMenu>[0];
-type TrayMenuItems = Parameters<Tray["setMenu"]>[0];
+export type TrayMenuItems = Parameters<Tray["setMenu"]>[0];
 
 /**
  * Com o Dock, o app tem menu de app: ⌘Q sai pelo mesmo caminho do "Sair" da barra, ⌘W fecha o hub, e a edição

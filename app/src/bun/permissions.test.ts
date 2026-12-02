@@ -146,7 +146,7 @@ describe("PermissionFlow", () => {
     await emit({ type: "record.error", reason: "hotkey", error: "microphone_undetermined", microphone: "undetermined" });
     expect(asked).toEqual(["inputMonitoring", "accessibility", "microphone"]);
     expect(resets).toEqual([]);
-    // Accessibility is on in Settings but doesn't count: the person clicks "Permitir acesso… (Acessibilidade)".
+    // Accessibility is on in Settings but doesn't count: the person clicks "Permitir acesso (Acessibilidade)".
     expect(await flow.askNext()).toBe("accessibility");
     expect(resets).toEqual(["accessibility"]);
   });
