@@ -108,6 +108,21 @@ async function scene(fake: object, language: "pt" | "en"): Promise<Scene> {
 const panel = ".kn-prefs-topic[data-topic=agent] .kn-prefs-tabpanel[data-tab=voice]";
 const row = (label: string) => `${panel} .kn-row:has(.kn-row-label:text-is("${label}"))`;
 const hintOf = (p: Page, label: string) => p.locator(`${row(label)} .kn-row-hint`).innerText();
+/** Espera o texto de um seletor do Playwright (o `:text-is` não vale no `document.querySelector`). */
+async function waitText(p: Page, sel: string, want: string, ms = 10_000) {
+  let got = "";
+  for (const end = Date.now() + ms; Date.now() < end; await Bun.sleep(100)) {
+    got = (await p.locator(sel).first().textContent().catch(() => null)) ?? "";
+    if (got === want) return;
+  }
+  assert.fail(`${sel}: esperava "${want}", veio "${got}"`);
+}
+/** Espera o seletor das vozes com `n` opções. */
+async function waitOptions(p: Page, sel: string, n: number, ms = 15_000) {
+  for (const end = Date.now() + ms; (await p.locator(`${sel} option`).count()) !== n; await Bun.sleep(100)) {
+    assert.ok(Date.now() < end, `${sel}: esperava ${n} vozes, há ${await p.locator(`${sel} option`).count()}`);
+  }
+}
 async function open(browser: Browser, s: Scene, theme: "light" | "dark") {
   const w = await openWindow(browser, s.ctx, {
     window: "hub", scale: 2, theme, width: 900, height: 1500, motion: false, browser: "webkit",
@@ -161,11 +176,11 @@ try {
         // A chave de exemplo: vai ao Keychain falso, o campo some, e as vozes Chirp 3 HD aparecem (sem a Neural2).
         await p.locator(`${row(pt("agent.voice.el.key"))} input`).fill(EXAMPLE_KEY);
         await p.locator(`${row(pt("agent.voice.el.key"))} button[type=submit]`).click();
-        await p.waitForFunction((sel) => !document.querySelector(sel), `${row(pt("agent.voice.el.key"))} input`);
+        await p.locator(`${row(pt("agent.voice.el.key"))} input`).waitFor({ state: "detached" });
         assert.equal(await hintOf(p, pt("agent.voice.el.key")), pt("agent.voice.gg.key.saved"));
         assert.equal((await s.invoke("googleTts.status")).hasKey, true);
         const voiceSel = `${row(pt("agent.voice.gg.voice"))} select`;
-        await p.waitForFunction((sel) => (document.querySelector(sel) as HTMLSelectElement | null)?.options.length === 3, voiceSel, { timeout: 10000 });
+        await waitOptions(p, voiceSel, 3);
         assert.deepEqual(await p.locator(`${voiceSel} option`).allInnerTexts(), ["Aoede · feminina", "Charon · masculina", "Kore · feminina"]);
         assert.equal(await hintOf(p, pt("agent.voice.gg.voice")), fill(pt("agent.voice.gg.voice.hint"), { lang: pt("agent.voice.gg.lang.ptBR") }));
         await p.locator(voiceSel).selectOption("Charon");
@@ -175,7 +190,7 @@ try {
         }
         await p.waitForSelector(`${row(pt("agent.voice.gg.voice"))} button:text-is("${fill(pt("agent.voice.gg.voice.reset"), { name: "Aoede" })}")`);
         await p.locator(`${row(pt("agent.voice.el.test.label"))} button`).click();
-        await p.waitForFunction(([sel, want]) => document.querySelector(sel)?.textContent === want, [`${row(pt("agent.voice.el.test.label"))} .kn-row-hint`, pt("agent.voice.el.test.ok")] as const);
+        await waitText(p, `${row(pt("agent.voice.el.test.label"))} .kn-row-hint`, pt("agent.voice.el.test.ok"));
         await shot(p, "2-com-chave-pt");
         checks.push("pt: a chave colada vai ao Keychain (falso) e o campo some; as 3 vozes Chirp 3 HD (sem a Neural2), a escolha vai às settings, o Testar fala");
 
@@ -208,17 +223,11 @@ try {
       const p = w.page;
       try {
         await p.waitForSelector(row(pt("agent.voice.el.fallback")), { timeout: 15000 });
-        await p.waitForFunction(([sel, want]) => document.querySelector(sel)?.textContent === want, [
-          `${row(pt("agent.voice.gg.voice"))} .kn-row-hint`,
-          fill(pt("agent.voice.gg.voice.failed"), { reason: pt("agent.voice.gg.reason.api_not_enabled") }),
-        ] as const);
+        await waitText(p, `${row(pt("agent.voice.gg.voice"))} .kn-row-hint`, fill(pt("agent.voice.gg.voice.failed"), { reason: pt("agent.voice.gg.reason.api_not_enabled") }));
         assert.deepEqual(await p.locator(`${row(pt("agent.voice.gg.voice"))} select option`).allInnerTexts(), ["Aoede"]);
         assert.match(await hintOf(p, pt("agent.voice.el.fallback")), /o Kiwi falou com a voz local\. Sem conexão com o Google Cloud\.$/);
         await p.locator(`${row(pt("agent.voice.el.test.label"))} button`).click();
-        await p.waitForFunction(([sel, want]) => document.querySelector(sel)?.textContent === want, [
-          `${row(pt("agent.voice.el.test.label"))} .kn-row-hint`,
-          fill(pt("agent.voice.el.test.failed"), { reason: pt("agent.voice.gg.reason.quota_exceeded") }),
-        ] as const);
+        await waitText(p, `${row(pt("agent.voice.el.test.label"))} .kn-row-hint`, fill(pt("agent.voice.el.test.failed"), { reason: pt("agent.voice.gg.reason.quota_exceeded") }));
         await shot(p, "3-falhas-pt-escuro");
         checks.push("pt, com chave e falhando: o motivo nas vozes (API não ativada), no Testar (cota) e na queda para a voz local (sem conexão)");
         assert.deepEqual(w.report.problems, []);
@@ -239,7 +248,7 @@ try {
       const p = w.page;
       try {
         const voiceSel = `${row(en("agent.voice.gg.voice"))} select`;
-        await p.waitForFunction((sel) => (document.querySelector(sel) as HTMLSelectElement | null)?.options.length === 3, voiceSel, { timeout: 15000 });
+        await waitOptions(p, voiceSel, 3);
         assert.deepEqual(await p.locator(`${voiceSel} option`).allInnerTexts(), ["Aoede · female", "Charon · male", "Kore · female"]);
         assert.equal(await hintOf(p, en("agent.voice.gg.voice")), fill(en("agent.voice.gg.voice.hint"), { lang: en("agent.voice.gg.lang.enUS") }));
         assert.equal(await hintOf(p, en("agent.voice.el.privacy")), en("agent.voice.gg.privacy.hint"));
