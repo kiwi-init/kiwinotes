@@ -120,6 +120,14 @@ async function cpuSeconds(pid: number): Promise<number> {
   assert.ok(m, `ps: ${out}`);
   return Number(m[1] ?? 0) * 3600 + Number(m[2]) * 60 + Number(m[3]);
 }
+/**
+ * A RAM do Bun em MB: o `phys_footprint` do `cli mem` (spec #20953), a coluna "Memória" do Monitor de Atividade. A RSS
+ * do `ps` não serve: com a máquina apertada, o macOS comprime as páginas, e ela cai sem o app ter devolvido nada.
+ */
+async function ramMb(): Promise<number> {
+  const r = (await ctx.send({ cmd: "mem" })) as { value?: { main?: { now?: number } } };
+  return (r.value?.main?.now ?? NaN) / 1e6;
+}
 /** Os processos do WebKit headless (o da página, o da rede, o da GPU), pelo caminho do Playwright. */
 async function webkitPids(): Promise<number[]> {
   const p = Bun.spawn(["ps", "-A", "-o", "pid=,command="], { stdout: "pipe" });
@@ -288,9 +296,10 @@ try {
     ? `   as passadas depois de indexar: ${(settled.ms / 1000).toFixed(0)} s, a ${settled.cpu.toFixed(1)} % de CPU em média`
     : `   as passadas depois de indexar: passaram em ${settled.ms.toFixed(0)} ms, sem meta (janela abaixo de ${BACKGROUND_MIN_MS / 1000} s)`);
 
-  // 1. Parado, com o hub fechado.
+  // 1. Parado, com o hub fechado. A RAM antes e depois: o lixo da 1ª passada é coletado no fim dela (T37462).
+  const ramBefore = await ramMb();
   const idleClosed = await cpuPercent(pid, IDLE_S);
-  console.log(`1a. o Bun parado, hub fechado: ${idleClosed.toFixed(1)} % de CPU em ${IDLE_S} s`);
+  console.log(`1a. o Bun parado, hub fechado: ${idleClosed.toFixed(1)} % de CPU em ${IDLE_S} s; RAM ${ramBefore.toFixed(0)} → ${(await ramMb()).toFixed(0)} MB`);
 
   // A meta (#548): o app, no relógio da página: da navegação ao editor, mais do clique à árvore pintada. Abre
   // `NOTES_OPENS` janelas e julga a mediana: um soluço da máquina numa abertura (o editor em 928 ms com a mediana em
