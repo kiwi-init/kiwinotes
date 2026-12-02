@@ -106,7 +106,7 @@ const notesStub = {
 function fakeDeps() {
   const calls: string[] = [];
   const copied: string[] = [];
-  const settings: AppSettings = { shortcuts: { ...DEFAULT_SHORTCUTS }, notesShortcut: "control+option+n", pinned: [], appearance: { ...DEFAULT_APPEARANCE }, templatesFolder: "Modelos", dailyFolder: "Diário", attachmentsFolder: "Anexos", ocr: true, semanticSearch: true, checkUpdates: true, language: "auto", savedSearches: [], microphone: "auto", showExtensions: false, cues: true, preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, meetings: { ...DEFAULT_MEETING_SETTINGS }, noteWidth: 760, agent: DEFAULT_AGENT_SETTINGS, kiwicat: { show: true, overlay: true, cor: "prisma-original", posicao: "center", tamanho: 1, voz: "en-a" }, firstRun: "done" };
+  const settings: AppSettings = { shortcuts: { ...DEFAULT_SHORTCUTS }, notesShortcut: "control+option+n", pinned: [], appearance: { ...DEFAULT_APPEARANCE }, templatesFolder: "Modelos", dailyFolder: "Diário", attachmentsFolder: "Anexos", ocr: true, semanticSearch: true, checkUpdates: true, startWithoutWindow: false, language: "auto", savedSearches: [], microphone: "auto", showExtensions: false, cues: true, preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, meetings: { ...DEFAULT_MEETING_SETTINGS }, noteWidth: 760, agent: DEFAULT_AGENT_SETTINGS, kiwicat: { show: true, overlay: true, cor: "prisma-original", posicao: "center", tamanho: 1, voz: "en-a" }, firstRun: "done" };
   let t = 0;
   return {
     calls,
@@ -369,6 +369,17 @@ describe("contrato 1.0.0 (T1192)", () => {
     const refused = uiCapabilities({ ...f.deps, loginItem: fakeLoginItem("off", { fail: true }) });
     expect(await directInvoke(refused, "app.setLoginItem", { on: true })).toMatchObject({ ok: false, code: "E_LOGIN_ITEM" });
     expect(await directInvoke(refused, "app.loginItem", {})).toEqual({ ok: true, value: { state: "off" } });
+  });
+
+  test("settings: Abrir sem janela, só true ou false, desligado por padrão (T37363, issue #550)", async () => {
+    const f = fakeDeps();
+    const caps = uiCapabilities(f.deps);
+    expect(await directInvoke(caps, "settings.get", {})).toMatchObject({ ok: true, value: { startWithoutWindow: false } });
+    for (const bad of ["true", 1, null, {}]) expect(await directInvoke(caps, "settings.set", { startWithoutWindow: bad })).toMatchObject({ ok: false, code: "E_BAD_ARGS" });
+    expect(await directInvoke(caps, "settings.get", {})).toMatchObject({ ok: true, value: { startWithoutWindow: false } });
+    expect(await directInvoke(caps, "settings.set", { startWithoutWindow: true })).toMatchObject({ ok: true, value: { startWithoutWindow: true } });
+    expect(await directInvoke(caps, "settings.get", {})).toMatchObject({ ok: true, value: { startWithoutWindow: true } });
+    expect(await directInvoke(caps, "settings.set", { startWithoutWindow: false })).toMatchObject({ ok: true, value: { startWithoutWindow: false } });
   });
 
   test("settings: o idioma do app, o app.locale e o app.localeChanged só quando a língua ou a escolha mudam (T28190)", async () => {

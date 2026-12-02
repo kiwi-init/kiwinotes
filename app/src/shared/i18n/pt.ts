@@ -74,6 +74,8 @@ const ptBase = {
   "settings.loginItem.needsApproval": "O macOS espera a sua permissão para abrir o Kiwi Notes no início da sessão.",
   "settings.loginItem.openSettings": "Abrir Ajustes do Sistema",
   "settings.loginItem.unavailable": "Esta cópia do Kiwi Notes não abre sozinha: só o app instalado em Aplicativos.",
+  "settings.startWithoutWindow.label": "Abrir sem janela",
+  "settings.startWithoutWindow.hint": "O Kiwi Notes abre só com o ícone na barra de menus, sem a janela. Clique no ícone ou use o atalho para abri-la.",
 
   // O menu do app, a bandeja e o status do ditado (T28192).
   "menu.quit": "Sair do Kiwi Notes",

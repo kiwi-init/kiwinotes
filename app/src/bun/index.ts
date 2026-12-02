@@ -7,7 +7,7 @@ import Electrobun, { AgentControl, ApplicationMenu, PATHS, Tray, Updater, Utils 
 
 import { type AppChannel, type HubSection, isHubSection, releaseNotesUrl, UI_WINDOWS } from "../shared/ui-contract.ts";
 import { CALENDAR_NOTICE_PREFIX, micRecording } from "./calendar-alerts.ts";
-import { Hub } from "./hub.ts";
+import { Hub, opensHubAtStart } from "./hub.ts";
 import { makeIntro } from "./intro.ts";
 import { repairInstallRegistry, runningBundle } from "./install-registry.ts";
 import { cleanLaunchServices, realLsRegister } from "./launch-services.ts";
@@ -318,5 +318,11 @@ if (process.env.KIWI_DEBUG === "1") {
 }
 
 console.log("Kiwi Notes is running in the menu bar");
-// Abrir do zero: a intro e o hub, depois de o settings.json saber se é a primeira abertura.
-void firstRun.finally(() => openHub());
+// Abrir do zero: a intro e o hub, depois de o settings.json saber se é a primeira abertura. Com "Abrir sem janela"
+// (issue #550, T37363), só o ícone na barra; a primeira abertura abre igual. Sem ler os ajustes, abre o hub.
+void firstRun.finally(async () => {
+  const start = await stores.globalSettings.load().then(opensHubAtStart, () => true);
+  if (start) return openHub();
+  hub.startedQuiet();
+  console.log("[startup] started without a window (Abrir sem janela)");
+});

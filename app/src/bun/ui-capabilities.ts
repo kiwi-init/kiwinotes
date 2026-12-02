@@ -905,6 +905,10 @@ export function uiCapabilities(deps: CapabilityDeps,
           if (typeof value !== "boolean") throw bad("checkUpdates must be true or false");
           patch.checkUpdates = value;
           turnUpdates = value;
+        } else if (key === "startWithoutWindow") {
+          // "Abrir sem janela" (1.120.0, T37363): o index.ts lê ao subir; nada muda agora.
+          if (typeof value !== "boolean") throw bad("startWithoutWindow must be true or false");
+          patch.startWithoutWindow = value;
         } else if (key === "language") {
           // O idioma do app (1.104.0, spec #28171): as janelas trocam pelo `app.localeChanged`.
           if (!isLanguageSetting(value)) throw bad('language must be "auto", "pt" or "en"');

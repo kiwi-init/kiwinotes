@@ -5,6 +5,9 @@
 //   bun scripts/login-item-check.ts [pasta]
 //
 // Sai na pasta: `login-item-<estado>-<língua>.png`, e o `login-item-ligado-pt.png` depois do clique.
+//
+// "Abrir sem janela" (issue #550, T37363), a 2ª linha da seção: o clique liga e desliga o `startWithoutWindow` no
+// settings.json da pasta do headless (o app só lê ao subir; nada abre nem fecha aqui). Sai o `sem-janela-<língua>.png`.
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,7 +25,7 @@ const only = process.env.ONLY?.split(",").filter(Boolean);
 type Lang = "pt" | "en";
 const ROW = ".kn-prefs-topic[data-topic=general] .kn-prefs-tabpanel[data-tab=startup]";
 
-async function withHeadless(fake: string | null, lang: Lang, browser: Browser, run: (p: Page, invoke: (cap: string, args?: unknown) => Promise<any>, clicks: () => string[]) => Promise<void>) {
+async function withHeadless(fake: string | null, lang: Lang, browser: Browser, run: (p: Page, invoke: (cap: string, args?: unknown) => Promise<any>, clicks: () => string[], saved: () => Record<string, unknown>) => Promise<void>) {
   const data = mkdtempSync(join(tmpdir(), "kiwi-login-item-"));
   writeFileSync(join(data, "settings.json"), JSON.stringify({ version: 1, firstRun: "done", language: lang }));
   const env: Record<string, string | undefined> = { ...process.env, KIWI_FAKE_AGENT: "1", KIWI_SYSTEM_LANG: lang === "en" ? "en-US" : "pt-BR", KIWI_LANGUAGE_CHOICE: "1" };
@@ -60,7 +63,7 @@ async function withHeadless(fake: string | null, lang: Lang, browser: Browser, r
     try {
       // O interruptor, ou o botão quando o macOS espera a permissão.
       await w.page.waitForSelector(`${ROW}:not([hidden]) .kn-row :is([role=switch], .kn-button)`, { timeout: 20000 });
-      await run(w.page, invoke, () => fakeClicks(data));
+      await run(w.page, invoke, () => fakeClicks(data), () => JSON.parse(readFileSync(join(data, "settings.json"), "utf8")));
       assert.deepEqual(w.report.problems, [], "a página não teve erros");
     } finally {
       await w.close();
@@ -71,9 +74,9 @@ async function withHeadless(fake: string | null, lang: Lang, browser: Browser, r
   }
 }
 
-async function row(p: Page) {
-  return p.evaluate((sel) => {
-    const r = document.querySelector(`${sel} .kn-row`)!;
+async function row(p: Page, n = 0) {
+  return p.evaluate(([sel, n]) => {
+    const r = document.querySelectorAll(`${sel} .kn-row`)[n]!;
     const sw = r.querySelector<HTMLButtonElement>("[role=switch]");
     const button = r.querySelector<HTMLButtonElement>(".kn-button");
     return {
@@ -84,8 +87,11 @@ async function row(p: Page) {
       disabled: sw ? sw.disabled : null,
       button: button?.textContent ?? null,
     };
-  }, ROW);
+  }, [ROW, n] as const);
 }
+
+/** A 2ª linha, "Abrir sem janela" (T37363). */
+const QUIET = `${ROW} .kn-row:nth-child(2) [role=switch]`;
 
 /** As linhas do falso no headless.log: cada clique que teria ido ao macOS. */
 function fakeClicks(data: string): string[] {
@@ -137,6 +143,32 @@ try {
         assert.deepEqual(clicks(), ["[headless] login item: set true (fake, nothing registered)", "[headless] login item: set false (fake, nothing registered)"]);
       });
       checks.push(`${lang}: Geral › Ao iniciar shows the row off; a click turns it on (app.loginItem = on), another turns it off`);
+    }
+
+    // 1b. "Abrir sem janela" (T37363): abaixo do item de início, desligada; o clique guarda no settings.json e não mexe
+    //     no item de início do macOS.
+    if (step("quiet")) {
+      await withHeadless(null, lang, browser, async (p, invoke, clicks, saved) => {
+        const quietRow = { section: tr("settings.loginItem.section"), label: tr("settings.startWithoutWindow.label"), hint: tr("settings.startWithoutWindow.hint"), checked: "false", disabled: false, button: null };
+        await p.waitForSelector(QUIET, { timeout: 10000 });
+        assert.equal(await p.locator(`${ROW} .kn-row`).count(), 2, "as duas linhas de Ao iniciar");
+        assert.equal((await row(p, 0)).label, tr("settings.loginItem.label"), "o item de início vem primeiro");
+        assert.deepEqual(await row(p, 1), quietRow);
+        assert.notEqual(saved().startWithoutWindow, true);
+        await p.locator(QUIET).click();
+        await p.waitForSelector(`${QUIET}[aria-checked=true]:not([disabled])`, { timeout: 10000 });
+        assert.equal(saved().startWithoutWindow, true, "o settings.json guardou o ajuste");
+        assert.equal((await invoke("settings.get")).startWithoutWindow, true);
+        assert.deepEqual(await row(p, 1), { ...quietRow, checked: "true" });
+        assert.deepEqual(await invoke("app.loginItem"), { state: "off" }, "o item de início não mudou");
+        assert.deepEqual(clicks(), []);
+        await Bun.sleep(150);
+        await p.screenshot({ path: join(out, `sem-janela-${lang}.png`) });
+        await p.locator(QUIET).click();
+        await p.waitForSelector(`${QUIET}[aria-checked=false]:not([disabled])`, { timeout: 10000 });
+        assert.equal(saved().startWithoutWindow, false);
+      });
+      checks.push(`${lang}: "Abrir sem janela" sits below the login item, off; a click saves startWithoutWindow = true in settings.json (the login item stays off), another saves false`);
     }
 
     // 2. Já ligado: a linha abre ligada.

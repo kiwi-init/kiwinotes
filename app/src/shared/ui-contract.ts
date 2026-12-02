@@ -378,7 +378,9 @@ export type { NoteModel };
 // 1.119.0 (T36876, issue #3): "Abrir ao iniciar a sessão". O `app.loginItem` novo diz o estado do item de início do
 //   macOS (`on`, `off`, `needsApproval`, `unavailable`), o `app.setLoginItem {on}` liga ou desliga, e o
 //   `app.openLoginItemsSettings` abre o painel dos Ajustes do Sistema, os dois só no clique da pessoa. Só acréscimo.
-export const UI_CONTRACT_VERSION = "1.119.0";
+// 1.120.0 (T37363, issue #550): "Abrir sem janela", o `startWithoutWindow` nas settings (desligado por padrão). Ligado,
+//   o app sobe só na barra, sem o hub, menos na primeira abertura. Só acréscimo.
+export const UI_CONTRACT_VERSION = "1.120.0";
 
 /** A voz do Kiwi pelo ElevenLabs nos Ajustes (T31628): só se há chave, nunca ela. */
 export interface ElevenLabsStatus {

@@ -3,6 +3,10 @@
 // pode ter mudado em Ajustes do Sistema), e só o clique no interruptor liga ou desliga. Quando o macOS espera a
 // permissão da pessoa, o interruptor dá lugar ao botão que abre os Ajustes do Sistema (o painel muda de nome entre
 // versões do macOS, então a dica não diz o caminho).
+//
+// Logo abaixo, "Abrir sem janela" (issue #550, T37363): o `startWithoutWindow` das settings. Ligado, o app sobe só com o
+// ícone na barra; vale na próxima vez que ele abrir, então o clique não muda nada na tela agora. Um engine de antes do
+// 1.120.0 não manda o campo no `settings.get`: a linha não aparece. A seção espera as duas linhas para aparecer inteira.
 import { useEffect, useState } from "react";
 
 import type { LoginItemState } from "../../src/shared/login-item.ts";
@@ -15,8 +19,23 @@ export function LoginItemSection() {
   const [state, setState] = useState<LoginItemState | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
-  // Um engine de antes do 1.119.0 não tem o item de início: a seção não aparece.
+  // Um engine de antes do 1.119.0 não tem o item de início: a linha dele não aparece.
   const supported = has("app.loginItem") && has("app.setLoginItem");
+  // "Abrir sem janela": null enquanto lê, "none" num engine sem o campo (ou sem ler).
+  const [quiet, setQuiet] = useState<boolean | null | "none">(null);
+  const [quietFailed, setQuietFailed] = useState(false);
+  const [quietBusy, setQuietBusy] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    api.settings.get().then(
+      (s) => live && setQuiet(typeof s.startWithoutWindow === "boolean" ? s.startWithoutWindow : "none"),
+      () => live && setQuiet("none"),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!supported) return;
@@ -34,7 +53,24 @@ export function LoginItemSection() {
     };
   }, [supported]);
 
-  if (!supported || state === null) return null;
+  if ((supported && state === null) || quiet === null) return null;
+  const loginShown = supported && state !== null;
+  if (!loginShown && quiet === "none") return null;
+
+  const changeQuiet = (next: boolean) => {
+    setQuietBusy(true);
+    setQuietFailed(false);
+    api.settings.set({ startWithoutWindow: next }).then(
+      (s) => {
+        setQuiet(s.startWithoutWindow);
+        setQuietBusy(false);
+      },
+      () => {
+        setQuietFailed(true);
+        setQuietBusy(false);
+      },
+    );
+  };
 
   const change = (next: boolean) => {
     setBusy(true);
@@ -69,13 +105,20 @@ export function LoginItemSection() {
 
   return (
     <Section title={t("settings.loginItem.section")}>
-      <Row label={t("settings.loginItem.label")} hint={hint}>
-        {state === "needsApproval" ? (
-          <Button onClick={openSettings}>{t("settings.loginItem.openSettings")}</Button>
-        ) : (
-          <Switch label={t("settings.loginItem.label")} checked={state === "on"} disabled={busy || state === "unavailable"} onChange={change} />
-        )}
-      </Row>
+      {loginShown ? (
+        <Row label={t("settings.loginItem.label")} hint={hint}>
+          {state === "needsApproval" ? (
+            <Button onClick={openSettings}>{t("settings.loginItem.openSettings")}</Button>
+          ) : (
+            <Switch label={t("settings.loginItem.label")} checked={state === "on"} disabled={busy || state === "unavailable"} onChange={change} />
+          )}
+        </Row>
+      ) : null}
+      {quiet !== "none" ? (
+        <Row label={t("settings.startWithoutWindow.label")} hint={quietFailed ? t("common.saveFailed") : t("settings.startWithoutWindow.hint")}>
+          <Switch label={t("settings.startWithoutWindow.label")} checked={quiet} disabled={quietBusy} onChange={changeQuiet} />
+        </Row>
+      ) : null}
     </Section>
   );
 }

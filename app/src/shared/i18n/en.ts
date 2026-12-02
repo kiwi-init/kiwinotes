@@ -70,6 +70,8 @@ const enBase: { readonly [K in keyof typeof PT_PARTS.base]: Entry } = {
   "settings.loginItem.needsApproval": "macOS is waiting for your permission to open Kiwi Notes at login.",
   "settings.loginItem.openSettings": "Open System Settings",
   "settings.loginItem.unavailable": "This copy of Kiwi Notes can't open at login: only the app installed in Applications can.",
+  "settings.startWithoutWindow.label": "Open without a window",
+  "settings.startWithoutWindow.hint": "Kiwi Notes opens with only its icon in the menu bar, without the window. Click the icon or use the shortcut to open it.",
 
   // The app menu, the tray and the dictation status (T28192).
   "menu.quit": "Quit Kiwi Notes",
