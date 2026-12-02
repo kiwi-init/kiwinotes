@@ -375,13 +375,15 @@ export type { NoteModel };
 //   Desfazer, como no `calendar.update` (a linha nova sai; a nota que nasceu na ação vai para a lixeira). Só acréscimo.
 // 1.118.0 (T36556, #517): o `calendar.freeName` novo diz o arquivo que o tipo Nota do `calendar.create` escreveria
 //   agora (`Plano 2.md` quando a `Plano.md` já existe), para o rodapé do "+ Novo". Não cria nada. Só acréscimo.
-// 1.119.0 (T37000, spec #36976): a voz do Kiwi pelo Google Cloud TTS. O `catVoiceProvider` aceita "google", e as
+// 1.119.0 (T37021, spec #37008): o `trayIcon` nas settings, o ícone da barra de menus (`TRAY_ICONS`, padrão `waves`).
+//   O `settings.set {trayIcon}` troca o ícone na hora. Só acréscimo.
+// 1.120.0 (T37000, spec #36976): a voz do Kiwi pelo Google Cloud TTS. O `catVoiceProvider` aceita "google", e as
 //   settings ganham o `googleTtsVoice` (o nome curto de uma voz Chirp 3 HD, `Aoede`; a língua do app completa o nome).
 //   Os Ajustes usam o `googleTts.status` (`hasKey` e a última queda para a voz local), o `googleTts.setKey` e o
 //   `googleTts.deleteKey` (a chave vai ao Keychain `com.kiwinotes.google-tts` e nunca volta), o `googleTts.voices` (as
 //   vozes Chirp 3 HD da língua do app, lidas da API com a chave) e o `googleTts.test` (fala a frase curta). Os motivos
 //   são os `GOOGLE_TTS_REASONS` (`src/shared/google-tts.ts`). Só acréscimo.
-export const UI_CONTRACT_VERSION = "1.119.0";
+export const UI_CONTRACT_VERSION = "1.120.0";
 
 /** A voz do Kiwi pelo ElevenLabs nos Ajustes (T31628): só se há chave, nunca ela. */
 export interface ElevenLabsStatus {
@@ -766,7 +768,7 @@ export interface UiCapabilities {
   "elevenLabs.deleteKey": { args: Record<string, never>; result: ElevenLabsStatus };
   /** O "Testar": confere a voz e fala a frase curta, na língua do app, com a voz e o modelo das settings. */
   "elevenLabs.test": { args: Record<string, never>; result: ElevenLabsTestResult };
-  /** A voz do Kiwi pelo Google Cloud TTS (1.119.0, T37000): se há chave no Keychain e a última queda para a voz local. */
+  /** A voz do Kiwi pelo Google Cloud TTS (1.120.0, T37000): se há chave no Keychain e a última queda para a voz local. */
   "googleTts.status": { args: Record<string, never>; result: GoogleTtsStatus };
   /** Grava a chave colada no Keychain. A chave nunca volta à UI, nem no erro. */
   "googleTts.setKey": { args: { key: string }; result: GoogleTtsStatus };

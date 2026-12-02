@@ -26,12 +26,12 @@ describe("o menu do app e a bandeja", () => {
     expect(tray).toEqual([
       "Open Kiwi Notes",
       "Ready to dictate",
-      "Allow access… (Accessibility)",
-      "Notes…",
-      "Open notes folder…",
-      "Dictation…",
-      "Settings…",
-      "About Kiwi Notes…",
+      "Allow access (Accessibility)",
+      "Notes",
+      "Open notes folder",
+      "Dictation",
+      "Settings",
+      "About Kiwi Notes",
       "Update and restart (v9.9.9)",
       "Quit Kiwi Notes",
     ]);
@@ -43,6 +43,20 @@ describe("o menu do app e a bandeja", () => {
     expect(tray[0]).toBe("Abrir o Kiwi Notes");
     expect(tray.at(-1)).toBe("Sair do Kiwi Notes");
     expect(tray).not.toContain("Atualizar e reiniciar");
+  });
+
+  test("nenhuma opção do menu da barra tem reticências, em pt e em en (spec #37008, T37021)", () => {
+    const missing = { ...ready, missing: ["accessibility"] } as SessionStatus;
+    for (const l of LOCALES) {
+      // Com tudo à vista: o "Permitir acesso" e o "Atualizar e reiniciar".
+      const tray = labels(trayMenu(missing, { label: updateMenuLabel({ kind: "ready", version: "9.9.9", hash: "x" }, "1.0.0", l), ready: true }, l));
+      expect(tray.length).toBeGreaterThan(8);
+      expect(tray.filter((label) => /…|\.\.\./.test(label))).toEqual([]);
+      // Os textos de cada opção no catálogo, também os que só aparecem às vezes. Fica de fora o "Atualizando…" e o status
+      // ("Iniciando…"): não são opções, são o andamento.
+      const options = ["tray.open", "tray.allowAccess", "tray.notes", "tray.notesFolder", "tray.dictation", "tray.settings", "tray.about", "tray.updateRestart", "tray.updateRestartVersion"] as const;
+      for (const k of options) expect(translate(l, k)).not.toMatch(/…|\.\.\./);
+    }
   });
 
   test("as mesmas ações nas duas línguas", () => {

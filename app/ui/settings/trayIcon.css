@@ -1,0 +1,81 @@
+/* Ajustes › Aparência › Barra de menus (T37021): cada ícone sobre uma barra clara e uma escura, do tamanho da de verdade. */
+
+.kn-tray-icons {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border-top: 0.5px solid var(--border);
+}
+
+.kn-tray-icon {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  min-width: 0;
+}
+
+.kn-tray-bars {
+  display: grid;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  box-shadow: 0 0 0 1px var(--border);
+  transition: box-shadow var(--fast) var(--ease);
+}
+
+/* A altura da barra de menus do macOS; o ícone a 18 pt, no meio. */
+.kn-tray-bar {
+  display: grid;
+  place-items: center;
+  height: 26px;
+}
+
+.kn-tray-bar[data-bar="light"] {
+  background: #ececec;
+}
+
+/* A imagem template é preta: na barra escura, o macOS a pinta de branco. */
+.kn-tray-bar[data-bar="dark"] {
+  background: #262626;
+}
+
+.kn-tray-bar[data-bar="dark"] img {
+  filter: invert(1);
+}
+
+.kn-tray-icon:hover .kn-tray-bars {
+  box-shadow: 0 0 0 2px var(--border-strong);
+}
+
+.kn-tray-icon[aria-checked="true"] .kn-tray-bars {
+  box-shadow: 0 0 0 2px var(--text);
+}
+
+.kn-tray-icon:focus-visible {
+  outline: none;
+}
+
+.kn-tray-icon:focus-visible .kn-tray-bars {
+  box-shadow: var(--focus-ring);
+}
+
+.kn-tray-icon:active .kn-tray-bars {
+  transform: scale(0.96);
+  transition: transform var(--pop);
+}
+
+.kn-tray-icon-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--text-sm);
+  color: var(--text-2);
+}
+
+.kn-tray-icon[aria-checked="true"] .kn-tray-icon-name {
+  color: var(--text);
+  font-weight: 600;
+}

@@ -61,6 +61,7 @@ describe("catálogo", () => {
     "hub.cat.name": "nome próprio (o gato)",
     "settings.tab.kiwi": "nome próprio (o mascote, a aba do Agente)",
     "shortcuts.group.Kiwi Cat": "nome próprio (o gato)",
+    "appearance.trayIcon.cat": "nome próprio (o mascote, o ícone da barra)",
     "agent.cat.color.soul-claro": "nome da cor, igual nas duas",
     "notes.draft.when": "só o parâmetro",
     "editor.attach.refused": "só os parâmetros",

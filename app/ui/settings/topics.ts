@@ -52,6 +52,7 @@ export const SETTINGS_BLOCKS = [
   "language",
   "appearance",
   "appearanceText",
+  "trayIcon",
   "shortcuts:Ditado",
   "transcription",
   "dictionary",
@@ -94,7 +95,12 @@ export const TOPIC_TABS: Record<SettingsTopic, readonly TopicTab[]> = {
   // Os assuntos de um grupo só mostram a barra com uma aba, para a tela ser igual em todo lugar (T31766).
   general: [tab("language", "settings.tab.language", ["language"])],
   // O modo e os temas; o tamanho do texto, a fonte e o movimento.
-  appearance: [tab("theme", "settings.tab.theme", ["appearance"]), tab("text", "settings.tab.text", ["appearanceText"])],
+  appearance: [
+    tab("theme", "settings.tab.theme", ["appearance"]),
+    tab("text", "settings.tab.text", ["appearanceText"]),
+    // O ícone da barra de menus (spec #37008, T37021).
+    tab("menubar", "settings.tab.menuBar", ["trayIcon"]),
+  ],
   // O microfone e o atalho Fn ficam nos Atalhos; o som, na Transcrição.
   dictation: [
     tab("shortcuts", "settings.tab.shortcuts", ["shortcuts:Ditado"]),

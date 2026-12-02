@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18">
+  <!-- A fatia do kiwi (T37024, spec #37008, #37362): casca, sementes em anel e o miolo. Template: só preto com transparência. -->
+  <circle cx="9" cy="9" r="7.6" fill="none" stroke="#000" stroke-width="1.5"/>
+  <g fill="#000">
+    <ellipse cx="9" cy="4.9" rx=".55" ry="1"/>
+    <ellipse cx="9" cy="4.9" rx=".55" ry="1" transform="rotate(45 9 9)"/>
+    <ellipse cx="9" cy="4.9" rx=".55" ry="1" transform="rotate(90 9 9)"/>
+    <ellipse cx="9" cy="4.9" rx=".55" ry="1" transform="rotate(135 9 9)"/>
+    <ellipse cx="9" cy="4.9" rx=".55" ry="1" transform="rotate(180 9 9)"/>
+    <ellipse cx="9" cy="4.9" rx=".55" ry="1" transform="rotate(225 9 9)"/>
+    <ellipse cx="9" cy="4.9" rx=".55" ry="1" transform="rotate(270 9 9)"/>
+    <ellipse cx="9" cy="4.9" rx=".55" ry="1" transform="rotate(315 9 9)"/>
+    <circle cx="9" cy="9" r="1.5"/>
+  </g>
+</svg>

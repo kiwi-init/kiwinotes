@@ -105,7 +105,7 @@ const notesStub = {
 function fakeDeps() {
   const calls: string[] = [];
   const copied: string[] = [];
-  const settings: AppSettings = { shortcuts: { ...DEFAULT_SHORTCUTS }, notesShortcut: "control+option+n", pinned: [], appearance: { ...DEFAULT_APPEARANCE }, templatesFolder: "Modelos", dailyFolder: "Diário", attachmentsFolder: "Anexos", ocr: true, semanticSearch: true, checkUpdates: true, language: "auto", savedSearches: [], microphone: "auto", showExtensions: false, cues: true, preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, googleTtsVoice: "Aoede", meetings: { ...DEFAULT_MEETING_SETTINGS }, noteWidth: 760, agent: DEFAULT_AGENT_SETTINGS, kiwicat: { show: true, overlay: true, cor: "prisma-original", posicao: "center", tamanho: 1, voz: "en-a" }, firstRun: "done" };
+  const settings: AppSettings = { shortcuts: { ...DEFAULT_SHORTCUTS }, notesShortcut: "control+option+n", pinned: [], appearance: { ...DEFAULT_APPEARANCE }, templatesFolder: "Modelos", dailyFolder: "Diário", attachmentsFolder: "Anexos", ocr: true, semanticSearch: true, checkUpdates: true, trayIcon: "waves", language: "auto", savedSearches: [], microphone: "auto", showExtensions: false, cues: true, preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, googleTtsVoice: "Aoede", meetings: { ...DEFAULT_MEETING_SETTINGS }, noteWidth: 760, agent: DEFAULT_AGENT_SETTINGS, kiwicat: { show: true, overlay: true, cor: "prisma-original", posicao: "center", tamanho: 1, voz: "en-a" }, firstRun: "done" };
   let t = 0;
   return {
     calls,
@@ -324,6 +324,19 @@ describe("contrato 1.0.0 (T1192)", () => {
     const caps = uiCapabilities({ ...f.deps, systemClock: () => ({ hour12: true, weekStart: 0 }) });
     expect(await directInvoke(caps, "app.clock", {})).toEqual({ ok: true, value: { hour12: true, weekStart: 0 } });
     expect(await directInvoke(caps, "app.clock", { x: 1 })).toMatchObject({ ok: false, code: "E_BAD_ARGS" });
+  });
+
+  test("settings: o ícone da barra de menus, só um da lista, e o settingsChanged leva a troca ao main (T37021)", async () => {
+    const f = fakeDeps();
+    const changed: string[] = [];
+    const caps = uiCapabilities({ ...f.deps, settingsChanged: (s) => void changed.push(s.trayIcon) });
+    const call = (cap: string, args: unknown) => directInvoke(caps, cap, args);
+    for (const trayIcon of ["gato", "", null, 1, "Note", ["note"]]) expect(await call("settings.set", { trayIcon })).toMatchObject({ ok: false, code: "E_BAD_ARGS" });
+    expect(changed).toEqual([]);
+    expect(await call("settings.set", { trayIcon: "note" })).toMatchObject({ ok: true, value: { trayIcon: "note" } });
+    expect(await call("settings.set", { trayIcon: "waves" })).toMatchObject({ ok: true, value: { trayIcon: "waves" } });
+    expect(f.calls.filter((c) => c.startsWith("settings.save"))).toEqual(['settings.save:{"trayIcon":"note"}', 'settings.save:{"trayIcon":"waves"}']);
+    expect(changed).toEqual(["note", "waves"]);
   });
 
   test("settings: o idioma do app, o app.locale e o app.localeChanged só quando a língua ou a escolha mudam (T28190)", async () => {
