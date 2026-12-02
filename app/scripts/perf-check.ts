@@ -292,50 +292,50 @@ try {
   console.log(`1a. o Bun parado, hub fechado: ${idleClosed.toFixed(1)} % de CPU em ${IDLE_S} s`);
 
   // A meta (#548): o app, no relógio da página: da navegação ao editor, mais do clique à árvore pintada. Abre
-  // `NOTES_OPENS` vezes e julga a mediana: um soluço da máquina numa abertura (o editor em 928 ms com a mediana em ~470,
-  // na revisão do T36960) não reprova, e uma regressão de verdade sobe a mediana. A última janela segue para os passos
-  // seguintes.
+  // `NOTES_OPENS` janelas e julga a mediana: um soluço da máquina numa abertura (o editor em 928 ms com a mediana em
+  // ~470, na revisão do T36960) não reprova, e uma regressão de verdade sobe a mediana. As pastas se medem em cada
+  // janela, a frio: na mesma página, a 2ª abertura da pasta grande vem do que a tela já guardou (15 ms contra ~50), e
+  // a mediana esconderia um `notes.files` mais lento. A última janela segue para os passos seguintes.
+  // Com `--bigfolder 0`, sem a pasta grande nem os cliques: o mesmo cofre e os mesmos passos da main (para comparar).
+  const bigFolderSel = '.kn-side-item[data-kind="folder"][data-path="Muitos arquivos"]';
+  const bigFileSel = '.kn-side-item[data-kind="file"][title^="Muitos arquivos/"]';
   const opens: number[] = [];
+  const plainOpens: number[] = [];
+  const bigOpens: number[] = [];
   let w: Awaited<ReturnType<typeof openWindow>> | undefined;
   for (let i = 0; i < NOTES_OPENS; i++) {
     await w?.close();
     const to = performance.now();
     w = await openWindow(browser, ctx, { window: "hub", scale: 1, theme: "light", width: 1100, height: 800, motion: true, browser: "webkit", query: { section: "notes" }, init: EDITOR_AT }, 60000);
-    await w.page.waitForSelector(".cm-content", { timeout: 60000 });
-    const editorAt = await w.page.evaluate(() => (window as unknown as { __kiwiEditorAt?: number }).__kiwiEditorAt ?? NaN);
+    const wp = w.page;
+    await wp.waitForSelector(".cm-content", { timeout: 60000 });
+    const editorAt = await wp.evaluate(() => (window as unknown as { __kiwiEditorAt?: number }).__kiwiEditorAt ?? NaN);
     assert.ok(Number.isFinite(editorAt), "a página não marcou o editor");
     // A árvore (spec #13664): ela fica no popover do botão do topo; abre e espera as pastas.
-    const treeMs = await clickToPaint(w.page, ".kn-crumb-bt", '.kn-side-item[data-kind="folder"]');
+    const treeMs = await clickToPaint(wp, ".kn-crumb-bt", '.kn-side-item[data-kind="folder"]');
     opens.push(editorAt + treeMs);
-    console.log(`   abrir o hub nas Notas (${i + 1}/${NOTES_OPENS}): o editor em ${editorAt.toFixed(0)} ms da navegação, a árvore ${treeMs.toFixed(0)} ms depois do clique: ${(editorAt + treeMs).toFixed(0)} ms (com o roteiro: ${(performance.now() - to).toFixed(0)} ms)`);
+    let folders = "";
+    if (BIG_FOLDER > 0) {
+      // A referência: abrir uma pasta comum (só subpastas), do clique até o quadro com a primeira subpasta dela. É o
+      // custo do clique e do quadro, sem arquivo nenhum.
+      plainOpens.push(await clickToPaint(wp, '.kn-side-item[data-kind="folder"][data-path="Área 00"]', '.kn-side-item[data-kind="folder"][data-path^="Área 00/"]'));
+      await wp.click('.kn-side-item[data-kind="folder"][data-path="Área 00"]');
+      // Uma pasta com muitos arquivos: do clique até o primeiro arquivo dela na árvore.
+      bigOpens.push(await clickToPaint(wp, bigFolderSel, bigFileSel));
+      await wp.click(bigFolderSel);
+      await wp.waitForSelector(bigFileSel, { state: "detached", timeout: 60000 });
+      folders = `; a pasta comum ${plainOpens.at(-1)!.toFixed(0)} ms, a pasta com ${BIG_FOLDER} arquivos ${bigOpens.at(-1)!.toFixed(0)} ms`;
+    }
+    console.log(`   abrir o hub nas Notas (${i + 1}/${NOTES_OPENS}): o editor em ${editorAt.toFixed(0)} ms da navegação, a árvore ${treeMs.toFixed(0)} ms depois do clique: ${(editorAt + treeMs).toFixed(0)} ms (com o roteiro: ${(performance.now() - to).toFixed(0)} ms)${folders}`);
   }
   assert.ok(w);
   const p = w.page;
   const notesOpen = median(opens);
-  console.log(`   abrir as Notas, a mediana de ${NOTES_OPENS}: ${notesOpen.toFixed(0)} ms; chamadas da última: ${JSON.stringify(w.report.invokes)}`);
-  // Com `--bigfolder 0`, sem a pasta grande nem os cliques: o mesmo cofre e os mesmos passos da main (para comparar).
-  let plainFolder = 0;
-  let bigFolder = 0;
-  if (BIG_FOLDER > 0) {
-    // A referência: abrir uma pasta comum (só subpastas), do clique até o quadro com a primeira subpasta dela, no relógio
-    // da página (#548). É o custo do clique e do quadro, sem arquivo nenhum.
-    plainFolder = await clickToPaint(p, '.kn-side-item[data-kind="folder"][data-path="Área 00"]', '.kn-side-item[data-kind="folder"][data-path^="Área 00/"]');
-    console.log(`   abrir uma pasta comum (referência): ${plainFolder.toFixed(0)} ms`);
-    await p.click('.kn-side-item[data-kind="folder"][data-path="Área 00"]');
-    // Uma pasta com muitos arquivos: do clique até o primeiro arquivo dela na árvore. `NOTES_OPENS` vezes, a mediana
-    // (#548): com a máquina cheia, uma abertura deu 112 ms com a mediana em ~52. Fechada, os arquivos saem da árvore
-    // antes da próxima, para o clique não achar os de antes.
-    const bigFolderSel = '.kn-side-item[data-kind="folder"][data-path="Muitos arquivos"]';
-    const bigFileSel = '.kn-side-item[data-kind="file"][title^="Muitos arquivos/"]';
-    const bigOpens: number[] = [];
-    for (let i = 0; i < NOTES_OPENS; i++) {
-      bigOpens.push(await clickToPaint(p, bigFolderSel, bigFileSel));
-      await p.click(bigFolderSel);
-      await p.waitForSelector(bigFileSel, { state: "detached", timeout: 60000 });
-    }
-    bigFolder = median(bigOpens);
-    console.log(`   abrir a pasta com ${BIG_FOLDER} arquivos: ${bigOpens.map((x) => x.toFixed(0)).join(", ")} ms, a mediana ${bigFolder.toFixed(0)} ms`);
-  }
+  const plainFolder = BIG_FOLDER > 0 ? median(plainOpens) : 0;
+  const bigFolder = BIG_FOLDER > 0 ? median(bigOpens) : 0;
+  console.log(`   as medianas de ${NOTES_OPENS}: abrir as Notas ${notesOpen.toFixed(0)} ms` +
+    (BIG_FOLDER > 0 ? `, a pasta comum (referência) ${plainFolder.toFixed(0)} ms, a pasta com ${BIG_FOLDER} arquivos ${bigFolder.toFixed(0)} ms` : "") +
+    `; chamadas da última: ${JSON.stringify(w.report.invokes)}`);
   await p.click(".kn-crumb-bt");
   await Bun.sleep(SETTLE_S * 1000);
   const wk = await webkitPids();
