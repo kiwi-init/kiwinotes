@@ -55,6 +55,15 @@
   justify-content: flex-end;
 }
 
+/* A busca do Ditado na barra (#520, T36873): os 220 px dela (260 com o foco) não deixavam nada para as abas abaixo de
+   ~450 px (22 px a 400). Na barra do hub, ela encolhe com a janela, também com o foco, e deixa ~126 px para as abas: a
+   aba escolhida inteira, com o esmaecido das duas bordas. O piso é 112 px (abaixo de ~390 px, as abas voltam a
+   encolher). Com espaço, nada muda: 220 px a partir de 500 px, e os 260 do foco a partir de 540. */
+.kn-hub-end .kn-search {
+  min-width: 112px;
+  max-width: calc(100vw - 280px);
+}
+
 /* Só o que a seção pôs ali deixa de arrastar a janela. */
 .kn-hub-slot > * {
   -webkit-app-region: no-drag;

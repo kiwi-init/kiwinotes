@@ -1,5 +1,5 @@
 // T4535 / spec #4521: geometria e cor das abas no build real, com engine headless isolado. A janela estreita (#496,
-// T34348): os botões das Notas fora das abas, a 640 e a 480 px, e o Ditado a 480 px em pt e en (#34567).
+// T34348): os botões das Notas fora das abas, a 640 e a 480 px, e o Ditado a 480 e a 400 px em pt e en (#34567, #520).
 // Pegue kiwi lock bench. Uso: bun scripts/hub-tabs-ui-check.ts [DATA] [OUT] [--before]
 // --before mede a regressão antiga sem exigir o contrato novo. Nenhum app abre na tela.
 // Sem um headless de pé em DATA, o script sobe o seu (`cli start --no-helper`) e o derruba no fim (issue 224). Sem DATA
@@ -12,6 +12,7 @@ import { join, resolve } from "node:path";
 import { webkit, type Browser, type Page } from "playwright-core";
 import { request } from "./cli.ts";
 import { openWindow, type UiContext } from "./ui-page.ts";
+import { TABS_FADE } from "../ui/hub/tabs-fit.ts";
 
 const [dataArg, outArg] = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 const data = resolve(dataArg ?? mkdtempSync(join(tmpdir(), "kn-hub-tabs-")));
@@ -87,12 +88,16 @@ const narrowBar = (p: Page) => p.evaluate(() => {
   };
 });
 /**
- * O Ditado a 480 px (#34567): os botões da direita são os mais largos, e a faixa fica com ~100 px. Escolhido sem a
- * rolagem do Playwright, com a faixa rolada até o fim (como pela roda) e até o começo, ele fica inteiro fora do
- * esmaecido. Volta para as Notas no fim.
+ * O Ditado a 480 e a 400 px (#34567, #520): a busca da direita é o botão mais largo da barra. Escolhido sem a rolagem
+ * do Playwright, com a faixa rolada até o fim (como pela roda) e até o começo, ele fica inteiro fora do esmaecido. A
+ * 400 px, a busca encolhe e a faixa cabe a aba e os 24 px de cada borda, também com o foco na busca (antes, 22 px e
+ * nenhuma aba). Volta para as Notas no fim.
  */
 async function narrowDictation(p: Page, label: string) {
-  await p.setViewportSize({ width: 480, height: 480 });
+  for (const width of [480, 400]) await narrowDictationAt(p, label, width);
+}
+async function narrowDictationAt(p: Page, label: string, width: number) {
+  await p.setViewportSize({ width, height: 480 });
   for (const to of ["end", "start"] as const) {
     await p.locator('.kn-tab[data-section=notes]').evaluate((el: HTMLElement) => el.click());
     await settled(p);
@@ -103,13 +108,30 @@ async function narrowDictation(p: Page, label: string) {
     const bar = await narrowBar(p);
     assert.equal(bar.selected, "dictation", JSON.stringify(bar));
     for (const b of [...bar.start, ...bar.end]) {
-      assert.ok(b.right <= bar.tabs.left + 0.5 || b.left >= bar.tabs.right - 0.5, `${label}: no Ditado a 480 px, um botão por cima das abas: ${JSON.stringify(bar)}`);
+      assert.ok(b.right <= bar.tabs.left + 0.5 || b.left >= bar.tabs.right - 0.5, `${label}: no Ditado a ${width} px, um botão por cima das abas: ${JSON.stringify(bar)}`);
     }
-    assert.ok(bar.shown, `${label}: o Ditado a 480 px (faixa rolada até o ${to === "end" ? "fim" : "começo"}) inteiro fora do esmaecido: ${JSON.stringify(bar)}`);
+    assert.ok(bar.shown, `${label}: o Ditado a ${width} px (faixa rolada até o ${to === "end" ? "fim" : "começo"}) inteiro fora do esmaecido: ${JSON.stringify(bar)}`);
     assert.equal(bar.ghosts, 0);
     matchesSelection(await snapshot(p));
-    await p.screenshot({ path: resolve(out, `ditado-480-${label.replace(/ /g, "-")}-${to}.png`), clip: { x: 0, y: 0, width: 480, height: 60 } });
+    await p.screenshot({ path: resolve(out, `ditado-${width}-${label.replace(/ /g, "-")}-${to}.png`), clip: { x: 0, y: 0, width, height: 60 } });
   }
+  // A faixa cabe a aba escolhida e o esmaecido inteiro das duas bordas (#520): a 400 px, antes, 22 px. Também com o
+  // foco na busca, que cresce com espaço e não pode tirar a faixa das abas.
+  for (const focused of [false, true]) {
+    if (focused) {
+      await p.locator(".kn-hub-end .kn-search").focus();
+      await settled(p);
+    }
+    const room = await p.evaluate(() => {
+      const track = document.querySelector<HTMLElement>(".kn-tabs-track")!;
+      const tab = track.querySelector<HTMLElement>('[aria-selected="true"]')!;
+      const search = document.querySelector<HTMLElement>(".kn-hub-end .kn-search")!.getBoundingClientRect();
+      return { track: track.clientWidth, tab: tab.offsetWidth, search: { left: search.left, right: search.right }, view: innerWidth };
+    });
+    assert.ok(room.track >= room.tab + 2 * TABS_FADE, `${label}: a ${width} px${focused ? ", com o foco na busca" : ""}, a faixa das abas cabe o Ditado e as duas bordas: ${JSON.stringify(room)}`);
+    assert.ok(room.search.right <= room.view + 0.5, `${label}: a busca dentro da janela: ${JSON.stringify(room)}`);
+  }
+  await p.locator(".kn-hub-end .kn-search").blur();
   await p.locator('.kn-tab[data-section=notes]').evaluate((el: HTMLElement) => el.click());
   await settled(p);
 }
@@ -316,14 +338,14 @@ try {
       assert.deepEqual(w.report.problems, []);
       assert.deepEqual(w.report.blocked, []);
       assert.deepEqual(w.report.invokeErrors, []);
-      console.log(`ok ${theme}: hover, varredura, clique, teclado, redução (sistema/ajuste), resize, janela estreita (640 e 480 px, e o Ditado a 480)`);
+      console.log(`ok ${theme}: hover, varredura, clique, teclado, redução (sistema/ajuste), resize, janela estreita (640 e 480 px, e o Ditado a 480 e 400)`);
     } finally {
       await w.close();
       await video.saveAs(resolve(out, `abas-${theme}.webm`));
     }
   }
-  // O Ditado a 480 px também em inglês (#34567): os rótulos têm outra largura. Um headless só dele, em `en`, num tmp
-  // próprio, derrubado e apagado no fim, passe ou falhe.
+  // O Ditado a 480 e a 400 px também em inglês (#34567, #520): os rótulos têm outra largura. Um headless só dele, em
+  // `en`, num tmp próprio, derrubado e apagado no fim, passe ou falhe.
   if (!before) {
     const enData = mkdtempSync(join(tmpdir(), "kn-hub-tabs-en-"));
     writeFileSync(join(enData, "settings.json"), JSON.stringify({ version: 1, firstRun: "done", language: "en" }));
@@ -343,7 +365,7 @@ try {
         assert.equal(await p.locator('.kn-tab[data-section=dictation]').innerText(), "Dictation");
         await narrowDictation(p, "en");
         assert.deepEqual(w.report.problems, []);
-        console.log("ok en: o Ditado a 480 px");
+        console.log("ok en: o Ditado a 480 e a 400 px");
       } finally {
         await w.close();
       }
