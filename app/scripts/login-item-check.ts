@@ -92,6 +92,8 @@ async function row(p: Page, n = 0) {
 
 /** A 2ª linha, "Abrir sem janela" (T37363). */
 const QUIET = `${ROW} .kn-row:nth-child(2) [role=switch]`;
+/** A 1ª linha, o item de início: a seção tem dois interruptores desde o T37363. */
+const LOGIN = `${ROW} .kn-row:nth-child(1)`;
 
 /** As linhas do falso no headless.log: cada clique que teria ido ao macOS. */
 function fakeClicks(data: string): string[] {
@@ -105,7 +107,7 @@ function fakeClicks(data: string): string[] {
 }
 
 async function waitChecked(p: Page, value: "true" | "false") {
-  await p.waitForSelector(`${ROW} [role=switch][aria-checked=${value}]:not([disabled])`, { timeout: 10000 });
+  await p.waitForSelector(`${LOGIN} [role=switch][aria-checked=${value}]:not([disabled])`, { timeout: 10000 });
 }
 
 async function waitFor(ok: () => boolean, what: string, ms = 10000) {
@@ -131,13 +133,13 @@ try {
         assert.deepEqual(await row(p), { section: tr("settings.loginItem.section"), label: tr("settings.loginItem.label"), hint: tr("settings.loginItem.hint"), checked: "false", disabled: false, button: null });
         await Bun.sleep(150);
         await p.screenshot({ path: join(out, `login-item-desligado-${lang}.png`) });
-        await p.locator(`${ROW} [role=switch]`).click();
+        await p.locator(`${LOGIN} [role=switch]`).click();
         await waitChecked(p, "true");
         assert.deepEqual(await invoke("app.loginItem"), { state: "on" });
         assert.equal((await row(p)).hint, tr("settings.loginItem.hint"));
         await Bun.sleep(150);
         await p.screenshot({ path: join(out, `login-item-ligado-${lang}.png`) });
-        await p.locator(`${ROW} [role=switch]`).click();
+        await p.locator(`${LOGIN} [role=switch]`).click();
         await waitChecked(p, "false");
         assert.deepEqual(await invoke("app.loginItem"), { state: "off" });
         assert.deepEqual(clicks(), ["[headless] login item: set true (fake, nothing registered)", "[headless] login item: set false (fake, nothing registered)"]);
@@ -187,7 +189,7 @@ try {
         await Bun.sleep(150);
         await p.screenshot({ path: join(out, `login-item-permissao-${lang}.png`) });
         assert.deepEqual(clicks(), []);
-        await p.locator(`${ROW} .kn-button`).click();
+        await p.locator(`${LOGIN} .kn-button`).click();
         await waitFor(() => clicks().length === 1, "o clique no botão chega ao falso");
         assert.deepEqual(clicks(), ["[headless] login item: open System Settings (fake, nothing opened)"]);
         assert.equal((await row(p)).hint, tr("settings.loginItem.needsApproval"));
@@ -213,7 +215,7 @@ try {
     // 5. O macOS recusou: "Não deu para salvar", e o interruptor volta a desligado.
     if (step("fail")) {
       await withHeadless("fail", lang, browser, async (p, invoke) => {
-        await p.locator(`${ROW} [role=switch]`).click();
+        await p.locator(`${LOGIN} [role=switch]`).click();
         await p.waitForFunction(([sel, text]) => document.querySelector(`${sel} .kn-row-hint`)?.textContent === text, [ROW, tr("common.saveFailed")] as const, { timeout: 10000 });
         await waitChecked(p, "false");
         assert.deepEqual(await invoke("app.loginItem"), { state: "off" });
