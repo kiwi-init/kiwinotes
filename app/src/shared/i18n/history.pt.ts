@@ -4,6 +4,8 @@
 export const ptHistory = {
   "history.title": "Histórico",
   "history.search": "Buscar nos ditados",
+  // O placeholder quando a busca encolhe e o inteiro não cabe (#520, T36873).
+  "history.searchShort": "Buscar",
   "history.loadFailed": "Não deu para abrir o histórico",
   "history.retry": "Tentar de novo",
   "history.notFound": "Nada encontrado",
