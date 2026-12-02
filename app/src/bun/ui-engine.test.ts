@@ -350,6 +350,21 @@ describe("contrato 1.0.0 (T1192)", () => {
     await directInvoke(caps, "app.loginItem", {});
     expect(sets).toEqual([true, false]);
 
+    // O botão "Abrir Ajustes do Sistema": chama o item uma vez por clique e devolve o estado; sem args.
+    let opened = 0;
+    const waiting = uiCapabilities({ ...f.deps, loginItem: fakeLoginItem("needsApproval", { onOpenSettings: () => opened++ }) });
+    expect(await directInvoke(waiting, "app.openLoginItemsSettings", {})).toEqual({ ok: true, value: { state: "needsApproval" } });
+    expect(await directInvoke(waiting, "app.openLoginItemsSettings", { x: 1 })).toMatchObject({ ok: false, code: "E_BAD_ARGS" });
+    expect(opened).toBe(1);
+    expect(await directInvoke(none, "app.openLoginItemsSettings", {})).toEqual({ ok: true, value: { state: "unavailable" } });
+
+    // A dylib ainda carregando (o app): as capacidades esperam o item, em vez de responder `unavailable`.
+    let provide: (item: ReturnType<typeof fakeLoginItem>) => void = () => {};
+    const later = uiCapabilities({ ...f.deps, loginItem: new Promise((r) => (provide = r)) });
+    const asked = directInvoke(later, "app.loginItem", {});
+    provide(fakeLoginItem("on"));
+    expect(await asked).toEqual({ ok: true, value: { state: "on" } });
+
     // O macOS recusou (o `register()` lançou): E_LOGIN_ITEM, e a tela mostra "Não deu para salvar".
     const refused = uiCapabilities({ ...f.deps, loginItem: fakeLoginItem("off", { fail: true }) });
     expect(await directInvoke(refused, "app.setLoginItem", { on: true })).toMatchObject({ ok: false, code: "E_LOGIN_ITEM" });

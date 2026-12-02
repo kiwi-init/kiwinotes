@@ -16,12 +16,15 @@ export interface LoginItem {
   state(): LoginItemState;
   /** Liga ou desliga. Só no clique da pessoa. Devolve o estado depois; lança se o macOS recusou. */
   set(on: boolean): LoginItemState;
+  /** Abre o painel de itens de início dos Ajustes do Sistema. Só no clique em "Abrir Ajustes do Sistema". */
+  openSettings(): void;
 }
 
 /** Sem a dylib (ou fora do app): nada a ligar. */
 export const NO_LOGIN_ITEM: LoginItem = {
   state: () => "unavailable",
   set: () => "unavailable",
+  openSettings: () => {},
 };
 
 /** O código da dylib (`LoginStatus` no Swift) no estado do app. Um código desconhecido é `unavailable`. */
@@ -38,9 +41,13 @@ const SET_FAILED = -2;
 /**
  * Um item de início de mentira, em memória: os testes, o headless (`KIWI_FAKE_LOGIN_ITEM`) e os builds dos agentes.
  * Imita o macOS: `unavailable` não muda; ligar um item que espera a permissão (`needsApproval`) não o liga (só a pessoa,
- * em Ajustes do Sistema); desligar sempre tira. Com `fail`, o `set()` lança, como o `register()` recusado.
+ * em Ajustes do Sistema); desligar sempre tira. Com `fail`, o `set()` lança, como o `register()` recusado. O
+ * `openSettings()` só conta (`onOpenSettings`): nada abre os Ajustes do Sistema.
  */
-export function fakeLoginItem(initial: LoginItemState = "off", opts: { fail?: boolean; onSet?: (on: boolean) => void } = {}): LoginItem {
+export function fakeLoginItem(
+  initial: LoginItemState = "off",
+  opts: { fail?: boolean; onSet?: (on: boolean) => void; onOpenSettings?: () => void } = {},
+): LoginItem {
   let now = initial;
   return {
     state: () => now,
@@ -52,6 +59,7 @@ export function fakeLoginItem(initial: LoginItemState = "off", opts: { fail?: bo
       else if (now !== "needsApproval") now = "on";
       return now;
     },
+    openSettings: () => opts.onOpenSettings?.(),
   };
 }
 
@@ -59,10 +67,10 @@ export function fakeLoginItem(initial: LoginItemState = "off", opts: { fail?: bo
  * O `KIWI_FAKE_LOGIN_ITEM` do headless: um estado (`off`, `on`, `needsApproval`, `unavailable`) ou `fail` (desligado, e
  * ligar falha). O que não for nenhum deles lança, para o roteiro errado falhar logo.
  */
-export function parseFakeLoginItem(raw: string): LoginItem {
-  if (raw === "fail") return fakeLoginItem("off", { fail: true });
+export function parseFakeLoginItem(raw: string, opts: { onSet?: (on: boolean) => void; onOpenSettings?: () => void } = {}): LoginItem {
+  if (raw === "fail") return fakeLoginItem("off", { ...opts, fail: true });
   if (!isLoginItemState(raw)) throw new Error(`KIWI_FAKE_LOGIN_ITEM: estado desconhecido: ${raw}`);
-  return fakeLoginItem(raw);
+  return fakeLoginItem(raw, opts);
 }
 
 /** Carrega a dylib; sem ela, sem os símbolos (uma dylib antiga) ou num erro ao carregar, o item que não faz nada. */
@@ -76,6 +84,7 @@ export async function loadLoginItem(file: string, log: (m: string) => void = () 
     const { symbols } = dlopen(file, {
       kiwi_login_status: { args: [], returns: FFIType.i32 },
       kiwi_login_set: { args: [FFIType.i32], returns: FFIType.i32 },
+      kiwi_login_open_settings: { args: [], returns: FFIType.void },
     });
     return {
       state: () => loginStateOf(symbols.kiwi_login_status()),
@@ -84,6 +93,7 @@ export async function loadLoginItem(file: string, log: (m: string) => void = () 
         if (code === SET_FAILED) throw new Error(`login item: the system refused to turn it ${on ? "on" : "off"}`);
         return loginStateOf(code);
       },
+      openSettings: () => void symbols.kiwi_login_open_settings(),
     };
   } catch (e) {
     log(`login item: couldn't load ${file}: ${e instanceof Error ? e.message : String(e)}`);

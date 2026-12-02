@@ -67,7 +67,8 @@ const enBase: { readonly [K in keyof typeof PT_PARTS.base]: Entry } = {
   "settings.loginItem.section": "When your Mac starts",
   "settings.loginItem.label": "Open at login",
   "settings.loginItem.hint": "Kiwi Notes opens by itself when you log in to your Mac, with dictation ready.",
-  "settings.loginItem.needsApproval": "On here, but off in System Settings › General › Login Items. Turn Kiwi Notes on there.",
+  "settings.loginItem.needsApproval": "macOS is waiting for your permission to open Kiwi Notes at login.",
+  "settings.loginItem.openSettings": "Open System Settings",
   "settings.loginItem.unavailable": "This copy of Kiwi Notes can't open at login: only the app installed in Applications can.",
 
   // The app menu, the tray and the dictation status (T28192).

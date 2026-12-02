@@ -51,7 +51,7 @@ import { elevenLabsKey } from "./keychain.ts";
 import { CatVoicePreview, createCatVoicePreview } from "./cat-voice-preview.ts";
 import { hubFrame, type IntroLayout, introWindow, parseHubFrame, type Rect } from "../shared/intro-layout.ts";
 import { systemClock } from "./system-clock.ts";
-import { type LoginItem, NO_LOGIN_ITEM } from "./login-item.ts";
+import type { LoginItem } from "./login-item.ts";
 import { systemLanguages } from "./system-language.ts";
 import { mainLocale } from "./locale.ts";
 
@@ -81,10 +81,14 @@ let hubSection: () => { section: HubSection; path?: string } | null = () => null
 let openInHub: (path: string) => void = () => {};
 const closeListeners = new Set<(name: WindowName) => void>();
 let about: CapabilityDeps["about"];
-/** "Abrir ao iniciar a sessão" (T36876): o index.ts liga à dylib (ou ao falso, num build dos agentes). */
-let loginItem: LoginItem = NO_LOGIN_ITEM;
+/**
+ * "Abrir ao iniciar a sessão" (T36876): o index.ts liga à dylib (ou ao falso, num build dos agentes). Até ele ligar, as
+ * capacidades esperam, em vez de responder `unavailable` a uma janela aberta cedo.
+ */
+let provideItem: (item: LoginItem) => void = () => {};
+const loginItem = new Promise<LoginItem>((resolve) => (provideItem = resolve));
 export function provideLoginItem(item: LoginItem): void {
-  loginItem = item;
+  provideItem(item);
 }
 /** A seção Sobre: a versão e as atualizações, que o index.ts liga ao `AppUpdates` (T2386). */
 export function provideAbout(a: NonNullable<CapabilityDeps["about"]>): void {
@@ -388,7 +392,7 @@ const capabilities = uiCapabilities({
     about: () => uiAppearance(),
     revert: () => revertAppearance(),
   },
-  loginItem: { state: () => loginItem.state(), set: (on) => loginItem.set(on) },
+  loginItem,
   about: {
     info: () => about?.info() ?? { version: "dev", channel: "dev", releaseUrl: null },
     view: () => about?.view() ?? { state: "off", reason: UPDATER_OFF, lastCheck: null },

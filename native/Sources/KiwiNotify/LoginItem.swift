@@ -7,6 +7,7 @@
 // Regras:
 // - Ler o estado não pede nada. Só `kiwi_login_set` registra ou tira o item, e o app só a chama no clique da pessoa no
 //   interruptor de Ajustes › Geral. Registrar faz o macOS mostrar o aviso "Item de início adicionado".
+// - `kiwi_login_open_settings` abre os Ajustes do Sistema, só no clique no botão "Abrir Ajustes do Sistema".
 // - Nenhum teste carrega esta dylib: os testes e o headless usam um item falso (app/src/bun/login-item.ts), e um build
 //   dos agentes (`KIWI_DEBUG=1`) também.
 
@@ -15,11 +16,11 @@ import ServiceManagement
 
 /// Os estados que o app entende (`loginStateOf` em app/src/bun/login-item.ts).
 private enum LoginStatus: Int32 {
-    /// Fora de um `.app` (bun test, a CLI headless) ou um app que o macOS não acha para registrar.
+    /// Fora de um `.app` (bun test, a CLI headless).
     case unavailable = -1
     case off = 0
     case on = 1
-    /// Registrado, mas a pessoa tirou a permissão em Ajustes do Sistema › Geral › Itens de Início.
+    /// Registrado, mas o macOS espera a permissão da pessoa (ela tirou nos Ajustes do Sistema).
     case needsApproval = 2
 }
 
@@ -34,10 +35,11 @@ private func status() -> LoginStatus {
     guard inApp() else { return .unavailable }
     switch SMAppService.mainApp.status {
     case .enabled: return .on
-    case .notRegistered: return .off
+    // O `.notFound` também pode vir de um app que nunca se registrou: o interruptor fica livre, e um `register()` que
+    // falhe mostra "Não deu para salvar" (rodada 1 do T36876).
+    case .notRegistered, .notFound: return .off
     case .requiresApproval: return .needsApproval
-    case .notFound: return .unavailable
-    @unknown default: return .unavailable
+    @unknown default: return .off
     }
 }
 
@@ -63,4 +65,12 @@ public func kiwiLoginSet(_ on: Int32) -> Int32 {
         return failed
     }
     return status().rawValue
+}
+
+/// Abre o painel de itens de início dos Ajustes do Sistema (o nome muda entre versões do macOS). Só no clique da pessoa
+/// no botão da linha, quando o macOS espera a permissão dela.
+@_cdecl("kiwi_login_open_settings")
+public func kiwiLoginOpenSettings() {
+    guard inApp() else { return }
+    SMAppService.openSystemSettingsLoginItems()
 }

@@ -376,8 +376,8 @@ export type { NoteModel };
 // 1.118.0 (T36556, #517): o `calendar.freeName` novo diz o arquivo que o tipo Nota do `calendar.create` escreveria
 //   agora (`Plano 2.md` quando a `Plano.md` já existe), para o rodapé do "+ Novo". Não cria nada. Só acréscimo.
 // 1.119.0 (T36876, issue #3): "Abrir ao iniciar a sessão". O `app.loginItem` novo diz o estado do item de início do
-//   macOS (`on`, `off`, `needsApproval`, `unavailable`), e o `app.setLoginItem {on}` liga ou desliga, só no clique da
-//   pessoa. Só acréscimo.
+//   macOS (`on`, `off`, `needsApproval`, `unavailable`), o `app.setLoginItem {on}` liga ou desliga, e o
+//   `app.openLoginItemsSettings` abre o painel dos Ajustes do Sistema, os dois só no clique da pessoa. Só acréscimo.
 export const UI_CONTRACT_VERSION = "1.119.0";
 
 /** A voz do Kiwi pelo ElevenLabs nos Ajustes (T31628): só se há chave, nunca ela. */
@@ -496,6 +496,11 @@ export interface UiCapabilities {
    * aviso "Item de início adicionado". Devolve o estado depois; E_LOGIN_ITEM se o macOS recusou.
    */
   "app.setLoginItem": { args: { on: boolean }; result: LoginItemView };
+  /**
+   * Abre o painel de itens de início dos Ajustes do Sistema (1.119.0, T36876), quando o macOS espera a permissão da
+   * pessoa (`needsApproval`). Só no clique no botão. Devolve o estado de agora.
+   */
+  "app.openLoginItemsSettings": { args: Record<string, never>; result: LoginItemView };
   /**
    * "Salvar diagnóstico" (1.25.0, T5350): um .txt com versões, permissões (só o estado), STT, quedas e o fim do log, sem
    * texto nem áudio. No app vai para ~/Downloads e aparece no Finder; no headless, para <dados>/diagnostics.
@@ -1462,6 +1467,7 @@ export const UI_CAPABILITIES = [
   "app.clock",
   "app.loginItem",
   "app.setLoginItem",
+  "app.openLoginItemsSettings",
   "diagnostics.save",
   "diagnostics.slowFrame",
   "updates.check",

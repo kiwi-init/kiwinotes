@@ -69,7 +69,12 @@ void noticesLoaded.then((notices) => stores.agent.attachNotice({ notices, inView
 // "Abrir ao iniciar a sessão" (issue #3, T36876): o `SMAppService.mainApp`, pela mesma dylib. Num build dos agentes
 // (`KIWI_DEBUG=1`), um item falso: nenhum clique pelo agent control registra um item de início no Mac de ninguém.
 if (process.env.KIWI_DEBUG === "1") {
-  provideLoginItem(fakeLoginItem("off", { onSet: (on) => console.log(`[debug] login item: set ${on} (fake, nothing registered)`) }));
+  provideLoginItem(
+    fakeLoginItem("off", {
+      onSet: (on) => console.log(`[debug] login item: set ${on} (fake, nothing registered)`),
+      onOpenSettings: () => console.log("[debug] login item: open System Settings (fake, nothing opened)"),
+    }),
+  );
 } else {
   void loadLoginItem(path.join(PATHS.VIEWS_FOLDER, "..", "bin", NOTIFY_LIBRARY), (m) => console.log(m)).then(provideLoginItem);
 }

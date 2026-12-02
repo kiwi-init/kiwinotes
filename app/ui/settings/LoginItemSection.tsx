@@ -1,12 +1,14 @@
 // Ajustes › Geral › Ao iniciar (issue #3, T36876): "Abrir ao iniciar a sessão", o item de início do macOS pelo
 // `SMAppService.mainApp`. Quem manda é o macOS: a linha lê o estado ao abrir e quando a janela volta ao foco (a pessoa
-// pode ter mudado em Ajustes do Sistema), e só o clique no interruptor liga ou desliga.
+// pode ter mudado em Ajustes do Sistema), e só o clique no interruptor liga ou desliga. Quando o macOS espera a
+// permissão da pessoa, o interruptor dá lugar ao botão que abre os Ajustes do Sistema (o painel muda de nome entre
+// versões do macOS, então a dica não diz o caminho).
 import { useEffect, useState } from "react";
 
 import type { LoginItemState } from "../../src/shared/login-item.ts";
 import { api, has } from "../src/api.ts";
 import { useT } from "../src/i18n.ts";
-import { Row, Section, Switch } from "../src/kit/index.tsx";
+import { Button, Row, Section, Switch } from "../src/kit/index.tsx";
 
 export function LoginItemSection() {
   const { t } = useT();
@@ -49,6 +51,14 @@ export function LoginItemSection() {
     );
   };
 
+  const openSettings = () => {
+    setFailed(false);
+    api.app.openLoginItemsSettings().then(
+      (v) => setState(v.state),
+      () => setFailed(true),
+    );
+  };
+
   const hint = failed
     ? t("common.saveFailed")
     : state === "needsApproval"
@@ -60,7 +70,11 @@ export function LoginItemSection() {
   return (
     <Section title={t("settings.loginItem.section")}>
       <Row label={t("settings.loginItem.label")} hint={hint}>
-        <Switch label={t("settings.loginItem.label")} checked={state === "on"} disabled={busy || state === "unavailable"} onChange={change} />
+        {state === "needsApproval" ? (
+          <Button onClick={openSettings}>{t("settings.loginItem.openSettings")}</Button>
+        ) : (
+          <Switch label={t("settings.loginItem.label")} checked={state === "on"} disabled={busy || state === "unavailable"} onChange={change} />
+        )}
       </Row>
     </Section>
   );

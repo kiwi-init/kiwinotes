@@ -42,6 +42,27 @@ test("o falso com `fail` lança no set e fica como estava", () => {
   expect(seen).toEqual([true]);
 });
 
+test("o openSettings do falso só conta: nada abre os Ajustes do Sistema, e o estado não muda", () => {
+  let opened = 0;
+  const item = fakeLoginItem("needsApproval", { onOpenSettings: () => opened++ });
+  item.openSettings();
+  item.openSettings();
+  expect(opened).toBe(2);
+  expect(item.state()).toBe("needsApproval");
+  expect(() => fakeLoginItem().openSettings()).not.toThrow();
+});
+
+test("KIWI_FAKE_LOGIN_ITEM leva os avisos de clique do headless, também no fail", () => {
+  const seen: string[] = [];
+  const opts = { onSet: (on: boolean) => seen.push(`set ${on}`), onOpenSettings: () => seen.push("open") };
+  const item = parseFakeLoginItem("needsApproval", opts);
+  item.openSettings();
+  item.set(false);
+  const fail = parseFakeLoginItem("fail", opts);
+  expect(() => fail.set(true)).toThrow();
+  expect(seen).toEqual(["open", "set false", "set true"]);
+});
+
 test("KIWI_FAKE_LOGIN_ITEM: cada estado, o fail, e o desconhecido lança", () => {
   for (const s of ["off", "on", "needsApproval", "unavailable"] as const) expect(parseFakeLoginItem(s).state()).toBe(s);
   const fail = parseFakeLoginItem("fail");
@@ -57,5 +78,6 @@ test("sem a dylib (a CLI, os testes, um build sem ela), o item que não faz nada
   expect(item).toBe(NO_LOGIN_ITEM);
   expect(item.state()).toBe("unavailable");
   expect(item.set(true)).toBe("unavailable");
+  expect(() => item.openSettings()).not.toThrow();
   expect(logs).toEqual([`login item: no libKiwiNotify.dylib at ${path.join(dir, "libKiwiNotify.dylib")}`]);
 });

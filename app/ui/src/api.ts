@@ -146,6 +146,7 @@ export const api = {
     /** "Abrir ao iniciar a sessão" (1.119.0, T36876): o estado do item de início do macOS, e ligar ou desligar no clique. */
     loginItem: () => invoke("app.loginItem", {}),
     setLoginItem: (on: boolean) => invoke("app.setLoginItem", { on }),
+    openLoginItemsSettings: () => invoke("app.openLoginItemsSettings", {}),
     onLocaleChanged: (fn: (e: UiEvents["app.localeChanged"]) => void) => on("app.localeChanged", fn),
   },
   /** "Salvar diagnóstico" (T5350): o .txt sem texto nem áudio; no app, em ~/Downloads e no Finder. */

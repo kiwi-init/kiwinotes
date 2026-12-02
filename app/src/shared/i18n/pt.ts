@@ -71,7 +71,8 @@ const ptBase = {
   "settings.loginItem.section": "Ao iniciar o Mac",
   "settings.loginItem.label": "Abrir ao iniciar a sessão",
   "settings.loginItem.hint": "O Kiwi Notes abre sozinho quando você entra no Mac, com o ditado pronto.",
-  "settings.loginItem.needsApproval": "Ligado aqui, mas desligado em Ajustes do Sistema › Geral › Itens de Início. Ligue o Kiwi Notes lá.",
+  "settings.loginItem.needsApproval": "O macOS espera a sua permissão para abrir o Kiwi Notes no início da sessão.",
+  "settings.loginItem.openSettings": "Abrir Ajustes do Sistema",
   "settings.loginItem.unavailable": "Esta cópia do Kiwi Notes não abre sozinha: só o app instalado em Aplicativos.",
 
   // O menu do app, a bandeja e o status do ditado (T28192).
