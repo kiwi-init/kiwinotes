@@ -2800,6 +2800,8 @@ describe("as rotinas (spec #12150)", () => {
     const { id } = await r.m.svc.ask("/lento");
     expect(await r.tick(at(16, 18))).toBeNull();
     await until(() => r.m.turns.some((e) => e.id === id && e.type === "done"));
+    // O `done` sai antes de o pedido soltar o agente (#13738): a conferência logo depois ainda o veria ocupado (#556).
+    await untilIdle(r.m);
     expect(await r.tick(at(16, 18, 1))).toBeTruthy();
   });
 
