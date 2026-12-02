@@ -11,7 +11,7 @@ import path from "node:path";
 import { BrowserView, BrowserWindow, PATHS, Screen, Updater, Utils } from "electrobun/bun";
 import type { AppEngine } from "electrobun/bun/appengine";
 
-import { type HubSection, UI_CAPABILITIES, UI_CONTRACT_VERSION, UI_WINDOWS, type UiAppearance, type UiEvents, type UiStatus, type UiWindow } from "../shared/ui-contract.ts";
+import { type AppSettings, type HubSection, UI_CAPABILITIES, UI_CONTRACT_VERSION, UI_WINDOWS, type UiAppearance, type UiEvents, type UiStatus, type UiWindow } from "../shared/ui-contract.ts";
 import { saveDiagnostics } from "./diagnostics.ts";
 import { slowLog, timedCapabilities } from "./slow-log.ts";
 import { appLog } from "./file-log.ts";
@@ -72,6 +72,13 @@ function devServerUrl(): Promise<string | null> {
     }
   })();
   return devServer;
+}
+
+/** Quem acompanha os Ajustes salvos no main (o ícone da barra, T37021). */
+const settingsListeners = new Set<(settings: AppSettings) => void>();
+export function onSettingsChanged(fn: (settings: AppSettings) => void): () => void {
+  settingsListeners.add(fn);
+  return () => settingsListeners.delete(fn);
 }
 
 /** Quem sabe a seção pedida para o hub (src/bun/hub.ts), e quem quer saber que uma janela fechou. */
@@ -238,6 +245,8 @@ const capabilities = uiCapabilities({
     void session.get()?.settingsChanged(settings);
     catOverlay?.settingsChanged(settings);
     agentVoice?.settingsChanged(settings);
+    // O ícone da barra de menus (T37021): o index.ts troca o tray.
+    for (const fn of settingsListeners) fn(settings);
     // A Aparência vale para todas as janelas abertas (T2503).
     for (const rpc of rpcs.values()) rpc.send.event({ name: "settings.changed", payload: settings });
   },

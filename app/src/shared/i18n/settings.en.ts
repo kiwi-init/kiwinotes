@@ -33,6 +33,11 @@ export const enSettings: { readonly [K in keyof typeof ptSettings]: Entry } = {
   "appearance.themes.dark": "Dark",
   "appearance.themes.light": "Light",
   "appearance.themes.none": "No theme with that name.",
+  "appearance.trayIcon.section": "Menu bar",
+  "appearance.trayIcon": "Menu bar icon",
+  "appearance.trayIcon.hint": "Changes right away. Each one is shown as it looks on a light and a dark menu bar.",
+  "appearance.trayIcon.waves": "Waves",
+  "appearance.trayIcon.note": "Note",
 
   "transcription.section": "Transcription",
   "transcription.language": "Language",

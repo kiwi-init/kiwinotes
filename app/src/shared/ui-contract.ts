@@ -374,7 +374,9 @@ export type { NoteModel };
 //   Desfazer, como no `calendar.update` (a linha nova sai; a nota que nasceu na ação vai para a lixeira). Só acréscimo.
 // 1.118.0 (T36556, #517): o `calendar.freeName` novo diz o arquivo que o tipo Nota do `calendar.create` escreveria
 //   agora (`Plano 2.md` quando a `Plano.md` já existe), para o rodapé do "+ Novo". Não cria nada. Só acréscimo.
-export const UI_CONTRACT_VERSION = "1.118.0";
+// 1.119.0 (T37021, spec #37008): o `trayIcon` nas settings, o ícone da barra de menus (`TRAY_ICONS`, padrão `waves`).
+//   O `settings.set {trayIcon}` troca o ícone na hora. Só acréscimo.
+export const UI_CONTRACT_VERSION = "1.119.0";
 
 /** A voz do Kiwi pelo ElevenLabs nos Ajustes (T31628): só se há chave, nunca ela. */
 export interface ElevenLabsStatus {

@@ -18,14 +18,14 @@ const notesOff = { shortcuts: { ...DEFAULT_SHORTCUTS, notes: null }, notesShortc
 
 test("sem arquivo, o padrão: ⌃⌥N abre a janela Notas (T1499)", async () => {
   fresh();
-  expect(await new SettingsStore(dir).load()).toEqual({ shortcuts: DEFAULT_SHORTCUTS, notesShortcut: "control+option+n", pinned: [], appearance: DEFAULT_APPEARANCE, templatesFolder: "Modelos", dailyFolder: "Diário", attachmentsFolder: "Anexos", ocr: true, semanticSearch: true, checkUpdates: true, language: "auto" as const, savedSearches: [], microphone: "auto", showExtensions: false, cues: true, preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, meetings: DEFAULT_MEETING_SETTINGS, noteWidth: 760, kiwicat: { show: true, overlay: true, cor: "prisma-original" as const, posicao: "center" as const, tamanho: 1, voz: "pt-a" }, agent: DEFAULT_AGENT_SETTINGS, firstRun: "done" as const });
+  expect(await new SettingsStore(dir).load()).toEqual({ shortcuts: DEFAULT_SHORTCUTS, notesShortcut: "control+option+n", pinned: [], appearance: DEFAULT_APPEARANCE, templatesFolder: "Modelos", dailyFolder: "Diário", attachmentsFolder: "Anexos", ocr: true, semanticSearch: true, checkUpdates: true, trayIcon: "waves" as const, language: "auto" as const, savedSearches: [], microphone: "auto", showExtensions: false, cues: true, preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, meetings: DEFAULT_MEETING_SETTINGS, noteWidth: 760, kiwicat: { show: true, overlay: true, cor: "prisma-original" as const, posicao: "center" as const, tamanho: 1, voz: "pt-a" }, agent: DEFAULT_AGENT_SETTINGS, firstRun: "done" as const });
   expect(DEFAULT_SETTINGS.notesShortcut).toBe(DEFAULT_NOTES_SHORTCUT);
 });
 
 test("grava só o que mudou, só para o usuário, e lê de volta; null (desligado) fica", async () => {
   fresh();
   const store = new SettingsStore(dir);
-  const off = { ...notesOff, pinned: [], appearance: DEFAULT_APPEARANCE, templatesFolder: "Modelos", dailyFolder: "Diário", attachmentsFolder: "Anexos", ocr: true, semanticSearch: true, checkUpdates: true, language: "auto" as const, savedSearches: [], microphone: "auto" as const, showExtensions: false, cues: true, preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, meetings: DEFAULT_MEETING_SETTINGS, noteWidth: 760, kiwicat: { show: true, overlay: true, cor: "prisma-original" as const, posicao: "center" as const, tamanho: 1, voz: "pt-a" as const }, agent: DEFAULT_AGENT_SETTINGS, firstRun: "done" as const };
+  const off = { ...notesOff, pinned: [], appearance: DEFAULT_APPEARANCE, templatesFolder: "Modelos", dailyFolder: "Diário", attachmentsFolder: "Anexos", ocr: true, semanticSearch: true, checkUpdates: true, trayIcon: "waves" as const, language: "auto" as const, savedSearches: [], microphone: "auto" as const, showExtensions: false, cues: true, preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, meetings: DEFAULT_MEETING_SETTINGS, noteWidth: 760, kiwicat: { show: true, overlay: true, cor: "prisma-original" as const, posicao: "center" as const, tamanho: 1, voz: "pt-a" as const }, agent: DEFAULT_AGENT_SETTINGS, firstRun: "done" as const };
   expect(await store.save({ notesShortcut: null })).toEqual(off);
   expect(await new SettingsStore(dir).load()).toEqual(off);
   expect(JSON.parse(readFileSync(store.file, "utf8"))).toEqual({ version: 1, ...off });
@@ -38,7 +38,7 @@ test("editado à mão com um valor que não existe: volta ao padrão, sem quebra
   writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ version: 1, notesShortcut: "q" }));
   expect(await new SettingsStore(dir).load()).toEqual(DEFAULT_SETTINGS);
   expect(sanitizeSettings(null)).toEqual(DEFAULT_SETTINGS);
-  expect(sanitizeSettings({ notesShortcut: "option+command+n" })).toEqual({ shortcuts: { ...DEFAULT_SHORTCUTS, notes: "option+command+n" }, notesShortcut: "option+command+n", pinned: [], appearance: DEFAULT_APPEARANCE, templatesFolder: "Modelos", dailyFolder: "Diário", attachmentsFolder: "Anexos", ocr: true, semanticSearch: true, checkUpdates: true, language: "auto" as const, savedSearches: [], microphone: "auto", showExtensions: false, cues: true, preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, meetings: DEFAULT_MEETING_SETTINGS, noteWidth: 760, kiwicat: { show: true, overlay: true, cor: "prisma-original" as const, posicao: "center" as const, tamanho: 1, voz: "pt-a" }, agent: DEFAULT_AGENT_SETTINGS, firstRun: "done" as const });
+  expect(sanitizeSettings({ notesShortcut: "option+command+n" })).toEqual({ shortcuts: { ...DEFAULT_SHORTCUTS, notes: "option+command+n" }, notesShortcut: "option+command+n", pinned: [], appearance: DEFAULT_APPEARANCE, templatesFolder: "Modelos", dailyFolder: "Diário", attachmentsFolder: "Anexos", ocr: true, semanticSearch: true, checkUpdates: true, trayIcon: "waves" as const, language: "auto" as const, savedSearches: [], microphone: "auto", showExtensions: false, cues: true, preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, meetings: DEFAULT_MEETING_SETTINGS, noteWidth: 760, kiwicat: { show: true, overlay: true, cor: "prisma-original" as const, posicao: "center" as const, tamanho: 1, voz: "pt-a" }, agent: DEFAULT_AGENT_SETTINGS, firstRun: "done" as const });
 });
 
 test("a voz do Kiwi pelo ElevenLabs (spec #31616): um valor ruim volta ao padrão, e um bom fica", () => {
@@ -49,7 +49,7 @@ test("a voz do Kiwi pelo ElevenLabs (spec #31616): um valor ruim volta ao padrã
 test("a Aparência (T2503): um settings.json de antes dela abre no padrão, e um campo ruim volta sozinho", async () => {
   fresh();
   writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ version: 1, notesShortcut: null }));
-  expect(await new SettingsStore(dir).load()).toEqual({ ...notesOff, pinned: [], appearance: DEFAULT_APPEARANCE, templatesFolder: "Modelos", dailyFolder: "Diário", attachmentsFolder: "Anexos", ocr: true, semanticSearch: true, checkUpdates: true, language: "auto" as const, savedSearches: [], microphone: "auto", showExtensions: false, cues: true, preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, meetings: DEFAULT_MEETING_SETTINGS, noteWidth: 760, kiwicat: { show: true, overlay: true, cor: "prisma-original" as const, posicao: "center" as const, tamanho: 1, voz: "pt-a" }, agent: DEFAULT_AGENT_SETTINGS, firstRun: "done" as const });
+  expect(await new SettingsStore(dir).load()).toEqual({ ...notesOff, pinned: [], appearance: DEFAULT_APPEARANCE, templatesFolder: "Modelos", dailyFolder: "Diário", attachmentsFolder: "Anexos", ocr: true, semanticSearch: true, checkUpdates: true, trayIcon: "waves" as const, language: "auto" as const, savedSearches: [], microphone: "auto", showExtensions: false, cues: true, preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, meetings: DEFAULT_MEETING_SETTINGS, noteWidth: 760, kiwicat: { show: true, overlay: true, cor: "prisma-original" as const, posicao: "center" as const, tamanho: 1, voz: "pt-a" }, agent: DEFAULT_AGENT_SETTINGS, firstRun: "done" as const });
   const mixed = { mode: "light", lightTheme: "glacier-mint", darkTheme: 42, textSize: "huge", font: "lato", motion: "reduced" };
   expect(sanitizeSettings({ appearance: mixed }).appearance).toEqual({
     ...DEFAULT_APPEARANCE,
@@ -100,6 +100,7 @@ test("gravações ao mesmo tempo (T2503, revisão #2582): uma por vez, sem perde
     ocr: true,
     semanticSearch: true,
     checkUpdates: true,
+    trayIcon: "waves",
     language: "auto",
     microphone: "auto",
     showExtensions: false,
@@ -380,6 +381,13 @@ test("Buscar atualizações (T25110): ligado por padrão; só um false guardado 
   expect(sanitizeSettings({ checkUpdates: false }).checkUpdates).toBe(false);
   expect(sanitizeSettings({ checkUpdates: "false" }).checkUpdates).toBe(true);
   expect(DEFAULT_SETTINGS.checkUpdates).toBe(true);
+});
+
+test("o ícone da barra de menus (T37021): as ondas por padrão; um id que não é da lista volta a elas", () => {
+  expect(DEFAULT_SETTINGS.trayIcon).toBe("waves");
+  expect(sanitizeSettings({}).trayIcon).toBe("waves");
+  expect(sanitizeSettings({ trayIcon: "note" }).trayIcon).toBe("note");
+  for (const bad of ["gato", "", 1, null, "Note"]) expect(sanitizeSettings({ trayIcon: bad }).trayIcon).toBe("waves");
 });
 
 test("um idioma que o app não tem volta ao Automático; os que ele tem ficam (T28297, revisão do #360)", () => {
