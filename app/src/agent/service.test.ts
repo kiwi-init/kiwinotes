@@ -309,6 +309,26 @@ describe("o download", () => {
     for (let i = 1; i < steps.length; i++) expect(steps[i]!).toBeGreaterThanOrEqual(steps[i - 1]!);
   });
 
+  test("os ajustes de um status do meio demoram: ele não sai depois de um mais novo, e o último é o pronto (#556)", async () => {
+    const m = make({ reg: registry({ chunk: 8 * 1024, delayMs: 30 }) });
+    await m.svc.enable(true);
+    // A corrida do #556, sempre: cada 3º `load` demora mais que o intervalo do progresso (100 ms), e o status seguinte
+    // volta antes dele. Antes da correção, o `done` voltava atrás e o último status podia ser um "baixando".
+    const load = m.store.load.bind(m.store);
+    let n = 0;
+    m.store.load = async () => {
+      if (++n % 3 === 0) await Bun.sleep(250);
+      return load();
+    };
+    await m.svc.startDownload();
+    await until(() => m.statuses.some((s) => s.adapter.phase === "ready"));
+    await Bun.sleep(400);
+    const steps = m.statuses.filter((s) => s.adapter.phase === "downloading").map((s) => s.adapter.done!);
+    expect(steps.length).toBeGreaterThan(2);
+    for (let i = 1; i < steps.length; i++) expect(steps[i]!).toBeGreaterThanOrEqual(steps[i - 1]!);
+    expect(m.statuses.at(-1)!.adapter.phase).toBe("ready");
+  });
+
   test("cancelar no meio apaga o que ficou pela metade, e o erro diz que foi cancelado", async () => {
     const m = make({ reg: registry({ chunk: 8 * 1024, delayMs: 30 }) });
     await m.svc.enable(true);
@@ -1582,7 +1602,9 @@ describe("a escrita e o registro do agente (spec #8356)", () => {
       open = false;
       await waitFor(() => usages(m) === 1);
       expect(usages(m)).toBe(1);
-    });
+    // O tempo do bun (5 s) não basta com a máquina cheia: abre o agente falso, baixa o adaptador e pede (#556, 1 queda
+    // em 20 por tempo, com outro roteiro pesado rodando junto). O mesmo teto dos vizinhos que abrem o agente.
+    }, 30_000);
 
     test("nada depois de um pedido cancelado ou com erro", async () => {
       const m = make({ limitProbe: { delayMs: 20 } });
