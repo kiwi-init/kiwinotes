@@ -36,7 +36,7 @@ const IDLE_S = arg("idle", 10);
 const BIG_FOLDER = arg("bigfolder", 5000);
 /** Quanto esperar, depois de abrir as Notas, antes de medir o parado (s). */
 const SETTLE_S = arg("settle", 3);
-/** Quantas vezes abrir as Notas; a meta julga a mediana (#548). */
+/** Quantas vezes abrir as Notas e a pasta grande; as metas julgam a mediana (#548). */
 const NOTES_OPENS = arg("opens", 3);
 /** O prazo das passadas em segundo plano depois de indexar (s); passado, o check falha (issue #542). */
 const SETTLE_MAX_S = arg("settlemax", 300);
@@ -322,10 +322,19 @@ try {
     plainFolder = await clickToPaint(p, '.kn-side-item[data-kind="folder"][data-path="Área 00"]', '.kn-side-item[data-kind="folder"][data-path^="Área 00/"]');
     console.log(`   abrir uma pasta comum (referência): ${plainFolder.toFixed(0)} ms`);
     await p.click('.kn-side-item[data-kind="folder"][data-path="Área 00"]');
-    // Uma pasta com muitos arquivos: do clique até o primeiro arquivo dela na árvore.
-    bigFolder = await clickToPaint(p, '.kn-side-item[data-kind="folder"][data-path="Muitos arquivos"]', '.kn-side-item[data-kind="file"][title^="Muitos arquivos/"]');
-    console.log(`   abrir a pasta com ${BIG_FOLDER} arquivos: ${bigFolder.toFixed(0)} ms`);
-    await p.click('.kn-side-item[data-kind="folder"][data-path="Muitos arquivos"]');
+    // Uma pasta com muitos arquivos: do clique até o primeiro arquivo dela na árvore. `NOTES_OPENS` vezes, a mediana
+    // (#548): com a máquina cheia, uma abertura deu 112 ms com a mediana em ~52. Fechada, os arquivos saem da árvore
+    // antes da próxima, para o clique não achar os de antes.
+    const bigFolderSel = '.kn-side-item[data-kind="folder"][data-path="Muitos arquivos"]';
+    const bigFileSel = '.kn-side-item[data-kind="file"][title^="Muitos arquivos/"]';
+    const bigOpens: number[] = [];
+    for (let i = 0; i < NOTES_OPENS; i++) {
+      bigOpens.push(await clickToPaint(p, bigFolderSel, bigFileSel));
+      await p.click(bigFolderSel);
+      await p.waitForSelector(bigFileSel, { state: "detached", timeout: 60000 });
+    }
+    bigFolder = median(bigOpens);
+    console.log(`   abrir a pasta com ${BIG_FOLDER} arquivos: ${bigOpens.map((x) => x.toFixed(0)).join(", ")} ms, a mediana ${bigFolder.toFixed(0)} ms`);
   }
   await p.click(".kn-crumb-bt");
   await Bun.sleep(SETTLE_S * 1000);
@@ -386,7 +395,7 @@ try {
 
   if (LIMITS) {
     goal(`abrir as Notas até a árvore (mediana de ${NOTES_OPENS})`, notesOpen, GOALS.notesOpen, "ms");
-    if (BIG_FOLDER > 0) goal(`abrir a pasta com ${BIG_FOLDER} arquivos`, bigFolder, GOALS.bigFolder, "ms");
+    if (BIG_FOLDER > 0) goal(`abrir a pasta com ${BIG_FOLDER} arquivos (mediana de ${NOTES_OPENS})`, bigFolder, GOALS.bigFolder, "ms");
     if (judged) goal("CPU das passadas depois de indexar", settled.cpu, GOALS.backgroundCpu, "%");
     goal("CPU parado, hub fechado", idleClosed, GOALS.idleCpu, "%");
     goal("CPU parado, Notas abertas", idleOpen, GOALS.idleCpu, "%");
