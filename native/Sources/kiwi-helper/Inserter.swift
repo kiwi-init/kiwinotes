@@ -117,6 +117,8 @@ final class Inserter {
                     if restore { timer.pasted() }
                     if let before { self.check(before: before, text: pastedText, pastedAt: pastedAt, generation: gen,
                                                pid: app?.processIdentifier, app: app?.bundleIdentifier) }
+                    // Issue #1: no field read before the ⌘V (no Accessibility, Secure Input or no text field).
+                    else { self.logEdit("not watched (no_field_before)", app: app?.bundleIdentifier) }
                 }
             }
         }
@@ -147,19 +149,14 @@ final class Inserter {
                 }
             }
             DispatchQueue.main.async { self.onChecked?(verdict, typed, app) }
-            guard case .confirmed = verdict, !typed else { return }
+            guard case .confirmed = verdict else { return self.logEdit("not watched (not_confirmed)", app: app) }
+            guard !typed else { return self.logEdit("not watched (typed)", app: app) }
             // Issue #1: why the watch didn't start, only a reason and counts.
-            guard let beforeValue = before.value else { return self.logEdit("not watched (unreadable_before)", app: app) }
-            guard let now = Self.focus(app: pid).element.flatMap(Self.snapshot) else {
-                return self.logEdit("not watched (focus_left)", app: app)
+            let now = before.value == nil ? nil : Self.focus(app: pid).element.flatMap(Self.snapshot)
+            switch PasteEditStart.decide(before: before, now: now, pasted: text) {
+            case let .skip(why): self.logEdit("not watched (\(why))", app: app)
+            case let .watch(region): self.watchEdit(region, element: before.element, pid: pid, app: app, current: current)
             }
-            guard now.element == before.element else { return self.logEdit("not watched (element_changed)", app: app) }
-            guard let afterValue = now.value else { return self.logEdit("not watched (unreadable)", app: app) }
-            guard let region = PastedRegion.locate(before: beforeValue, after: afterValue, pasted: text) else {
-                let why = PastedRegion.whyNotLocated(before: beforeValue, after: afterValue, pasted: text)
-                return self.logEdit("not watched (\(why))", app: app)
-            }
-            self.watchEdit(region, element: before.element, pid: pid, app: app, current: current)
         }
     }
 

@@ -43,6 +43,21 @@ final class PasteEditTests: XCTestCase {
         XCTAssertEqual(PastedRegion.whyNotLocated(before: "", after: "", pasted: ""), "empty")
     }
 
+    /// Issue #1: the start of the watch after a confirmed paste, and why it doesn't start.
+    func testStartDecision() {
+        let before = PasteSnapshot(element: 7, role: "AXTextArea", value: "Lista: ")
+        func now(_ value: String?, element: Int = 7) -> PasteSnapshot { PasteSnapshot(element: element, role: "AXTextArea", value: value) }
+        XCTAssertEqual(PasteEditStart.decide(before: before, now: now("Lista: o Cilo"), pasted: "o Cilo"),
+                       .watch(PastedRegion(prefix: "Lista: ", pasted: "o Cilo", suffix: "")))
+        XCTAssertEqual(PasteEditStart.decide(before: PasteSnapshot(element: 7, role: "AXTextArea"), now: now("x"), pasted: "x"),
+                       .skip("unreadable_before"))
+        XCTAssertEqual(PasteEditStart.decide(before: before, now: nil, pasted: "o Cilo"), .skip("focus_left"))
+        XCTAssertEqual(PasteEditStart.decide(before: before, now: now("Lista: o Cilo", element: 8), pasted: "o Cilo"),
+                       .skip("element_changed"))
+        XCTAssertEqual(PasteEditStart.decide(before: before, now: now(nil), pasted: "o Cilo"), .skip("unreadable"))
+        XCTAssertEqual(PasteEditStart.decide(before: before, now: now("Lista: o Cilo\n"), pasted: "o Cilo"), .skip("count(+7/6)"))
+    }
+
     private let region = PastedRegion(prefix: "Lista: ", pasted: "o Cilo", suffix: "\nfim")
     private func field(_ value: String?, element: Int = 7) -> PasteEditWatcher.Read { .field(element: element, value: value) }
 
