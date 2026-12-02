@@ -52,8 +52,10 @@ const LIMITS = !process.argv.includes("--no-limits");
 export const GOALS = {
   idleCpu: 2, keyEcho: 16, keyEchoP95: 33, keyFrame: 150, dictationEcho: 50, dictationFrame: 100,
   // Spec #13664 (T13694): abrir as Notas até a árvore na tela (antes: 9.561 ms, a lista inteira dos 150 mil arquivos), e
-  // abrir uma pasta com 5 mil arquivos até eles aparecerem.
-  notesOpen: 1500, bigFolder: 200,
+  // abrir uma pasta com 5 mil arquivos até eles aparecerem. Eram 1.500 e 200 ms com o roteiro junto. No relógio da página
+  // (#548, T36960), 4 rodadas no cofre de 150k deram 448–496 ms e 46–56 ms: a meta é ~2× o pior, arredondada para
+  // cima (lead #37292). Com a de antes, um `notes.list` 1 s mais lento passava.
+  notesOpen: 1000, bigFolder: 120,
   // Issue #542: a 1ª passada do índice de texto (e do OCR e da busca pelo sentido) depois de indexar, em % de um núcleo.
   // O índice trabalha no máximo `DUTY` (25 %) do tempo (spec #24228); a folga é o resto do Bun nesse meio.
   backgroundCpu: 30,
