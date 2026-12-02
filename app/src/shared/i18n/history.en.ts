@@ -6,6 +6,7 @@ import type { ptHistory } from "./history.pt.ts";
 export const enHistory: { readonly [K in keyof typeof ptHistory]: Entry } = {
   "history.title": "History",
   "history.search": "Search dictations",
+  "history.searchShort": "Search",
   "history.loadFailed": "Couldn't open the history",
   "history.retry": "Try again",
   "history.notFound": "Nothing found",

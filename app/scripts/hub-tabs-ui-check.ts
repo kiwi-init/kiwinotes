@@ -95,6 +95,15 @@ const narrowBar = (p: Page) => p.evaluate(() => {
  */
 async function narrowDictation(p: Page, label: string) {
   for (const width of [480, 400]) await narrowDictationAt(p, label, width);
+  // De volta à janela larga, o placeholder inteiro (o observador mede de novo). Volta para as Notas no fim.
+  await p.setViewportSize({ width: 1000, height: 640 });
+  await p.locator('.kn-tab[data-section=dictation]').evaluate((el: HTMLElement) => el.click());
+  await settled(p);
+  const wide = await searchPlaceholder(p);
+  assert.equal(wide.text, wide.label, `${label}: a 1000 px, o placeholder inteiro: ${JSON.stringify(wide)}`);
+  assert.ok(wide.fits, JSON.stringify(wide));
+  await p.locator('.kn-tab[data-section=notes]').evaluate((el: HTMLElement) => el.click());
+  await settled(p);
 }
 async function narrowDictationAt(p: Page, label: string, width: number) {
   await p.setViewportSize({ width, height: 480 });
@@ -132,9 +141,25 @@ async function narrowDictationAt(p: Page, label: string, width: number) {
     assert.ok(room.search.right <= room.view + 0.5, `${label}: a busca dentro da janela: ${JSON.stringify(room)}`);
   }
   await p.locator(".kn-hub-end .kn-search").blur();
+  // O placeholder nunca sai cortado no meio da palavra (lead #37091): a 400 px, o curto; a 480 px, o que couber. Nos
+  // dois casos, o texto escolhido cabe no espaço de texto da caixa.
+  const ph = await searchPlaceholder(p);
+  assert.ok(ph.fits, `${label}: a ${width} px, o placeholder da busca cabe inteiro: ${JSON.stringify(ph)}`);
+  if (width === 400) assert.ok(ph.text.length < ph.label.length, `${label}: a 400 px, o placeholder curto: ${JSON.stringify(ph)}`);
+  assert.ok(ph.label.startsWith(ph.text), JSON.stringify(ph));
   await p.locator('.kn-tab[data-section=notes]').evaluate((el: HTMLElement) => el.click());
   await settled(p);
 }
+/** O placeholder da busca do Ditado (#520), o nome acessível (o texto inteiro) e se o placeholder cabe na caixa. */
+const searchPlaceholder = (p: Page) => p.evaluate(() => {
+  const el = document.querySelector<HTMLInputElement>(".kn-hub-end .kn-search")!;
+  const s = getComputedStyle(el);
+  const ctx = document.createElement("canvas").getContext("2d")!;
+  ctx.font = `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+  const room = el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+  const textW = ctx.measureText(el.placeholder).width;
+  return { text: el.placeholder, label: el.getAttribute("aria-label") ?? "", textW, room, fits: textW <= room };
+});
 const matchesSelection = (s: Awaited<ReturnType<typeof snapshot>>) => {
   assert.ok(Math.abs(s.x - s.targetX) < 0.6 && Math.abs(s.w - s.targetW) < 0.6, JSON.stringify(s));
   assert.equal(s.opacity, "1");
