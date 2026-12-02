@@ -6,7 +6,7 @@
 //
 // Logo abaixo, "Abrir sem janela" (issue #550, T37363): o `startWithoutWindow` das settings. Ligado, o app sobe só com o
 // ícone na barra; vale na próxima vez que ele abrir, então o clique não muda nada na tela agora. Um engine de antes do
-// 1.120.0 não manda o campo no `settings.get`: a linha não aparece. A seção espera as duas linhas para aparecer inteira.
+// 1.121.0 não manda o campo no `settings.get`: a linha não aparece. A seção espera as duas linhas para aparecer inteira.
 import { useEffect, useState } from "react";
 
 import type { LoginItemState } from "../../src/shared/login-item.ts";
@@ -19,7 +19,7 @@ export function LoginItemSection() {
   const [state, setState] = useState<LoginItemState | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
-  // Um engine de antes do 1.119.0 não tem o item de início: a linha dele não aparece.
+  // Um engine de antes do 1.121.0 não tem o item de início: a linha dele não aparece.
   const supported = has("app.loginItem") && has("app.setLoginItem");
   // "Abrir sem janela": null enquanto lê, "none" num engine sem o campo (ou sem ler).
   const [quiet, setQuiet] = useState<boolean | null | "none">(null);

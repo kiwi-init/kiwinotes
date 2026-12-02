@@ -11,7 +11,7 @@ import path from "node:path";
 import { BrowserView, BrowserWindow, PATHS, Screen, Updater, Utils } from "electrobun/bun";
 import type { AppEngine } from "electrobun/bun/appengine";
 
-import { type HubSection, UI_CAPABILITIES, UI_CONTRACT_VERSION, UI_WINDOWS, type UiAppearance, type UiEvents, type UiStatus, type UiWindow } from "../shared/ui-contract.ts";
+import { type AppSettings, type HubSection, UI_CAPABILITIES, UI_CONTRACT_VERSION, UI_WINDOWS, type UiAppearance, type UiEvents, type UiStatus, type UiWindow } from "../shared/ui-contract.ts";
 import { saveDiagnostics } from "./diagnostics.ts";
 import { slowLog, timedCapabilities } from "./slow-log.ts";
 import { appLog } from "./file-log.ts";
@@ -47,7 +47,7 @@ import { undoNotesFromCapabilities } from "../agent/undo.ts";
 import { HomeChanges } from "./home.ts";
 import { ligarVozDoGatoNoApp } from "./cat-voice-output.ts";
 import { vozDoKiwi } from "./cat-voice-provider.ts";
-import { elevenLabsKey } from "./keychain.ts";
+import { elevenLabsKey, googleTtsKey } from "./keychain.ts";
 import { CatVoicePreview, createCatVoicePreview } from "./cat-voice-preview.ts";
 import { hubFrame, type IntroLayout, introWindow, parseHubFrame, type Rect } from "../shared/intro-layout.ts";
 import { systemClock } from "./system-clock.ts";
@@ -73,6 +73,13 @@ function devServerUrl(): Promise<string | null> {
     }
   })();
   return devServer;
+}
+
+/** Quem acompanha os Ajustes salvos no main (o ícone da barra, T37021). */
+const settingsListeners = new Set<(settings: AppSettings) => void>();
+export function onSettingsChanged(fn: (settings: AppSettings) => void): () => void {
+  settingsListeners.add(fn);
+  return () => settingsListeners.delete(fn);
 }
 
 /** Quem sabe a seção pedida para o hub (src/bun/hub.ts), e quem quer saber que uma janela fechou. */
@@ -175,10 +182,14 @@ let catVoiceOutput: { preview: CatVoicePreview; falarUmaVez: ReturnType<typeof l
  * Keychain da pessoa: sem chave.
  */
 const elevenLabsSecret = process.env.KIWI_HEADLESS === "1" ? undefined : elevenLabsKey();
+/** A chave do Google Cloud TTS (spec #36976), do mesmo jeito: no headless, nunca o Keychain da pessoa. */
+const googleTtsSecret = process.env.KIWI_HEADLESS === "1" ? undefined : googleTtsKey();
 export const kiwiVoice = vozDoKiwi({
   vozLocal: catVoice.voice,
   settings: stores.settings,
   key: elevenLabsSecret ?? { getKey: async () => null },
+  googleKey: googleTtsSecret ?? { getKey: async () => null },
+  locale: () => mainLocale.get(),
   falarUmaVez: () => catVoiceOutput?.falarUmaVez,
   log: (m) => console.log(`[cat-voice] ${m}`),
 });
@@ -229,6 +240,19 @@ const capabilities = uiCapabilities({
         },
       }
     : {}),
+  // A chave, as vozes e o Testar do Google Cloud TTS nos Ajustes (spec #36976). No headless, nunca o Keychain da pessoa.
+  ...(googleTtsSecret
+    ? {
+        googleTts: {
+          hasKey: () => googleTtsSecret.hasKey(),
+          setKey: (k: string) => googleTtsSecret.setKey(k),
+          deleteKey: () => googleTtsSecret.deleteKey(),
+          speakOnce: (t: string) => kiwiVoice.googleSpeakOnce(t),
+          voices: () => kiwiVoice.googleVoices(),
+          lastFallback: () => kiwiVoice.lastGoogleFallback(),
+        },
+      }
+    : {}),
   introDone: () => {
     for (const fn of introDoneListeners) fn();
   },
@@ -248,6 +272,8 @@ const capabilities = uiCapabilities({
     void session.get()?.settingsChanged(settings);
     catOverlay?.settingsChanged(settings);
     agentVoice?.settingsChanged(settings);
+    // O ícone da barra de menus (T37021): o index.ts troca o tray.
+    for (const fn of settingsListeners) fn(settings);
     // A Aparência vale para todas as janelas abertas (T2503).
     for (const rpc of rpcs.values()) rpc.send.event({ name: "settings.changed", payload: settings });
   },

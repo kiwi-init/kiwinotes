@@ -54,6 +54,7 @@ export const SETTINGS_BLOCKS = [
   "startup",
   "appearance",
   "appearanceText",
+  "trayIcon",
   "shortcuts:Ditado",
   "transcription",
   "dictionary",
@@ -97,7 +98,12 @@ export const TOPIC_TABS: Record<SettingsTopic, readonly TopicTab[]> = {
   // O idioma do app e o "Abrir ao iniciar a sessão" (T36876).
   general: [tab("language", "settings.tab.language", ["language"]), tab("startup", "settings.tab.startup", ["startup"])],
   // O modo e os temas; o tamanho do texto, a fonte e o movimento.
-  appearance: [tab("theme", "settings.tab.theme", ["appearance"]), tab("text", "settings.tab.text", ["appearanceText"])],
+  appearance: [
+    tab("theme", "settings.tab.theme", ["appearance"]),
+    tab("text", "settings.tab.text", ["appearanceText"]),
+    // O ícone da barra de menus (spec #37008, T37021).
+    tab("menubar", "settings.tab.menuBar", ["trayIcon"]),
+  ],
   // O microfone e o atalho Fn ficam nos Atalhos; o som, na Transcrição.
   dictation: [
     tab("shortcuts", "settings.tab.shortcuts", ["shortcuts:Ditado"]),

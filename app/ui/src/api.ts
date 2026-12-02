@@ -79,6 +79,14 @@ export const api = {
     deleteKey: () => invoke("elevenLabs.deleteKey", {}),
     test: () => invoke("elevenLabs.test", {}),
   },
+  /** A voz do Kiwi pelo Google Cloud TTS (T37000): a chave vai ao Keychain e nunca volta; a UI só sabe se há uma. */
+  googleTts: {
+    status: () => invoke("googleTts.status", {}),
+    setKey: (key: string) => invoke("googleTts.setKey", { key }),
+    deleteKey: () => invoke("googleTts.deleteKey", {}),
+    voices: () => invoke("googleTts.voices", {}),
+    test: () => invoke("googleTts.test", {}),
+  },
   dictionary: {
     get: () => invoke("dictionary.get", {}),
     set: (terms: UiCapabilities["dictionary.set"]["args"]["terms"]) => invoke("dictionary.set", { terms }),
@@ -143,7 +151,7 @@ export const api = {
     about: () => invoke("app.about", {}),
     /** O idioma do app (1.104.0, spec #28171): a escolha, a língua de agora e a do macOS. */
     locale: () => invoke("app.locale", {}),
-    /** "Abrir ao iniciar a sessão" (1.119.0, T36876): o estado do item de início do macOS, e ligar ou desligar no clique. */
+    /** "Abrir ao iniciar a sessão" (1.121.0, T36876): o estado do item de início do macOS, e ligar ou desligar no clique. */
     loginItem: () => invoke("app.loginItem", {}),
     setLoginItem: (on: boolean) => invoke("app.setLoginItem", { on }),
     openLoginItemsSettings: () => invoke("app.openLoginItemsSettings", {}),

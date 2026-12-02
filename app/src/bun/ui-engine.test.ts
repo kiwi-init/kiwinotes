@@ -106,7 +106,7 @@ const notesStub = {
 function fakeDeps() {
   const calls: string[] = [];
   const copied: string[] = [];
-  const settings: AppSettings = { shortcuts: { ...DEFAULT_SHORTCUTS }, notesShortcut: "control+option+n", pinned: [], appearance: { ...DEFAULT_APPEARANCE }, templatesFolder: "Modelos", dailyFolder: "Diário", attachmentsFolder: "Anexos", ocr: true, semanticSearch: true, checkUpdates: true, startWithoutWindow: false, language: "auto", savedSearches: [], microphone: "auto", showExtensions: false, cues: true, preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, meetings: { ...DEFAULT_MEETING_SETTINGS }, noteWidth: 760, agent: DEFAULT_AGENT_SETTINGS, kiwicat: { show: true, overlay: true, cor: "prisma-original", posicao: "center", tamanho: 1, voz: "en-a" }, firstRun: "done" };
+  const settings: AppSettings = { shortcuts: { ...DEFAULT_SHORTCUTS }, notesShortcut: "control+option+n", pinned: [], appearance: { ...DEFAULT_APPEARANCE }, templatesFolder: "Modelos", dailyFolder: "Diário", attachmentsFolder: "Anexos", ocr: true, semanticSearch: true, checkUpdates: true, startWithoutWindow: false, trayIcon: "waves", language: "auto", savedSearches: [], microphone: "auto", showExtensions: false, cues: true, preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, googleTtsVoice: "Aoede", meetings: { ...DEFAULT_MEETING_SETTINGS }, noteWidth: 760, agent: DEFAULT_AGENT_SETTINGS, kiwicat: { show: true, overlay: true, cor: "prisma-original", posicao: "center", tamanho: 1, voz: "en-a" }, firstRun: "done" };
   let t = 0;
   return {
     calls,
@@ -296,7 +296,7 @@ describe("contrato 1.0.0 (T1192)", () => {
     const call = (cap: string, args: unknown) => directInvoke(caps, cap, args);
     expect((await call("settings.get", {})) as { value: AppSettings }).toMatchObject({ value: { catVoiceProvider: "local", elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" } });
     for (const args of [
-      { catVoiceProvider: "google" }, { catVoiceProvider: true }, { catVoiceProvider: null },
+      { catVoiceProvider: "nuvem" }, { catVoiceProvider: true }, { catVoiceProvider: null },
       { elevenLabsVoiceId: "" }, { elevenLabsVoiceId: "voz/../x" }, { elevenLabsVoiceId: "a b" }, { elevenLabsVoiceId: "x".repeat(65) }, { elevenLabsVoiceId: 1 },
       { elevenLabsModel: "eleven_v5" }, { elevenLabsModel: "" }, { elevenLabsModel: null },
     ])
@@ -380,6 +380,19 @@ describe("contrato 1.0.0 (T1192)", () => {
     expect(await directInvoke(caps, "settings.set", { startWithoutWindow: true })).toMatchObject({ ok: true, value: { startWithoutWindow: true } });
     expect(await directInvoke(caps, "settings.get", {})).toMatchObject({ ok: true, value: { startWithoutWindow: true } });
     expect(await directInvoke(caps, "settings.set", { startWithoutWindow: false })).toMatchObject({ ok: true, value: { startWithoutWindow: false } });
+  });
+
+  test("settings: o ícone da barra de menus, só um da lista, e o settingsChanged leva a troca ao main (T37021)", async () => {
+    const f = fakeDeps();
+    const changed: string[] = [];
+    const caps = uiCapabilities({ ...f.deps, settingsChanged: (s) => void changed.push(s.trayIcon) });
+    const call = (cap: string, args: unknown) => directInvoke(caps, cap, args);
+    for (const trayIcon of ["gato", "", null, 1, "Note", ["note"]]) expect(await call("settings.set", { trayIcon })).toMatchObject({ ok: false, code: "E_BAD_ARGS" });
+    expect(changed).toEqual([]);
+    expect(await call("settings.set", { trayIcon: "note" })).toMatchObject({ ok: true, value: { trayIcon: "note" } });
+    expect(await call("settings.set", { trayIcon: "waves" })).toMatchObject({ ok: true, value: { trayIcon: "waves" } });
+    expect(f.calls.filter((c) => c.startsWith("settings.save"))).toEqual(['settings.save:{"trayIcon":"note"}', 'settings.save:{"trayIcon":"waves"}']);
+    expect(changed).toEqual(["note", "waves"]);
   });
 
   test("settings: o idioma do app, o app.locale e o app.localeChanged só quando a língua ou a escolha mudam (T28190)", async () => {

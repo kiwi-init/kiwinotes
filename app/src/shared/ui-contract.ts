@@ -1,6 +1,7 @@
 import type { SetupPermission, SetupStatus } from "./first-run.ts";
 import type { CatVoiceId } from "./cat-voices.ts";
 import type { ElevenLabsReason } from "./elevenlabs.ts";
+import type { GoogleTtsReason, GoogleTtsVoice } from "./google-tts.ts";
 import type { AppLocale } from "./i18n/index.ts";
 import type { NoteModel } from "./note-model.ts";
 import type { SheetOp } from "./sheet/ops.ts";
@@ -375,12 +376,20 @@ export type { NoteModel };
 //   Desfazer, como no `calendar.update` (a linha nova sai; a nota que nasceu na ação vai para a lixeira). Só acréscimo.
 // 1.118.0 (T36556, #517): o `calendar.freeName` novo diz o arquivo que o tipo Nota do `calendar.create` escreveria
 //   agora (`Plano 2.md` quando a `Plano.md` já existe), para o rodapé do "+ Novo". Não cria nada. Só acréscimo.
-// 1.119.0 (T36876, issue #3): "Abrir ao iniciar a sessão". O `app.loginItem` novo diz o estado do item de início do
-//   macOS (`on`, `off`, `needsApproval`, `unavailable`), o `app.setLoginItem {on}` liga ou desliga, e o
-//   `app.openLoginItemsSettings` abre o painel dos Ajustes do Sistema, os dois só no clique da pessoa. Só acréscimo.
-// 1.120.0 (T37363, issue #550): "Abrir sem janela", o `startWithoutWindow` nas settings (desligado por padrão). Ligado,
-//   o app sobe só na barra, sem o hub, menos na primeira abertura. Só acréscimo.
-export const UI_CONTRACT_VERSION = "1.120.0";
+// 1.119.0 (T37021, spec #37008): o `trayIcon` nas settings, o ícone da barra de menus (`TRAY_ICONS`, padrão `waves`).
+//   O `settings.set {trayIcon}` troca o ícone na hora. Só acréscimo.
+// 1.120.0 (T37000, spec #36976): a voz do Kiwi pelo Google Cloud TTS. O `catVoiceProvider` aceita "google", e as
+//   settings ganham o `googleTtsVoice` (o nome curto de uma voz Chirp 3 HD, `Aoede`; a língua do app completa o nome).
+//   Os Ajustes usam o `googleTts.status` (`hasKey` e a última queda para a voz local), o `googleTts.setKey` e o
+//   `googleTts.deleteKey` (a chave vai ao Keychain `com.kiwinotes.google-tts` e nunca volta), o `googleTts.voices` (as
+//   vozes Chirp 3 HD da língua do app, lidas da API com a chave) e o `googleTts.test` (fala a frase curta). Os motivos
+//   são os `GOOGLE_TTS_REASONS` (`src/shared/google-tts.ts`). Só acréscimo.
+// 1.121.0 (T36876, issue #3; T37363, issue #550): "Abrir ao iniciar a sessão". O `app.loginItem` novo diz o estado do
+//   item de início do macOS (`on`, `off`, `needsApproval`, `unavailable`), o `app.setLoginItem {on}` liga ou desliga, e
+//   o `app.openLoginItemsSettings` abre o painel dos Ajustes do Sistema, os dois só no clique da pessoa. E "Abrir sem
+//   janela", o `startWithoutWindow` nas settings (desligado por padrão): ligado, o app sobe só na barra, sem o hub,
+//   menos na primeira abertura. Só acréscimo.
+export const UI_CONTRACT_VERSION = "1.121.0";
 
 /** A voz do Kiwi pelo ElevenLabs nos Ajustes (T31628): só se há chave, nunca ela. */
 export interface ElevenLabsStatus {
@@ -390,6 +399,16 @@ export interface ElevenLabsStatus {
 }
 /** O "Testar": falou, ou o motivo de não ter falado. */
 export type ElevenLabsTestResult = { ok: true } | { ok: false; reason: ElevenLabsReason };
+/** A voz do Kiwi pelo Google Cloud TTS nos Ajustes (T37000): só se há chave, nunca ela. */
+export interface GoogleTtsStatus {
+  hasKey: boolean;
+  /** A última vez que o Kiwi caiu na voz local pelo Google, e por quê. `null`: não caiu desde que o app abriu. */
+  lastFallback: { reason: GoogleTtsReason; at: string } | null;
+}
+/** O "Testar" do Google: falou, ou o motivo de não ter falado. */
+export type GoogleTtsTestResult = { ok: true } | { ok: false; reason: GoogleTtsReason };
+/** As vozes Chirp 3 HD da língua do app (`languageCode`, `pt-BR` ou `en-US`), ou o motivo de a lista não ter vindo. */
+export type GoogleTtsVoicesResult = { ok: true; languageCode: string; voices: GoogleTtsVoice[] } | { ok: false; reason: GoogleTtsReason };
 /** O `reason` do `updates` desligado quando foi a pessoa, em Ajustes (1.97.0, T25110), e não o build. */
 export const UPDATES_OFF_BY_SETTING = "desligado em Buscar atualizações";
 /** O que as UIs deste build pedem no `requiresContract` do ui.json. */
@@ -489,17 +508,17 @@ export interface UiCapabilities {
    */
   "app.clock": { args: Record<string, never>; result: SystemClock };
   /**
-   * "Abrir ao iniciar a sessão" (1.119.0, T36876): o estado do item de início do macOS agora, lido do sistema a cada vez
+   * "Abrir ao iniciar a sessão" (1.121.0, T36876): o estado do item de início do macOS agora, lido do sistema a cada vez
    * (a pessoa pode tirar em Ajustes do Sistema). Fora do app de verdade, `unavailable`.
    */
   "app.loginItem": { args: Record<string, never>; result: LoginItemView };
   /**
-   * Liga ou desliga o "Abrir ao iniciar a sessão" (1.119.0, T36876). Só no clique da pessoa: ligar faz o macOS mostrar o
+   * Liga ou desliga o "Abrir ao iniciar a sessão" (1.121.0, T36876). Só no clique da pessoa: ligar faz o macOS mostrar o
    * aviso "Item de início adicionado". Devolve o estado depois; E_LOGIN_ITEM se o macOS recusou.
    */
   "app.setLoginItem": { args: { on: boolean }; result: LoginItemView };
   /**
-   * Abre o painel de itens de início dos Ajustes do Sistema (1.119.0, T36876), quando o macOS espera a permissão da
+   * Abre o painel de itens de início dos Ajustes do Sistema (1.121.0, T36876), quando o macOS espera a permissão da
    * pessoa (`needsApproval`). Só no clique no botão. Devolve o estado de agora.
    */
   "app.openLoginItemsSettings": { args: Record<string, never>; result: LoginItemView };
@@ -770,6 +789,16 @@ export interface UiCapabilities {
   "elevenLabs.deleteKey": { args: Record<string, never>; result: ElevenLabsStatus };
   /** O "Testar": confere a voz e fala a frase curta, na língua do app, com a voz e o modelo das settings. */
   "elevenLabs.test": { args: Record<string, never>; result: ElevenLabsTestResult };
+  /** A voz do Kiwi pelo Google Cloud TTS (1.120.0, T37000): se há chave no Keychain e a última queda para a voz local. */
+  "googleTts.status": { args: Record<string, never>; result: GoogleTtsStatus };
+  /** Grava a chave colada no Keychain. A chave nunca volta à UI, nem no erro. */
+  "googleTts.setKey": { args: { key: string }; result: GoogleTtsStatus };
+  /** Apaga a chave do Keychain. */
+  "googleTts.deleteKey": { args: Record<string, never>; result: GoogleTtsStatus };
+  /** As vozes Chirp 3 HD da língua do app, lidas da API com a chave (não gasta caractere). Sem chave: `no_key`. */
+  "googleTts.voices": { args: Record<string, never>; result: GoogleTtsVoicesResult };
+  /** O "Testar": confere a voz na língua do app e fala a frase curta por ela, sem cair para a local. */
+  "googleTts.test": { args: Record<string, never>; result: GoogleTtsTestResult };
   /** Para qual nota um `[[link]]` aponta (regra do Obsidian), ou null. */
   "notes.resolve": { args: { link: string }; result: string | null };
   /** O que um embed de nota mostra (1.36.0, T6594): o pedaço já cortado, `missing` sem o título ou o bloco, null sem a nota. */
@@ -1500,6 +1529,11 @@ export const UI_CAPABILITIES = [
   "elevenLabs.setKey",
   "elevenLabs.deleteKey",
   "elevenLabs.test",
+  "googleTts.status",
+  "googleTts.setKey",
+  "googleTts.deleteKey",
+  "googleTts.voices",
+  "googleTts.test",
   "notes.backlinks",
   "notes.resolve",
   "notes.embed",

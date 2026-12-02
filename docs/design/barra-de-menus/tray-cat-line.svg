@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18">
+  <!-- O Kiwi Cat em contorno (T37024, spec #37008, #37362): o mesmo gato em traço de 1,3 pt. Template: só preto com transparência. -->
+  <path d="M1.3 4.8L6.3 6.4A6.8 4.9 0 0 1 11.7 6.4L16.7 4.8L15.3 9.1A6.8 4.9 0 1 1 2.7 9.1Z" fill="none" stroke="#000" stroke-width="1.3" stroke-linejoin="round"/>
+  <ellipse cx="5.9" cy="11.4" rx="1.15" ry="1.45" fill="#000"/>
+  <ellipse cx="12.1" cy="11.4" rx="1.15" ry="1.45" fill="#000"/>
+</svg>

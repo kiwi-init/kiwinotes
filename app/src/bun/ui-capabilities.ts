@@ -26,6 +26,7 @@ import {
   isElevenLabsReason,
   isElevenLabsVoiceId,
 } from "../shared/elevenlabs.ts";
+import { type GoogleTtsReason, type GoogleTtsVoice, isGoogleTtsKeyShape, isGoogleTtsReason, isGoogleTtsVoice } from "../shared/google-tts.ts";
 import { isCatColorChoice } from "../shared/kiwicat-colors.ts";
 import { catSize, isCatPosition, isCatSize } from "../shared/kiwicat-place.ts";
 import { type CatVoiceId, isCatVoiceId } from "../shared/cat-voices.ts";
@@ -36,6 +37,7 @@ import { filePath, folderPath, notePath, VaultError } from "../notes/paths.ts";
 import type { CalendarCreate, CalendarDelete, CalendarDuplicate, CalendarUndo, CalendarUpdate } from "../shared/calendar.ts";
 import { DEFAULT_CLOCK, type SystemClock } from "../shared/system-clock.ts";
 import type { LoginItem } from "./login-item.ts";
+import { isTrayIconId, TRAY_ICONS } from "../shared/tray-icons.ts";
 import { CalendarError, calendarService, type CalendarToday, type CalendarVault } from "./calendar.ts";
 import { type AttachmentData, type Attachments, attachmentsFolder,
 } from "../notes/attachments.ts";
@@ -49,7 +51,7 @@ import type { TextIndex } from "../notes/text-index.ts";
 import type { SemanticIndex } from "../notes/semantic/index.ts";
 import type { SemanticEngine } from "../notes/semantic/engine.ts";
 import { semanticQueryText } from "../shared/query.ts";
-import type { CatVoiceStatus, ElevenLabsStatus, PreciseStatus, ProjectCandidate, ProjectSearchView, SemanticStatus } from "../shared/ui-contract.ts";
+import type { CatVoiceStatus, ElevenLabsStatus, GoogleTtsStatus, PreciseStatus, ProjectCandidate, ProjectSearchView, SemanticStatus } from "../shared/ui-contract.ts";
 import { isSetupPermission, type SetupModel, type SetupPermission, type SetupStatus } from "../shared/first-run.ts";
 import { modelBytes } from "../notes/semantic/model.ts";
 import { WHISPER_SMALL } from "./precise-dictation.ts";
@@ -160,7 +162,7 @@ export interface CapabilityDeps {
   /** O "hoje" do Calendário, `AAAA-MM-DD`. Sem isto (o app), o relógio; o headless fixa com `KIWI_TODAY` (T35893). */
   calendarToday?: CalendarToday;
   /**
-   * "Abrir ao iniciar a sessão" (1.119.0, T36876): o item de início do macOS. No app, o `SMAppService.mainApp` pela dylib;
+   * "Abrir ao iniciar a sessão" (1.121.0, T36876): o item de início do macOS. No app, o `SMAppService.mainApp` pela dylib;
    * no headless e nos builds dos agentes, um falso. Sem isto (testes), `unavailable` e nada a ligar.
    */
   loginItem?: LoginItem | Promise<LoginItem>;
@@ -255,6 +257,20 @@ export interface CapabilityDeps {
     speakOnce(text: string): Promise<void>;
     /** A última queda para a voz local; sem ela, a linha do motivo não aparece. */
     lastFallback?(): { reason: ElevenLabsReason; at: string } | null;
+  };
+  /**
+   * A voz do Kiwi pelo Google Cloud TTS nos Ajustes (T37000, spec #36976): a chave no Keychain (a UI só sabe se há uma),
+   * as vozes Chirp 3 HD da língua do app e o `speakOnce` (o "Testar"), que rejeitam com um erro de `.reason`
+   * (`GoogleTtsReason`). Sem ele, as `googleTts.*` dão E_UNAVAILABLE.
+   */
+  googleTts?: {
+    hasKey(): Promise<boolean>;
+    setKey(key: string): Promise<void>;
+    deleteKey(): Promise<void>;
+    speakOnce(text: string): Promise<void>;
+    voices(): Promise<{ languageCode: string; voices: GoogleTtsVoice[] }>;
+    /** A última queda para a voz local; sem ela, a linha do motivo não aparece. */
+    lastFallback?(): { reason: GoogleTtsReason; at: string } | null;
   };
   /** O Ouvir (T27778, `cat-voice-preview.ts`). Sem ele (sem a saída de som), o `catVoice.preview` dá E_UNAVAILABLE. */
   catVoicePreview?: { ouvir(id: CatVoiceId): Promise<void>; parar(): void };
@@ -734,6 +750,19 @@ export function uiCapabilities(deps: CapabilityDeps,
     hasKey: await el.hasKey(),
     lastFallback: el.lastFallback?.() ?? null,
   });
+  const googleTts = () => {
+    if (!deps.googleTts) throw new CapabilityError("E_UNAVAILABLE", "google tts unavailable");
+    return deps.googleTts;
+  };
+  const googleTtsStatus = async (g: NonNullable<CapabilityDeps["googleTts"]>): Promise<GoogleTtsStatus> => ({
+    hasKey: await g.hasKey(),
+    lastFallback: g.lastFallback?.() ?? null,
+  });
+  /** O motivo de um erro do Google (o `.reason`), ou `unknown`: nunca a mensagem, que poderia trazer o que a API disse. */
+  const googleReason = (e: unknown): GoogleTtsReason => {
+    const r = (e as { reason?: unknown } | null)?.reason;
+    return isGoogleTtsReason(r) ? r : "unknown";
+  };
   const catVoice = async () => {
     if (!deps.catVoice) throw new CapabilityError("E_UNAVAILABLE", "cat voice unavailable");
     return deps.catVoice;
@@ -880,6 +909,10 @@ export function uiCapabilities(deps: CapabilityDeps,
         } else if (key === "elevenLabsModel") {
           if (!isElevenLabsModel(value)) throw bad(`elevenLabsModel must be one of ${ELEVENLABS_MODELS.join(", ")}`);
           patch.elevenLabsModel = value;
+        } else if (key === "googleTtsVoice") {
+          // A voz Chirp 3 HD do Google (1.120.0, spec #36976), pelo nome curto: a língua do app completa o nome.
+          if (!isGoogleTtsVoice(value)) throw bad("googleTtsVoice must be a Chirp 3 HD voice short name (letters only, up to 32), like Aoede");
+          patch.googleTtsVoice = value;
         } else if (key === "showExtensions") {
           // A extensão na árvore das Notas (1.19.0, T3370).
           if (typeof value !== "boolean") throw bad("showExtensions must be true or false");
@@ -906,9 +939,13 @@ export function uiCapabilities(deps: CapabilityDeps,
           patch.checkUpdates = value;
           turnUpdates = value;
         } else if (key === "startWithoutWindow") {
-          // "Abrir sem janela" (1.120.0, T37363): o index.ts lê ao subir; nada muda agora.
+          // "Abrir sem janela" (1.121.0, T37363): o index.ts lê ao subir; nada muda agora.
           if (typeof value !== "boolean") throw bad("startWithoutWindow must be true or false");
           patch.startWithoutWindow = value;
+        } else if (key === "trayIcon") {
+          // O ícone da barra de menus (1.119.0, spec #37008, T37021): o main troca o tray na hora, pelo `settingsChanged`.
+          if (!isTrayIconId(value)) throw bad(`trayIcon must be one of ${TRAY_ICONS.join(", ")}`);
+          patch.trayIcon = value;
         } else if (key === "language") {
           // O idioma do app (1.104.0, spec #28171): as janelas trocam pelo `app.localeChanged`.
           if (!isLanguageSetting(value)) throw bad('language must be "auto", "pt" or "en"');
@@ -1683,6 +1720,48 @@ export function uiCapabilities(deps: CapabilityDeps,
       } catch (e) {
         const reason = (e as { reason?: unknown } | null)?.reason;
         return { ok: false, reason: isElevenLabsReason(reason) ? reason : "unknown" } as const;
+      }
+    },
+    "googleTts.status": async (args) => {
+      noArgs(args, "googleTts.status");
+      return googleTtsStatus(googleTts());
+    },
+    "googleTts.setKey": async (args) => {
+      const { key } = fields(args, "googleTts.setKey", ["key"]);
+      const g = googleTts();
+      const k = typeof key === "string" ? key.trim() : key;
+      // A mensagem nunca leva a chave: ela some do erro, do log e da resposta.
+      if (!isGoogleTtsKeyShape(k)) throw bad("googleTts.setKey: key must be a Google Cloud API key (no spaces)");
+      await g.setKey(k);
+      return googleTtsStatus(g);
+    },
+    "googleTts.deleteKey": async (args) => {
+      noArgs(args, "googleTts.deleteKey");
+      const g = googleTts();
+      await g.deleteKey();
+      return googleTtsStatus(g);
+    },
+    "googleTts.voices": async (args) => {
+      noArgs(args, "googleTts.voices");
+      const g = googleTts();
+      if (!(await g.hasKey())) return { ok: false, reason: "no_key" } as const;
+      try {
+        const { languageCode, voices } = await g.voices();
+        return { ok: true, languageCode, voices } as const;
+      } catch (e) {
+        return { ok: false, reason: googleReason(e) } as const;
+      }
+    },
+    "googleTts.test": async (args) => {
+      noArgs(args, "googleTts.test");
+      const g = googleTts();
+      if (!(await g.hasKey())) return { ok: false, reason: "no_key" } as const;
+      const { locale } = appLocale((await deps.settings.load()).language, deps.systemLanguages?.() ?? []);
+      try {
+        await g.speakOnce(translate(locale, "agent.voice.el.testPhrase"));
+        return { ok: true } as const;
+      } catch (e) {
+        return { ok: false, reason: googleReason(e) } as const;
       }
     },
     "catVoice.preview": async (args) => {
