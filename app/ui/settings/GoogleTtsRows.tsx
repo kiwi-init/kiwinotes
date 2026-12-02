@@ -133,6 +133,8 @@ export function GoogleTtsRows({ voice }: { voice: string }) {
       .deleteKey()
       .then((s) => {
         setStatus(s);
+        // Um "apagar" que falhou antes não fica dizendo que falhou (revisão #37436).
+        setKeyProblem(null);
         setTest({ phase: "idle" });
       }, () => setKeyProblem("deleteFailed"))
       .finally(() => setBusy(false));

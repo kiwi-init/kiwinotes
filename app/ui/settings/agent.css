@@ -466,3 +466,21 @@
 .kn-placar-selo { display: inline-block; padding: 2px 8px; border-radius: 9px; font-size: var(--text-xs, 0.85em); line-height: 1.35; background: var(--surface-2); color: var(--text-2); }
 .kn-placar-selo[data-tom="achou"] { background: var(--accent-soft); color: var(--accent-text); }
 .kn-placar-selo[data-tom="quase"] { background: color-mix(in srgb, #c98a3a 18%, transparent); }
+/*
+ * Agente › Voz numa janela estreita (T37002, revisão #37436). O seletor "Local | ElevenLabs | Google Cloud", o campo da
+ * chave e o seletor de voz não cabem ao lado do texto abaixo de ~600 px: aí a linha passa o controle para baixo do texto,
+ * em vez de deixar o texto numa coluna de palavras soltas, por baixo do controle. O texto guarda ≥ 160 px antes de quebrar.
+ */
+.kn-prefs-tabpanel[data-tab="voice"] .kn-row { flex-wrap: wrap; row-gap: var(--space-2); }
+.kn-prefs-tabpanel[data-tab="voice"] .kn-row > .kn-row-text { flex: 1 1 160px; min-width: 160px; }
+.kn-prefs-tabpanel[data-tab="voice"] .kn-row > :not(.kn-row-text) { max-width: 100%; min-width: 0; }
+.kn-prefs-tabpanel[data-tab="voice"] :is(.kn-el-key, .kn-gg-key, .kn-el-voice) .kn-input { flex: 1 1 auto; min-width: 0; }
+/* Mais estreito ainda (a janela de 400 px), as três opções não cabem lado a lado: elas se empilham, cada uma numa linha. */
+.kn-prefs-tabpanel[data-tab="voice"] .kn-row { container-type: inline-size; }
+.kn-prefs-tabpanel[data-tab="voice"] .kn-segmented button { white-space: nowrap; }
+@container (max-width: 340px) {
+  .kn-prefs-tabpanel[data-tab="voice"] .kn-segmented { display: grid; grid-auto-flow: row; width: 100%; }
+}
+/* A voz escolhida e o "Voltar à Aoede" (ou o ID e o "Voltar à Matilda"): sem lugar lado a lado, o botão desce. */
+.kn-prefs-tabpanel[data-tab="voice"] :is(.kn-gg-voice, .kn-el-voice) { flex-wrap: wrap; }
+.kn-prefs-tabpanel[data-tab="voice"] :is(.kn-gg-voice, .kn-el-voice) > .kn-button { flex: none; }

@@ -187,8 +187,7 @@
 
 .kn-segmented-pill {
   position: absolute;
-  top: 2px;
-  bottom: 2px;
+  top: 0;
   left: 0;
   border-radius: var(--r-row);
   background: var(--wash-2, var(--surface-hover));

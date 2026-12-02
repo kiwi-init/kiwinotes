@@ -352,15 +352,26 @@ export function Segmented<T extends string>({
   label: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [pill, setPill] = useState<{ x: number; w: number } | null>(null);
+  const [pill, setPill] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const [ready, setReady] = useState(false);
 
   const measure = useCallback(() => {
     const el = ref.current?.querySelector<HTMLButtonElement>('button[aria-checked="true"]');
-    if (el) setPill({ x: el.offsetLeft, w: el.offsetWidth });
+    if (!el) return;
+    const next = { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
+    setPill((p) => (p && p.x === next.x && p.y === next.y && p.w === next.w && p.h === next.h ? p : next));
   }, []);
 
   useLayoutEffect(measure, [measure, value]);
+  // A largura muda sem o valor mudar (a janela estreita põe o seletor embaixo do texto, ou empilha as opções; uma aba
+  // escondida dos Ajustes abre): o pill mede de novo, para nunca ficar em cima de outra opção (T37002, revisão #37436).
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const seen = new ResizeObserver(measure);
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [measure]);
   // só anima depois da primeira medida, para o pill não deslizar ao abrir a janela
   useEffect(() => {
     const id = requestAnimationFrame(() => setReady(true));
@@ -375,7 +386,8 @@ export function Segmented<T extends string>({
           aria-hidden
           style={{
             width: pill.w,
-            transform: `translateX(${pill.x}px)`,
+            height: pill.h,
+            transform: `translate(${pill.x}px, ${pill.y}px)`,
             transition: ready ? undefined : "none",
           }}
         />
