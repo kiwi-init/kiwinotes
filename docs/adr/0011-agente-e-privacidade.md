@@ -69,14 +69,14 @@ Só com o agente ligado, e só nestes dois momentos:
 > [Ligar o {agente}] [Agora não]
 
 ## A voz do Kiwi por um provedor que a pessoa liga (emenda, spec #31616)
-O Kiwi fala com a voz local (ADR 0014). Ligada pela pessoa, a fala pode sair por um **provedor de voz na nuvem**; hoje, só o ElevenLabs. É um extra: o Kiwi Notes não vende nem embute o serviço (#31613), e cada pessoa usa a própria conta.
+O Kiwi fala com a voz local (ADR 0014). Ligada pela pessoa, a fala pode sair por um **provedor de voz na nuvem**; hoje, o ElevenLabs e o Google Cloud TTS (spec #36976). É um extra: o Kiwi Notes não vende nem embute o serviço (#31613), e cada pessoa usa a própria conta.
 
 - **Vem desligado.** Sem ligar em Ajustes › Agente › Voz, nada vai ao provedor, e o Kiwi fala com a voz local.
 - **O que vai:** só o texto que o Kiwi vai falar, frase por frase, e a voz e o modelo que a pessoa escolheu. Antes de sair, o texto passa pelo mesmo filtro de segredos do agente, e o que ele segura não vai, nem como marcador.
 - **O que nunca vai:** o áudio do microfone, as notas, as reuniões e o resto do que o agente leu: o provedor de voz recebe só a fala.
-- **A chave é da pessoa, e fica no Keychain do macOS.** Aqui o Kiwi guarda uma credencial, diferente do agente: a pessoa cola a chave da API dela, e ela vai direto para o Keychain (`com.kiwinotes.elevenlabs`). Nunca vai para arquivo, log, settings.json nem para a tela: a tela só sabe se há uma chave. O Kiwi a lê na hora de falar e a manda só ao provedor, no cabeçalho da chamada. A pessoa apaga quando quiser.
+- **A chave é da pessoa, e fica no Keychain do macOS.** Aqui o Kiwi guarda uma credencial, diferente do agente: a pessoa cola a chave da API dela, e ela vai direto para o Keychain (`com.kiwinotes.elevenlabs` e `com.kiwinotes.google-tts`). Nunca vai para arquivo, log, settings.json nem para a tela: a tela só sabe se há uma chave. O Kiwi a lê na hora de falar e a manda só ao provedor, no cabeçalho da chamada. A pessoa apaga quando quiser.
 - **Nada guardado do nosso lado:** sem cache do áudio em disco e sem o texto no log, que só registra eventos e tempos. Do lado do provedor, vale a política de dados dele: a tela diz isso com um aviso curto.
-- **Se falhar** (sem chave, chave errada, sem crédito, sem rede, voz indisponível), o Kiwi fala com a voz local daquela vez.
+- **Se falhar** (sem chave, chave errada, sem crédito, sem rede, voz indisponível e, no Google, a API não ativada ou o projeto sem faturamento), o Kiwi fala com a voz local daquela vez.
 - **Um provedor novo** segue a mesma regra: desligado por padrão, só a fala, a chave da pessoa no Keychain, o filtro antes de sair.
 
 ## Consequências
