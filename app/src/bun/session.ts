@@ -241,7 +241,8 @@ export class Session {
     if (process.env.KIWI_DEBUG === "1") {
       // Só o tipo e o app, nunca o texto do ditado.
       this.sidecar.on("*", (e) => {
-        if (e.type === "audio.level") return;
+        // O `audio.level` (~30/s) e o texto ao vivo (L22, ~1/s) encheriam o log de cada ditado.
+        if (e.type === "audio.level" || e.type === "transcript.partial") return;
         const app = e.type === "app.active" ? ` ${e.bundleId}` : e.type === "record.started" ? ` ${e.app?.bundleId ?? "-"}` : "";
         const extra =
           e.type === "stt.status" || e.type === "stt.boosting" || e.type === "stt.precise"

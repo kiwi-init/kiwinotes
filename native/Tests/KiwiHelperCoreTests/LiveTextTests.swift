@@ -9,15 +9,28 @@ final class LiveTextTests: XCTestCase {
     func testNothingBeforeTheFirstWords() {
         var live = LiveText(sampleRate: rate)
         XCTAssertNil(live.next(total: n(0.5), now: 0, busy: false), "half a second is half a syllable")
-        XCTAssertEqual(live.next(total: n(0.6), now: 0.1, busy: false), 0..<n(0.6))
+        let first = live.next(total: n(0.6), now: 0.1, busy: false)
+        XCTAssertEqual(first?.window, 0..<n(0.6))
+        XCTAssertEqual(first?.new, 0..<n(0.6), "the first time, everything is new")
     }
 
     func testOneDecodeAtATimeAndAtMostEveryInterval() {
         var live = LiveText(sampleRate: rate)
+        XCTAssertEqual(live.interval, 1, "one decode a second: each costs the same CPU (review #37166)")
         XCTAssertNil(live.next(total: n(1), now: 0, busy: true), "a decode still running")
         XCTAssertNotNil(live.next(total: n(1), now: 0, busy: false))
-        XCTAssertNil(live.next(total: n(1.5), now: 0.4, busy: false), "too soon")
-        XCTAssertEqual(live.next(total: n(1.5), now: 0.5, busy: false), 0..<n(1.5))
+        XCTAssertNil(live.next(total: n(1.9), now: 0.9, busy: false), "too soon")
+        let second = live.next(total: n(2), now: 1, busy: false)
+        XCTAssertEqual(second?.window, 0..<n(2))
+        XCTAssertEqual(second?.new, n(1)..<n(2), "new: what came since the last one")
+    }
+
+    func testThePaceCanBeChangedToMeasure() {
+        var live = LiveText(sampleRate: rate, interval: 0.5, window: 4)
+        XCTAssertNotNil(live.next(total: n(1), now: 0, busy: false))
+        XCTAssertNotNil(live.next(total: n(10), now: 0.5, busy: false))
+        XCTAssertEqual(live.next(total: n(20), now: 1, busy: false)?.window, n(16)..<n(20))
+        XCTAssertEqual(LiveText(interval: 0).interval, 0.1, "never a busy loop")
     }
 
     func testNeedsNewAudio() {
@@ -30,8 +43,20 @@ final class LiveTextTests: XCTestCase {
     func testDecodesOnlyTheEnd() {
         var live = LiveText(sampleRate: rate)
         let total = n(30)
-        XCTAssertEqual(live.next(total: total, now: 0, busy: false), (total - n(LiveText.window))..<total,
-                       "a long dictation costs the same as an 8 s one")
+        XCTAssertEqual(live.next(total: total, now: 0, busy: false)?.window, (total - n(LiveText.defaultWindow))..<total)
+    }
+
+    /// Review #37166: a pause costs no decode.
+    func testSilenceIsNotDecoded() {
+        let silence = [Float](repeating: 0, count: n(1))
+        let roomHiss = (0..<n(1)).map { Float(sin(Double($0))) * 0.002 }
+        XCTAssertFalse(LiveText.shouldDecode(new: silence))
+        XCTAssertFalse(LiveText.shouldDecode(new: roomHiss), "a quiet room's mic is not speech")
+        XCTAssertFalse(LiveText.shouldDecode(new: [Float]()))
+        var word = roomHiss
+        for i in n(0.6)..<n(0.65) { word[i] = Float(sin(Double(i) * 0.3)) * 0.05 } // 50 ms of a quiet voice
+        XCTAssertTrue(LiveText.shouldDecode(new: word), "one short sound is enough")
+        XCTAssertTrue(LiveText.shouldDecode(new: [Float](repeating: 0.02, count: 100)), "a short tail with sound counts too")
     }
 
     func testCutWindowLosesItsFirstWord() {

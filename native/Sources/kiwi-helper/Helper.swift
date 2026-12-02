@@ -38,8 +38,11 @@ final class Helper {
     private var agentGate = AgentMicGate()
     /// The agent's transcription is under way; Esc now drops it (`agentDropped`), and nothing is sent.
     private var agentTranscribing = false
-    /// L22 (issue #4): the live text in the pill. `KIWI_LIVE_TEXT=off` turns it off (to measure without it).
+    /// L22 (issue #4): the live text in the pill. `KIWI_LIVE_TEXT=off` turns it off; `KIWI_LIVE_TEXT_INTERVAL` and
+    /// `KIWI_LIVE_TEXT_WINDOW` (seconds) change the pace, to measure the CPU (review #37166).
     private let liveTextOn = ProcessInfo.processInfo.environment["KIWI_LIVE_TEXT"] != "off"
+    private let liveInterval = ProcessInfo.processInfo.environment["KIWI_LIVE_TEXT_INTERVAL"].flatMap(Double.init) ?? LiveText.defaultInterval
+    private let liveWindow = ProcessInfo.processInfo.environment["KIWI_LIVE_TEXT_WINDOW"].flatMap(Double.init) ?? LiveText.defaultWindow
     private var liveText = LiveText()
     private var liveTimer: Timer?
     /// Bumped at each start and stop: a decode that ends after its recording did is dropped.
@@ -48,6 +51,8 @@ final class Helper {
     private var liveDecode: Task<Void, Never>?
     /// Final transcriptions under way: no live decode meanwhile (a dictation right after another).
     private var sttRunning = 0
+    /// A `debug.transcribe {realtime}` is playing: a dictation with no mic, which Esc ends and `record.start` waits for.
+    private var debugPlaying = false
     private var agentDropped = false
     /// The app says the agent is busy with a request: the Control doesn't start listening (one request at a time).
     private var agentBusy = false
@@ -157,7 +162,7 @@ final class Helper {
             switch id {
             // Esc: while recording, and while the agent's text is being transcribed (it drops it).
             // And while a bubble of the cat overlay shows with the mouse on it (spec #32534, #32777).
-            case "cancel": return self.audio.isRecording || self.agentTranscribing || MainActor.assumeIsolated { self.catOverlay.escapeArmed }
+            case "cancel": return self.audio.isRecording || self.debugPlaying || self.agentTranscribing || MainActor.assumeIsolated { self.catOverlay.escapeArmed }
             // The Control: not while the agent is busy (spec #9876).
             case "agent": return !self.agentBusy
             default: return true
@@ -610,7 +615,7 @@ final class Helper {
     /// L5 (T5458): the cancel shortcut (Esc) during a dictation, like the pill's ✕: the audio is thrown away and
     /// nothing is pasted. A key still held for push-to-talk does nothing when it comes up.
     private func cancelFromShortcut() {
-        guard audio.isRecording else {
+        guard audio.isRecording || debugPlaying else {
             // Spec #32534: nothing to cancel, and a bubble of the overlay under the mouse: Esc closes it.
             if !agentTranscribing {
                 MainActor.assumeIsolated { catOverlay.escape() }
@@ -933,7 +938,7 @@ final class Helper {
     private func startLiveText(_ source: @escaping LiveSource) {
         stopLiveText()
         guard liveTextOn else { return }
-        liveText = LiveText(sampleRate: AudioCapture.sampleRate)
+        liveText = LiveText(sampleRate: AudioCapture.sampleRate, interval: liveInterval, window: liveWindow)
         let generation = liveGeneration
         let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in self?.liveTick(generation, source) }
         RunLoop.main.add(timer, forMode: .common)
@@ -950,12 +955,14 @@ final class Helper {
         guard generation == liveGeneration, recordingTarget == .dictation else { return stopLiveText() }
         let now = ProcessInfo.processInfo.systemUptime
         let busy = liveDecode != nil || sttRunning > 0
-        var plan: Range<Int>?
+        var plan: (window: Range<Int>, new: Range<Int>)?
         guard let got = source({ total in
             plan = self.liveText.next(total: total, now: now, busy: busy)
-            return plan
+            return plan?.window
         }), let plan else { return }
-        let cut = plan.lowerBound > 0
+        // A pause: nothing new to show, and no decode (each one costs the same CPU, whatever the window).
+        guard LiveText.shouldDecode(new: got.samples.suffix(min(plan.new.count, got.samples.count)), sampleRate: AudioCapture.sampleRate) else { return }
+        let cut = plan.window.lowerBound > 0
         let stt = stt
         let samples = got.samples
         liveDecode = Task { @MainActor [weak self] in
@@ -969,7 +976,8 @@ final class Helper {
     }
 
     private func cancelRecording(reason: String) {
-        guard audio.isRecording else { return }
+        // L22: a `debug.transcribe {realtime}` playing is a dictation without the mic: Esc stops it too.
+        guard audio.isRecording || debugPlaying else { return }
         if recordingTarget == .agent {
             // Spec #9876: the audio is thrown away; the sound only if the listening had been confirmed.
             _ = audio.stop()
@@ -986,9 +994,11 @@ final class Helper {
         }
         recordingTarget = nil
         stopLiveText()
+        let wasDebug = debugPlaying
+        debugPlaying = false // L22: o WAV do debug para de tocar no próximo passo
         _ = audio.stop()
         media.end()
-        cues.playEnd() // T5833: cancelar também termina a gravação, com o mic fechado e a mídia de volta
+        if !wasDebug { cues.playEnd() } // T5833: cancelar também termina a gravação, com o mic fechado e a mídia de volta
         if currentRecovery != nil { try? recordingJournal?.cancel() }
         currentRecovery = nil
         recordingStartedAt = nil
@@ -1142,7 +1152,8 @@ final class Helper {
         case "permissions.request" where headless:
             reply(id, ok: false, error: "headless")
         case "record.start":
-            if let error = Rules.recordStart(isRecording: audio.isRecording) { return reply(id, ok: false, error: error) }
+            // L22: a `debug.transcribe {realtime}` still playing counts as a recording.
+            if let error = Rules.recordStart(isRecording: audio.isRecording || debugPlaying) { return reply(id, ok: false, error: error) }
             if let error = startRecording(reason: "command") {
                 reply(id, ok: false, error: error)
             } else {
@@ -1491,6 +1502,7 @@ final class Helper {
     /// rate, the live text from what has played so far, then the end of the recording and the transcript.
     private func playDictationDebug(_ samples: [Float]) {
         recordingTarget = .dictation
+        debugPlaying = true
         var meter = LevelMeter()
         let step = Int(AudioCapture.sampleRate / 30)
         var played = 0
@@ -1499,8 +1511,11 @@ final class Helper {
             return (Array(samples[r.clamped(to: 0..<played)]), played)
         }
         func tick() {
-            guard recordingTarget == .dictation else { return }
-            guard played < samples.count else { return finishRecording(samples, reason: "debug", mode: "debug") }
+            guard debugPlaying, recordingTarget == .dictation else { return }
+            guard played < samples.count else {
+                debugPlaying = false
+                return finishRecording(samples, reason: "debug", mode: "debug")
+            }
             let end = min(played + step, samples.count)
             for level in meter.push(Array(samples[played..<end])) {
                 emit("audio.level", ["rms": (Double(level) * 1000).rounded() / 1000])
