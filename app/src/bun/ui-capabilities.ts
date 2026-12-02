@@ -26,6 +26,7 @@ import {
   isElevenLabsReason,
   isElevenLabsVoiceId,
 } from "../shared/elevenlabs.ts";
+import { type GoogleTtsReason, type GoogleTtsVoice, isGoogleTtsKeyShape, isGoogleTtsReason, isGoogleTtsVoice } from "../shared/google-tts.ts";
 import { isCatColorChoice } from "../shared/kiwicat-colors.ts";
 import { catSize, isCatPosition, isCatSize } from "../shared/kiwicat-place.ts";
 import { type CatVoiceId, isCatVoiceId } from "../shared/cat-voices.ts";
@@ -48,7 +49,7 @@ import type { TextIndex } from "../notes/text-index.ts";
 import type { SemanticIndex } from "../notes/semantic/index.ts";
 import type { SemanticEngine } from "../notes/semantic/engine.ts";
 import { semanticQueryText } from "../shared/query.ts";
-import type { CatVoiceStatus, ElevenLabsStatus, PreciseStatus, ProjectCandidate, ProjectSearchView, SemanticStatus } from "../shared/ui-contract.ts";
+import type { CatVoiceStatus, ElevenLabsStatus, GoogleTtsStatus, PreciseStatus, ProjectCandidate, ProjectSearchView, SemanticStatus } from "../shared/ui-contract.ts";
 import { isSetupPermission, type SetupModel, type SetupPermission, type SetupStatus } from "../shared/first-run.ts";
 import { modelBytes } from "../notes/semantic/model.ts";
 import { WHISPER_SMALL } from "./precise-dictation.ts";
@@ -249,6 +250,20 @@ export interface CapabilityDeps {
     speakOnce(text: string): Promise<void>;
     /** A última queda para a voz local; sem ela, a linha do motivo não aparece. */
     lastFallback?(): { reason: ElevenLabsReason; at: string } | null;
+  };
+  /**
+   * A voz do Kiwi pelo Google Cloud TTS nos Ajustes (T37000, spec #36976): a chave no Keychain (a UI só sabe se há uma),
+   * as vozes Chirp 3 HD da língua do app e o `speakOnce` (o "Testar"), que rejeitam com um erro de `.reason`
+   * (`GoogleTtsReason`). Sem ele, as `googleTts.*` dão E_UNAVAILABLE.
+   */
+  googleTts?: {
+    hasKey(): Promise<boolean>;
+    setKey(key: string): Promise<void>;
+    deleteKey(): Promise<void>;
+    speakOnce(text: string): Promise<void>;
+    voices(): Promise<{ languageCode: string; voices: GoogleTtsVoice[] }>;
+    /** A última queda para a voz local; sem ela, a linha do motivo não aparece. */
+    lastFallback?(): { reason: GoogleTtsReason; at: string } | null;
   };
   /** O Ouvir (T27778, `cat-voice-preview.ts`). Sem ele (sem a saída de som), o `catVoice.preview` dá E_UNAVAILABLE. */
   catVoicePreview?: { ouvir(id: CatVoiceId): Promise<void>; parar(): void };
@@ -728,6 +743,19 @@ export function uiCapabilities(deps: CapabilityDeps,
     hasKey: await el.hasKey(),
     lastFallback: el.lastFallback?.() ?? null,
   });
+  const googleTts = () => {
+    if (!deps.googleTts) throw new CapabilityError("E_UNAVAILABLE", "google tts unavailable");
+    return deps.googleTts;
+  };
+  const googleTtsStatus = async (g: NonNullable<CapabilityDeps["googleTts"]>): Promise<GoogleTtsStatus> => ({
+    hasKey: await g.hasKey(),
+    lastFallback: g.lastFallback?.() ?? null,
+  });
+  /** O motivo de um erro do Google (o `.reason`), ou `unknown`: nunca a mensagem, que poderia trazer o que a API disse. */
+  const googleReason = (e: unknown): GoogleTtsReason => {
+    const r = (e as { reason?: unknown } | null)?.reason;
+    return isGoogleTtsReason(r) ? r : "unknown";
+  };
   const catVoice = async () => {
     if (!deps.catVoice) throw new CapabilityError("E_UNAVAILABLE", "cat voice unavailable");
     return deps.catVoice;
@@ -874,6 +902,10 @@ export function uiCapabilities(deps: CapabilityDeps,
         } else if (key === "elevenLabsModel") {
           if (!isElevenLabsModel(value)) throw bad(`elevenLabsModel must be one of ${ELEVENLABS_MODELS.join(", ")}`);
           patch.elevenLabsModel = value;
+        } else if (key === "googleTtsVoice") {
+          // A voz Chirp 3 HD do Google (1.119.0, spec #36976), pelo nome curto: a língua do app completa o nome.
+          if (!isGoogleTtsVoice(value)) throw bad("googleTtsVoice must be a Chirp 3 HD voice short name (letters only, up to 32), like Aoede");
+          patch.googleTtsVoice = value;
         } else if (key === "showExtensions") {
           // A extensão na árvore das Notas (1.19.0, T3370).
           if (typeof value !== "boolean") throw bad("showExtensions must be true or false");
@@ -1650,6 +1682,48 @@ export function uiCapabilities(deps: CapabilityDeps,
       } catch (e) {
         const reason = (e as { reason?: unknown } | null)?.reason;
         return { ok: false, reason: isElevenLabsReason(reason) ? reason : "unknown" } as const;
+      }
+    },
+    "googleTts.status": async (args) => {
+      noArgs(args, "googleTts.status");
+      return googleTtsStatus(googleTts());
+    },
+    "googleTts.setKey": async (args) => {
+      const { key } = fields(args, "googleTts.setKey", ["key"]);
+      const g = googleTts();
+      const k = typeof key === "string" ? key.trim() : key;
+      // A mensagem nunca leva a chave: ela some do erro, do log e da resposta.
+      if (!isGoogleTtsKeyShape(k)) throw bad("googleTts.setKey: key must be a Google Cloud API key (no spaces)");
+      await g.setKey(k);
+      return googleTtsStatus(g);
+    },
+    "googleTts.deleteKey": async (args) => {
+      noArgs(args, "googleTts.deleteKey");
+      const g = googleTts();
+      await g.deleteKey();
+      return googleTtsStatus(g);
+    },
+    "googleTts.voices": async (args) => {
+      noArgs(args, "googleTts.voices");
+      const g = googleTts();
+      if (!(await g.hasKey())) return { ok: false, reason: "no_key" } as const;
+      try {
+        const { languageCode, voices } = await g.voices();
+        return { ok: true, languageCode, voices } as const;
+      } catch (e) {
+        return { ok: false, reason: googleReason(e) } as const;
+      }
+    },
+    "googleTts.test": async (args) => {
+      noArgs(args, "googleTts.test");
+      const g = googleTts();
+      if (!(await g.hasKey())) return { ok: false, reason: "no_key" } as const;
+      const { locale } = appLocale((await deps.settings.load()).language, deps.systemLanguages?.() ?? []);
+      try {
+        await g.speakOnce(translate(locale, "agent.voice.el.testPhrase"));
+        return { ok: true } as const;
+      } catch (e) {
+        return { ok: false, reason: googleReason(e) } as const;
       }
     },
     "catVoice.preview": async (args) => {

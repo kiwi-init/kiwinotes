@@ -1,5 +1,5 @@
 // A chave de um provedor que a pessoa ligou, no Keychain do macOS (spec #31616, T31627, ADR 0011). Hoje, a chave da API
-// do ElevenLabs, a da própria pessoa.
+// do ElevenLabs e a do Google Cloud TTS (spec #36976), as da própria pessoa.
 //
 // - **Só no Keychain:** a chave nunca vai para arquivo, log, settings.json nem para a UI. O main lê na hora de usar; a UI
 //   só sabe se há uma chave (`hasKey`).
@@ -12,6 +12,8 @@
 
 /** Onde fica a chave do ElevenLabs (o contrato do spec #31616). */
 export const ELEVENLABS_KEYCHAIN = { service: "com.kiwinotes.elevenlabs", account: "api-key" } as const;
+/** Onde fica a chave de API do Google Cloud TTS (o contrato do spec #36976). */
+export const GOOGLE_TTS_KEYCHAIN = { service: "com.kiwinotes.google-tts", account: "api-key" } as const;
 
 /** O `security` não achou o item (errSecItemNotFound, -25300). */
 const NOT_FOUND = 44;
@@ -93,6 +95,8 @@ export class KeychainSecret {
 
 /** A chave do ElevenLabs no Keychain padrão. */
 export const elevenLabsKey = (o: Partial<KeychainSecretOptions> = {}) => new KeychainSecret({ ...ELEVENLABS_KEYCHAIN, ...o });
+/** A chave do Google Cloud TTS no Keychain padrão. */
+export const googleTtsKey = (o: Partial<KeychainSecretOptions> = {}) => new KeychainSecret({ ...GOOGLE_TTS_KEYCHAIN, ...o });
 
 /**
  * Um Keychain falso, na memória, que entende as três linhas que o `KeychainSecret` manda. Para os testes deste módulo e

@@ -1,8 +1,11 @@
 // A voz do Kiwi pelo ElevenLabs (spec #31616): o provedor escolhido, os modelos aceitos e a voz. A UI e o main leem
 // daqui. A chave da API não passa por aqui: ela só existe no Keychain (`src/bun/keychain.ts`), e a UI só sabe se há uma.
 
-/** Quem fala com a voz do Kiwi: a voz local (o padrão) ou o ElevenLabs, com a conta e a chave da pessoa. */
-export const CAT_VOICE_PROVIDERS = ["local", "elevenlabs"] as const;
+/**
+ * Quem fala com a voz do Kiwi: a voz local (o padrão), o ElevenLabs ou o Google Cloud TTS (spec #36976), os dois com
+ * a conta e a chave da pessoa.
+ */
+export const CAT_VOICE_PROVIDERS = ["local", "elevenlabs", "google"] as const;
 export type CatVoiceProvider = (typeof CAT_VOICE_PROVIDERS)[number];
 export const DEFAULT_CAT_VOICE_PROVIDER: CatVoiceProvider = "local";
 export const isCatVoiceProvider = (v: unknown): v is CatVoiceProvider => (CAT_VOICE_PROVIDERS as readonly unknown[]).includes(v);

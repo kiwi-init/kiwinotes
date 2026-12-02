@@ -47,7 +47,7 @@ import { undoNotesFromCapabilities } from "../agent/undo.ts";
 import { HomeChanges } from "./home.ts";
 import { ligarVozDoGatoNoApp } from "./cat-voice-output.ts";
 import { vozDoKiwi } from "./cat-voice-provider.ts";
-import { elevenLabsKey } from "./keychain.ts";
+import { elevenLabsKey, googleTtsKey } from "./keychain.ts";
 import { CatVoicePreview, createCatVoicePreview } from "./cat-voice-preview.ts";
 import { hubFrame, type IntroLayout, introWindow, parseHubFrame, type Rect } from "../shared/intro-layout.ts";
 import { systemClock } from "./system-clock.ts";
@@ -165,10 +165,14 @@ let catVoiceOutput: { preview: CatVoicePreview; falarUmaVez: ReturnType<typeof l
  * Keychain da pessoa: sem chave.
  */
 const elevenLabsSecret = process.env.KIWI_HEADLESS === "1" ? undefined : elevenLabsKey();
+/** A chave do Google Cloud TTS (spec #36976), do mesmo jeito: no headless, nunca o Keychain da pessoa. */
+const googleTtsSecret = process.env.KIWI_HEADLESS === "1" ? undefined : googleTtsKey();
 export const kiwiVoice = vozDoKiwi({
   vozLocal: catVoice.voice,
   settings: stores.settings,
   key: elevenLabsSecret ?? { getKey: async () => null },
+  googleKey: googleTtsSecret ?? { getKey: async () => null },
+  locale: () => mainLocale.get(),
   falarUmaVez: () => catVoiceOutput?.falarUmaVez,
   log: (m) => console.log(`[cat-voice] ${m}`),
 });
@@ -216,6 +220,19 @@ const capabilities = uiCapabilities({
           deleteKey: () => elevenLabsSecret.deleteKey(),
           speakOnce: (t: string) => kiwiVoice.speakOnce(t),
           lastFallback: () => kiwiVoice.lastFallback(),
+        },
+      }
+    : {}),
+  // A chave, as vozes e o Testar do Google Cloud TTS nos Ajustes (spec #36976). No headless, nunca o Keychain da pessoa.
+  ...(googleTtsSecret
+    ? {
+        googleTts: {
+          hasKey: () => googleTtsSecret.hasKey(),
+          setKey: (k: string) => googleTtsSecret.setKey(k),
+          deleteKey: () => googleTtsSecret.deleteKey(),
+          speakOnce: (t: string) => kiwiVoice.googleSpeakOnce(t),
+          voices: () => kiwiVoice.googleVoices(),
+          lastFallback: () => kiwiVoice.lastGoogleFallback(),
         },
       }
     : {}),
