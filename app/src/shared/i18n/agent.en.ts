@@ -236,7 +236,7 @@ export const enAgent: { readonly [K in keyof typeof ptAgent]: Entry } = {
   "agent.voice.gg.key.invalid": "That doesn't look like a Google Cloud API key.",
   "agent.voice.gg.key.failed": "Couldn't save the key to the Keychain.",
   "agent.voice.gg.key.deleteFailed": "Couldn't remove the key from the Keychain.",
-  "agent.voice.gg.voice": "Voice",
+  "agent.voice.gg.voice": "Google voice",
   "agent.voice.gg.voice.hint": "The Chirp 3 HD voices in {lang}, the app's language.",
   "agent.voice.gg.voice.empty": "Google has no Chirp 3 HD voices in {lang} for this key.",
   "agent.voice.gg.voice.loading": "Getting the voices from Google…",

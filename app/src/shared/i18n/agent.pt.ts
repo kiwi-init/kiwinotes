@@ -263,7 +263,7 @@ export const ptAgent = {
   "agent.voice.gg.key.invalid": "Isso não parece uma chave de API do Google Cloud.",
   "agent.voice.gg.key.failed": "Não deu para guardar a chave no Keychain.",
   "agent.voice.gg.key.deleteFailed": "Não deu para apagar a chave do Keychain.",
-  "agent.voice.gg.voice": "Voz",
+  "agent.voice.gg.voice": "Voz do Google",
   "agent.voice.gg.voice.hint": "As vozes Chirp 3 HD em {lang}, a língua do app.",
   "agent.voice.gg.voice.empty": "O Google não tem vozes Chirp 3 HD em {lang} para essa chave.",
   "agent.voice.gg.voice.loading": "Buscando as vozes no Google…",
