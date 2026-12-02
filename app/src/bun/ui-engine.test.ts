@@ -25,6 +25,7 @@ import { DEFAULT_AGENT_SETTINGS, type SettingsPatch } from "../store/settings.ts
 import { ENGINE_CONTRACT_GLOBAL } from "./appengine-devkit.ts";
 import { uiChannelFetch } from "./ui-channel-fetch.ts";
 import { type CapabilityDeps, uiCapabilities } from "./ui-capabilities.ts";
+import { fakeLoginItem } from "./login-item.ts";
 import { revertWindow } from "./ui-appearance.ts";
 import {
   builtInFrom,
@@ -324,6 +325,50 @@ describe("contrato 1.0.0 (T1192)", () => {
     const caps = uiCapabilities({ ...f.deps, systemClock: () => ({ hour12: true, weekStart: 0 }) });
     expect(await directInvoke(caps, "app.clock", {})).toEqual({ ok: true, value: { hour12: true, weekStart: 0 } });
     expect(await directInvoke(caps, "app.clock", { x: 1 })).toMatchObject({ ok: false, code: "E_BAD_ARGS" });
+  });
+
+  test("app.loginItem e app.setLoginItem: o item de início pelo falso; sem ele, unavailable (T36876, issue #3)", async () => {
+    const f = fakeDeps();
+    // Sem o item (os testes de antes), nada a ligar, e ligar não faz nada.
+    const none = uiCapabilities(f.deps);
+    expect(await directInvoke(none, "app.loginItem", {})).toEqual({ ok: true, value: { state: "unavailable" } });
+    expect(await directInvoke(none, "app.setLoginItem", { on: true })).toEqual({ ok: true, value: { state: "unavailable" } });
+
+    const sets: boolean[] = [];
+    const caps = uiCapabilities({ ...f.deps, loginItem: fakeLoginItem("off", { onSet: (on) => sets.push(on) }) });
+    expect(await directInvoke(caps, "app.loginItem", {})).toEqual({ ok: true, value: { state: "off" } });
+    expect(await directInvoke(caps, "app.setLoginItem", { on: true })).toEqual({ ok: true, value: { state: "on" } });
+    expect(await directInvoke(caps, "app.loginItem", {})).toEqual({ ok: true, value: { state: "on" } });
+    expect(await directInvoke(caps, "app.setLoginItem", { on: false })).toEqual({ ok: true, value: { state: "off" } });
+    expect(sets).toEqual([true, false]);
+    // Só `{on: true|false}`; o que não for isso não chega ao macOS.
+    for (const bad of [{}, { on: "true" }, { on: 1 }, { on: null }, { on: true, extra: 1 }, [true]])
+      expect(await directInvoke(caps, "app.setLoginItem", bad)).toMatchObject({ ok: false, code: "E_BAD_ARGS" });
+    expect(await directInvoke(caps, "app.loginItem", { x: 1 })).toMatchObject({ ok: false, code: "E_BAD_ARGS" });
+    expect(sets).toEqual([true, false]);
+    // Ler não mexe no item: nenhum `set` a mais.
+    await directInvoke(caps, "app.loginItem", {});
+    expect(sets).toEqual([true, false]);
+
+    // O botão "Abrir Ajustes do Sistema": chama o item uma vez por clique e devolve o estado; sem args.
+    let opened = 0;
+    const waiting = uiCapabilities({ ...f.deps, loginItem: fakeLoginItem("needsApproval", { onOpenSettings: () => opened++ }) });
+    expect(await directInvoke(waiting, "app.openLoginItemsSettings", {})).toEqual({ ok: true, value: { state: "needsApproval" } });
+    expect(await directInvoke(waiting, "app.openLoginItemsSettings", { x: 1 })).toMatchObject({ ok: false, code: "E_BAD_ARGS" });
+    expect(opened).toBe(1);
+    expect(await directInvoke(none, "app.openLoginItemsSettings", {})).toEqual({ ok: true, value: { state: "unavailable" } });
+
+    // A dylib ainda carregando (o app): as capacidades esperam o item, em vez de responder `unavailable`.
+    let provide: (item: ReturnType<typeof fakeLoginItem>) => void = () => {};
+    const later = uiCapabilities({ ...f.deps, loginItem: new Promise((r) => (provide = r)) });
+    const asked = directInvoke(later, "app.loginItem", {});
+    provide(fakeLoginItem("on"));
+    expect(await asked).toEqual({ ok: true, value: { state: "on" } });
+
+    // O macOS recusou (o `register()` lançou): E_LOGIN_ITEM, e a tela mostra "Não deu para salvar".
+    const refused = uiCapabilities({ ...f.deps, loginItem: fakeLoginItem("off", { fail: true }) });
+    expect(await directInvoke(refused, "app.setLoginItem", { on: true })).toMatchObject({ ok: false, code: "E_LOGIN_ITEM" });
+    expect(await directInvoke(refused, "app.loginItem", {})).toEqual({ ok: true, value: { state: "off" } });
   });
 
   test("settings: o idioma do app, o app.locale e o app.localeChanged só quando a língua ou a escolha mudam (T28190)", async () => {

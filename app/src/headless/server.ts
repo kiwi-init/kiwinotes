@@ -197,8 +197,17 @@ export async function startHeadless(o: HeadlessOptions): Promise<{ stop(): Promi
   // ElevenLabs: ele nunca usa o Keychain nem a rede.
   const elevenLabs = process.env.KIWI_FAKE_ELEVENLABS ? (await import("./fake-elevenlabs.ts")).fakeElevenLabs(process.env.KIWI_FAKE_ELEVENLABS) : undefined;
   const appearance = process.env.KIWI_FAKE_UI ? (await import("./fake-ui.ts")).fakeAppearance(process.env.KIWI_FAKE_UI) : undefined;
+  // "Abrir ao iniciar a sessão" (T36876): o headless nunca registra um item de início. Sempre um falso, que começa
+  // desligado, ou no estado do `KIWI_FAKE_LOGIN_ITEM` (`on`, `needsApproval`, `unavailable`, `fail`) para os prints.
+  // Cada clique vai ao headless.log, para os roteiros conferirem: nada registra nem abre os Ajustes do Sistema.
+  const { parseFakeLoginItem } = await import("../bun/login-item.ts");
+  const loginItem = parseFakeLoginItem(process.env.KIWI_FAKE_LOGIN_ITEM || "off", {
+    onSet: (on) => console.log(`[headless] login item: set ${on} (fake, nothing registered)`),
+    onOpenSettings: () => console.log("[headless] login item: open System Settings (fake, nothing opened)"),
+  });
   const capabilities = uiCapabilities({
     about,
+    loginItem,
     appearance,
     setup,
     spelling,
