@@ -14,7 +14,7 @@ import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import path from "node:path";
 
-import { isIndexedFile, shrinkHeap, type TextHit, TextIndex, type TextIndexOptions } from "./text-index.ts";
+import { collectAfterPass, isIndexedFile, type TextHit, TextIndex, type TextIndexOptions } from "./text-index.ts";
 import type { VaultFile } from "./vault.ts";
 
 /** O que o resto do app usa do índice, no main ou no worker. */
@@ -92,8 +92,8 @@ export class TextIndexWorker implements TextIndexApi {
     private readonly script: string,
     private readonly pauseMs?: number,
     private readonly gate?: IndexGate,
-    /** A coleta do heap do main no fim de uma passada (T37462); o padrão é o `shrinkHeap`. */
-    private readonly collect: () => void | Promise<void> = shrinkHeap,
+    /** A coleta do heap do main no fim de uma passada com `files` arquivos (T37462); o padrão é o `collectAfterPass`. */
+    private readonly collect: (files: number) => void | Promise<void> = collectAfterPass,
   ) {}
 
   private worker(): Worker {
@@ -156,7 +156,9 @@ export class TextIndexWorker implements TextIndexApi {
 
   sync(files: Iterable<VaultFile>): Promise<void> {
     if (this.closed) return Promise.resolve();
-    const json = JSON.stringify(Array.isArray(files) ? files : [...files], ["path", "size", "mtime"]);
+    const list = Array.isArray(files) ? files : [...files];
+    const count = list.length;
+    const json = JSON.stringify(list, ["path", "size", "mtime"]);
     // O worker coleta o heap dele no fim da passada; o main, o seu: a lista de arquivos, o JSON dela e o que a abertura
     // da pasta deixou. Sem isso, o GC do JSC passava pelo main uns segundos depois (~150 ms de CPU, com o app parado), e
     // o "CPU parado" do perf-check às vezes passava da meta (T37462). O GC cheio aqui prende o main dezenas de ms, uma vez.
@@ -164,7 +166,7 @@ export class TextIndexWorker implements TextIndexApi {
       if (this.closed) return;
       this.collects++;
       try {
-        await this.collect();
+        await this.collect(count);
       } catch (e) {
         log(e);
       }

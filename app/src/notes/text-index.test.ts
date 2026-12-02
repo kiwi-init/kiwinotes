@@ -10,7 +10,7 @@ import { DEFAULT_SETTINGS } from "../store/settings.ts";
 import { tempDir } from "../../test/tmp.ts";
 import { zipBytes } from "../../test/office-files.ts";
 import { ABA_LARGA, MARCA, PASTA } from "../../test/regua/arquivos.ts";
-import { isBuildOutput, isIndexedFile, isIndexedText, lineOf, pauseAfter, shrinkHeap, TextIndex } from "./text-index.ts";
+import { collectAfterPass, isBuildOutput, isIndexedFile, isIndexedText, lineOf, pauseAfter, REAL_SHRINK, SETTLE_FROM_FILES, SHRINK_SETTLE, shrinkHeap, TextIndex } from "./text-index.ts";
 import { Vault, type VaultFile } from "./vault.ts";
 
 const open: { close(): unknown }[] = [];
@@ -544,7 +544,8 @@ describe("o lixo da passada (T37462)", () => {
   test("a passada inteira coleta o heap uma vez, no fim e antes do idle; os avisos do watcher não", async () => {
     const f = folder({ "Feira/a.txt": "abacaxi", "Feira/b.log": "caju" });
     const seen: number[] = [];
-    const t: TextIndex = new TextIndex({ root: f.root, dir: path.join(f.base, "dados", "text-index"), pause: async () => {}, collect: async () => { await Bun.sleep(30); seen.push(t.stats.read); } });
+    const lists: number[] = [];
+    const t: TextIndex = new TextIndex({ root: f.root, dir: path.join(f.base, "dados", "text-index"), pause: async () => {}, collect: async (files) => { await Bun.sleep(30); seen.push(t.stats.read); lists.push(files); } });
     open.push(t);
     void t.sync(f.all());
     await t.idle();
@@ -555,14 +556,75 @@ describe("o lixo da passada (T37462)", () => {
     await t.update(["Feira/a.txt"], f.stat);
     await t.idle();
     expect(seen).toEqual([2]);
+    expect(lists).toEqual([2]);
     expect(t.stats.collects).toBe(1);
   });
 
-  test("a coleta de verdade pede o Bun.shrink, que devolve a memória ao sistema (não só o Bun.gc)", async () => {
+  /** Um relógio de mentira: a RAM de cada passo vem da lista (a última se repete). */
+  const fakeShrink = (mb: number[]) => {
+    let at = 0;
+    let shrinks = 0;
+    let i = 0;
+    return {
+      deps: {
+        shrink: () => void shrinks++,
+        footprint: () => mb[Math.min(i++, mb.length - 1)]! * 1e6,
+        sleep: async (ms: number) => void (at += ms),
+      },
+      waited: () => at,
+      shrinks: () => shrinks,
+    };
+  };
+
+  test("o shrinkHeap pede o Bun.shrink e espera a RAM parar de cair, no mínimo minMs", async () => {
+    // A RAM cai aos poucos (o mimalloc devolvendo as páginas) e para em 240 MB.
+    const f = fakeShrink([330, 330, 320, 290, 260, 245, 240, 240]);
+    await shrinkHeap(f.deps);
+    expect(f.shrinks()).toBe(1);
+    expect(f.waited()).toBe(SHRINK_SETTLE.minMs);
+    // Ainda caindo depois do mínimo: espera até parar.
+    const g = fakeShrink([...Array.from({ length: 10 }, () => 330), 300, 270, 250, 250]);
+    await shrinkHeap(g.deps);
+    expect(g.waited()).toBe(SHRINK_SETTLE.minMs + 3 * SHRINK_SETTLE.stepMs);
+  });
+
+  test("sem o settle (uma passada pequena), o shrinkHeap não espera a RAM", async () => {
+    const f = fakeShrink([330, 300, 250]);
+    await shrinkHeap(f.deps, false);
+    expect(f.shrinks()).toBe(1);
+    expect(f.waited()).toBe(0);
+    // A espera é só das passadas grandes: a pasta do harry tem 150 mil arquivos; os testes, poucos.
+    expect(SETTLE_FROM_FILES).toBeGreaterThan(100);
+    expect(SETTLE_FROM_FILES).toBeLessThanOrEqual(10_000);
+  });
+
+  test("o shrinkHeap nunca passa do teto, mesmo com a RAM ainda caindo", async () => {
+    const f = fakeShrink(Array.from({ length: 100 }, (_, i) => 1000 - i * 5));
+    await shrinkHeap(f.deps);
+    expect(f.waited()).toBe(SHRINK_SETTLE.maxMs);
+  });
+
+  test("a coleta de verdade é o Bun.shrink, com a RAM do Bun.unsafe.memoryFootprint (o phys_footprint)", () => {
     const shrink = spyOn(Bun as unknown as { shrink(): void }, "shrink");
     try {
-      await shrinkHeap();
+      REAL_SHRINK.shrink();
       expect(shrink).toHaveBeenCalledTimes(1);
+    } finally {
+      shrink.mockRestore();
+    }
+    expect(REAL_SHRINK.footprint()).toBeGreaterThan(1e6);
+  });
+
+  test("a coleta de verdade: o Bun.shrink sempre, e a espera da RAM só numa lista grande", async () => {
+    const shrink = spyOn(Bun as unknown as { shrink(): void }, "shrink");
+    try {
+      let t = performance.now();
+      await collectAfterPass(40);
+      expect(performance.now() - t).toBeLessThan(SHRINK_SETTLE.minMs / 2);
+      t = performance.now();
+      await collectAfterPass(SETTLE_FROM_FILES);
+      expect(performance.now() - t).toBeGreaterThanOrEqual(SHRINK_SETTLE.minMs - 50);
+      expect(shrink).toHaveBeenCalledTimes(2);
     } finally {
       shrink.mockRestore();
     }

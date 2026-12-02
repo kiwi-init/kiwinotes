@@ -147,9 +147,10 @@ export interface TextIndexOptions {
   readFile?: number;
   /**
    * Coleta o lixo do heap onde o índice roda e devolve a memória ao sistema, no fim de cada passada inteira (`sync`),
-   * antes do `idle()` (T37462). O padrão é o `shrinkHeap`; os testes contam as chamadas.
+   * antes do `idle()` (T37462). `files`: quantos arquivos a lista da passada tinha. O padrão é o `collectAfterPass`; os
+   * testes contam as chamadas.
    */
-  collect?(): void | Promise<void>;
+  collect?(files: number): void | Promise<void>;
 }
 
 interface FileRow {
@@ -205,18 +206,51 @@ export function lineOf(text: string, terms: readonly string[], lead = 60): { lin
 type Item = { f: VaultFile; text: string | null; places?: string };
 const itemText = (it: Item): number => (it.text?.length ?? 0) + (it.places?.length ?? 0);
 
+/** Quanto o `shrinkHeap` espera a memória voltar ao sistema, no mínimo e no máximo, e o passo da conferência (ms). */
+export const SHRINK_SETTLE = { minMs: 1000, maxMs: 3000, stepMs: 100, stillBytes: 1_000_000 } as const;
 /**
- * O GC cheio e a memória livre de volta ao sistema, na thread que chama (T37462). O `Bun.shrink()` pede ao JSC o
- * `shrinkFootprintWhenIdle`: um GC cheio, o código JIT descartado e as páginas livres devolvidas. Ele roda quando a pilha
- * do JS esvazia, no fim da tarefa de agora; o `setTimeout` espera essa tarefa acabar.
- *
- * Só o `Bun.gc(true)` não bastava: ele solta os objetos, mas a memória volta ao sistema uns segundos depois (o
- * `mi-scavenger` do mimalloc no `madvise` e a varredura dos blocos), e essa volta, de ~50 ms de CPU, caía na janela do
- * "parado". O `gcAndSweep()` do `bun:jsc` também não.
+ * A partir de quantos arquivos na lista a coleta espera a memória voltar (o `settle` do `shrinkHeap`). Uma passada
+ * pequena deixa pouco lixo, e esperar 1 s nela só atrasaria (os testes e as pastas pequenas).
  */
-export async function shrinkHeap(): Promise<void> {
-  (Bun as unknown as { shrink(): void }).shrink();
+export const SETTLE_FROM_FILES = 5000;
+/** A coleta do fim de uma passada com `files` arquivos na lista: o `shrinkHeap`, com a espera só nas grandes. */
+export const collectAfterPass = (files: number): Promise<void> => shrinkHeap(REAL_SHRINK, files >= SETTLE_FROM_FILES);
+
+export interface ShrinkDeps {
+  shrink(): void;
+  /** A RAM do processo (o `phys_footprint`, a coluna "Memória" do Monitor de Atividade), em bytes. */
+  footprint(): number;
+  sleep(ms: number): Promise<void>;
+}
+export const REAL_SHRINK: ShrinkDeps = {
+  shrink: () => (Bun as unknown as { shrink(): void }).shrink(),
+  footprint: () => (Bun as unknown as { unsafe: { memoryFootprint(): number } }).unsafe.memoryFootprint(),
+  sleep: (ms) => Bun.sleep(ms),
+};
+
+/**
+ * O GC cheio e a memória livre de volta ao sistema, e só então resolve (T37462).
+ *
+ * - O `Bun.shrink()` pede ao JSC o `shrinkFootprintWhenIdle`: um GC cheio, o código JIT descartado e as páginas livres
+ *   devolvidas. Ele roda quando a pilha do JS esvazia, no fim da tarefa de agora; o `setTimeout` espera essa tarefa.
+ * - Parte da memória ainda volta depois, pelo `mi-scavenger` do mimalloc (o `madvise`, ~40 ms de CPU, a RAM caindo
+ *   ~80 MB). Por isso a espera: no mínimo `minMs`, e enquanto a RAM ainda cai mais de `stillBytes` por passo, até
+ *   `maxMs`. É a RAM do próprio processo, não a CPU, que diz que acabou.
+ * - Só o `Bun.gc(true)` deixava toda essa volta para depois, e ela caía na janela do "parado" do perf-check; o
+ *   `gcAndSweep()` do `bun:jsc` também (revisão #37632).
+ */
+export async function shrinkHeap(d: ShrinkDeps = REAL_SHRINK, settle = true): Promise<void> {
+  d.shrink();
   await new Promise((r) => setTimeout(r, 0));
+  if (!settle) return;
+  const { minMs, maxMs, stepMs, stillBytes } = SHRINK_SETTLE;
+  let last = d.footprint();
+  for (let waited = 0; waited < maxMs; waited += stepMs) {
+    await d.sleep(stepMs);
+    const now = d.footprint();
+    if (waited + stepMs >= minMs && last - now < stillBytes) return;
+    last = now;
+  }
 }
 
 export class TextIndex {
@@ -309,7 +343,7 @@ export class TextIndex {
       } finally {
         await this.drainSaved();
         this.syncing--;
-        await this.collect();
+        await this.collect(want.size);
       }
     });
   }
@@ -320,11 +354,11 @@ export class TextIndex {
    * passavam por ele uns segundos depois, já com o app parado. Aqui, o custo fica na passada, e o "parado" começa com a
    * memória devolvida. Só no `sync`, uma vez por abertura: os avisos do watcher são pequenos.
    */
-  private async collect() {
+  private async collect(files: number) {
     if (this.closed) return;
     this.stats.collects++;
     try {
-      await (this.o.collect ?? shrinkHeap)();
+      await (this.o.collect ?? collectAfterPass)(files);
     } catch (e) {
       console.warn("[text-index] collect:", e instanceof Error ? e.message : e);
     }
