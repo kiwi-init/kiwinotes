@@ -1,7 +1,7 @@
 // O agente dentro do app (spec #8339, T8678): o serviço que as capacidades `agent.*` chamam, com o agente falso, um
 // registro do npm falso e local e os ajustes de verdade numa pasta tmp. Nada aqui abre o Claude Code nem vai à internet.
 
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -41,6 +41,11 @@ import { createHash } from "node:crypto";
 import { tempDir } from "../../test/tmp.ts";
 import { CAPSULE_MAX_TOKENS, modelTokens } from "./window.ts";
 import { effortHint, effortOptions, effortValue } from "../../ui/settings/agentText.ts";
+
+// Quase todo teste daqui abre o agente falso, um processo `bun` novo (#556). O 1º pedido de cada teste leva ~230 ms, mas
+// com a máquina cheia passa de 1 s (9 em 2.280, no 20× instrumentado), e já chegou a 3,4 s: dois desses num teste
+// estouram os 5 s do bun. O teto vale só para este arquivo (o `setDefaultTimeout` não passa para os outros).
+setDefaultTimeout(30_000);
 
 const AGY_LOGIN_TEXT = translate("pt", AGY_LOGIN_HELP);
 
@@ -1602,9 +1607,7 @@ describe("a escrita e o registro do agente (spec #8356)", () => {
       open = false;
       await waitFor(() => usages(m) === 1);
       expect(usages(m)).toBe(1);
-    // O tempo do bun (5 s) não basta com a máquina cheia: abre o agente falso, baixa o adaptador e pede (#556, 1 queda
-    // em 20 por tempo, com outro roteiro pesado rodando junto). O mesmo teto dos vizinhos que abrem o agente.
-    }, 30_000);
+    });
 
     test("nada depois de um pedido cancelado ou com erro", async () => {
       const m = make({ limitProbe: { delayMs: 20 } });
