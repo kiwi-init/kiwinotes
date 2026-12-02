@@ -104,6 +104,12 @@ describe("headless (T1739)", () => {
       const list = await cli(["invoke", "notes.list"]);
       expect(list.json).toMatchObject({ ok: true, value: { notes: [{ path: "Pela CLI.md" }] } });
 
+      // As passadas em segundo plano das notas (issue #542): o sinal que o perf-check espera antes de medir o parado.
+      const background = await cli(["background"]);
+      expect(background.code).toBe(0);
+      expect(background.json).toMatchObject({ ok: true, value: { done: true } });
+      expect(typeof (background.json!.value as { ms: unknown }).ms).toBe("number");
+
       // O mesmo caminho validado da UI: nome fora da lista, argumento ruim, fora do vault.
       expect(await cli(["invoke", "shell.run", "{}"])).toMatchObject({ code: 1, json: { ok: false, code: "E_NO_CAPABILITY" } });
       expect(await cli(["invoke", "history.search", '{"limit":0}'])).toMatchObject({ code: 1, json: { code: "E_BAD_ARGS" } });
@@ -129,8 +135,8 @@ describe("headless (T1739)", () => {
       expect((await cli(["status"])).code).toBe(3);
       expect(existsSync(path.join(data, "control.sock"))).toBe(false);
     },
-    // 17 chamadas da CLI, mais o start, que espera o headless subir.
-    PER_CALL_MS * 19,
+    // 18 chamadas da CLI, mais o start, que espera o headless subir.
+    PER_CALL_MS * 20,
   );
 });
 
