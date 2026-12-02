@@ -86,11 +86,17 @@ try {
   await p.addStyleTag({ content: "html{background:linear-gradient(135deg,#dfe7f2,#efe4f3) !important} body{margin:24px auto 0} @media (prefers-color-scheme: dark){html{background:linear-gradient(135deg,#25324a,#3d2d4f) !important}}" });
   await p.waitForFunction(() => (window as any).kiwiOverlayStats?.ready === true);
   // O helper de verdade é headless e não mostra nada: a página aplica o que ele recebeu, como o CatOverlay.swift.
-  const apply = async (c: Cmd) => {
+  // Devolve o texto do balão que a página mostra logo depois de aplicar o comando.
+  const apply = async (c: Cmd): Promise<string | null> => {
     if (c.type === "catOverlay.show" || c.type === "catOverlay.state") await p.evaluate((e) => (window as any).kiwiOverlay.set({ estado: e, visible: true }), c.estado);
     else if (c.type === "catOverlay.hide") await p.evaluate(() => (window as any).kiwiOverlay.set({ visible: false, bubble: null }));
     else if (c.type === "catOverlay.bubble") await p.evaluate((b) => (window as any).kiwiOverlay.set({ bubble: b.text ? b : null }), c);
+    return p.evaluate(() => (window as any).kiwiOverlayStats.bubble?.text ?? null);
   };
+  // `shown[i]`: o balão da página logo depois do comando `log[i]` (a fila e o log andam juntos). O balão do 1º texto
+  // pode durar um instante (o passo do andamento, T33177, logo trocado pela resposta): olhar a página depois, com
+  // `waitForFunction`, às vezes já pega o texto seguinte e espera em vão (#543).
+  const shown: (string | null)[] = [];
   const queue: Cmd[] = [];
   const sub = await connect(data, (line: any) => {
     if ("id" in line || line.event !== "catOverlay.command") return;
@@ -103,7 +109,7 @@ try {
   const pump = (async () => {
     while (pumping) {
       const c = queue.shift();
-      if (c) await apply(c);
+      if (c) shown.push(await apply(c));
       else await Bun.sleep(5);
     }
   })();
@@ -125,7 +131,8 @@ try {
     await waitFor(`o balão (${name})`, () => at((c) => c.type === "catOverlay.bubble" && !!c.text, from) >= 0);
     const b = at((c) => c.type === "catOverlay.bubble" && !!c.text, from);
     assert.equal(at((c) => c.type === "catOverlay.hide", from), -1, "o overlay não sai antes do balão");
-    await p.waitForFunction((t) => (window as any).kiwiOverlayStats.bubble?.text === t, log[b]!.cmd.text);
+    await waitFor(`o balão na página (${name})`, () => shown.length > b, 30_000);
+    assert.equal(shown[b], log[b]!.cmd.text, `a página mostrou o balão (${name})`);
     await Bun.sleep(400);
     // O tema do Mac decide o balão (os tokens do app): um print no claro e outro no escuro.
     await p.emulateMedia({ colorScheme: "light" });
