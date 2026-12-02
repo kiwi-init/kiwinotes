@@ -95,13 +95,14 @@ try {
           );
           await Bun.sleep(150);
           await p.screenshot({ path: join(out, `barra-de-menus-${lang}-${theme === "light" ? "claro" : "escuro"}.png`) });
-          // ← volta às ondas pelo teclado.
+          // ← vai ao ícone de antes na lista pelo teclado, e → volta.
           if (theme === "dark") {
+            const before = TRAY_ICONS[TRAY_ICONS.indexOf("note") - 1]!;
             await p.locator(`${GROUP} [data-icon=note]`).focus();
             await p.keyboard.press("ArrowLeft");
-            await p.waitForSelector(`${GROUP} [data-icon=waves][aria-checked=true]`, { timeout: 10000 });
-            assert.equal((await s.invoke("settings.get")).trayIcon, "waves");
-            assert.equal(await p.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.icon), "waves");
+            await p.waitForSelector(`${GROUP} [data-icon=${before}][aria-checked=true]`, { timeout: 10000 });
+            assert.equal((await s.invoke("settings.get")).trayIcon, before);
+            assert.equal(await p.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.icon), before);
             await p.keyboard.press("ArrowRight");
             await p.waitForSelector(`${GROUP} [data-icon=note][aria-checked=true]`, { timeout: 10000 });
           }

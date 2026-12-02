@@ -39,7 +39,11 @@ export const ptSettings = {
   "appearance.trayIcon": "Ícone da barra de menus",
   "appearance.trayIcon.hint": "Troca na hora. Cada um aparece como fica na barra clara e na escura.",
   "appearance.trayIcon.waves": "Ondas",
-  "appearance.trayIcon.note": "Nota",
+  "appearance.trayIcon.cat": "Kiwi",
+  "appearance.trayIcon.catSmile": "Kiwi sorrindo",
+  "appearance.trayIcon.catLine": "Kiwi em contorno",
+  "appearance.trayIcon.kiwi": "Fruta kiwi",
+  "appearance.trayIcon.note": "Nota com ondas",
 
   // Ajustes › Ditado › Transcrição.
   "transcription.section": "Transcrição",
