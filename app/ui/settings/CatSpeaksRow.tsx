@@ -9,16 +9,21 @@
 // A voz pelo ElevenLabs (spec #31616, T31628): o "Voz: Local | ElevenLabs" logo embaixo do interruptor. Com o ElevenLabs,
 // as linhas dele (`ElevenLabsRows`) tomam o lugar da lista de vozes locais; a linha da voz local fica, porque é ela que
 // fala quando o ElevenLabs falha.
+//
+// A voz pelo Google Cloud TTS (spec #36976, T37002): a terceira opção, "Google Cloud". As linhas dele (`GoogleTtsRows`)
+// tomam o mesmo lugar, e a linha da voz local fica, pelo mesmo motivo.
 import { useEffect, useState } from "react";
 
 import { formatNumber, type Locale, type TextKey, translate } from "../../src/shared/i18n/index.ts";
 import { type CatVoiceProvider, DEFAULT_CAT_VOICE_PROVIDER, DEFAULT_ELEVENLABS_MODEL, DEFAULT_ELEVENLABS_VOICE, type ElevenLabsModel } from "../../src/shared/elevenlabs.ts";
+import { DEFAULT_GOOGLE_TTS_VOICE } from "../../src/shared/google-tts.ts";
 import { CAT_VOICE_IDS, CAT_VOICE_LANGUAGES, CAT_VOICES, type CatVoiceId, type CatVoiceLanguage } from "../../src/shared/cat-voices.ts";
 import type { AgentStatus, CatVoiceItem, CatVoiceStatus } from "../../src/shared/ui-contract.ts";
 import { api, has } from "../src/api.ts";
 import { useT } from "../src/i18n.ts";
 import { Button, Row, Segmented, Switch } from "../src/kit/index.tsx";
 import { ElevenLabsRows } from "./ElevenLabsRows.tsx";
+import { GoogleTtsRows } from "./GoogleTtsRows.tsx";
 
 /** "2 GB", "1,5 GB", "250 MB" (em inglês, "1.5 GB"). */
 export function voiceSize(bytes: number, locale: Locale = "pt"): string {
@@ -26,10 +31,14 @@ export function voiceSize(bytes: number, locale: Locale = "pt"): string {
   return `${Math.max(1, Math.round(bytes / 1e6))} MB`;
 }
 
-/** Com o ElevenLabs escolhido (T31628), a linha não diz mais que nada sai do Mac: o texto falado vai a ele. */
+/**
+ * Com o ElevenLabs (T31628) ou o Google Cloud (T37002) escolhido, a linha não diz mais que nada sai do Mac: o texto
+ * falado vai a ele.
+ */
 export function catSpeaksHint(on: boolean, failed: boolean, locale: Locale = "pt", provider: CatVoiceProvider = "local"): string {
   if (failed) return translate(locale, "agent.saveFailed");
   if (provider === "elevenlabs") return translate(locale, "agent.voice.hint.cloud");
+  if (provider === "google") return translate(locale, "agent.voice.hint.google");
   return translate(locale, on ? "agent.voice.hint.on" : "agent.voice.hint.off");
 }
 
@@ -154,14 +163,20 @@ export function CatSpeaksRow({ status, onStatus }: { status: AgentStatus; onStat
   }, [round]);
 
   const on = status.catSpeaks === true;
-  const [cloud, setCloud] = useState<{ provider: CatVoiceProvider; voiceId: string; model: ElevenLabsModel }>({
+  const [cloud, setCloud] = useState<{ provider: CatVoiceProvider; voiceId: string; model: ElevenLabsModel; googleVoice: string }>({
     provider: DEFAULT_CAT_VOICE_PROVIDER,
     voiceId: DEFAULT_ELEVENLABS_VOICE,
     model: DEFAULT_ELEVENLABS_MODEL,
+    googleVoice: DEFAULT_GOOGLE_TTS_VOICE,
   });
   useEffect(() => {
-    const take = (s: { catVoiceProvider?: CatVoiceProvider; elevenLabsVoiceId?: string; elevenLabsModel?: ElevenLabsModel }) =>
-      setCloud((c) => ({ provider: s.catVoiceProvider ?? c.provider, voiceId: s.elevenLabsVoiceId ?? c.voiceId, model: s.elevenLabsModel ?? c.model }));
+    const take = (s: { catVoiceProvider?: CatVoiceProvider; elevenLabsVoiceId?: string; elevenLabsModel?: ElevenLabsModel; googleTtsVoice?: string }) =>
+      setCloud((c) => ({
+        provider: s.catVoiceProvider ?? c.provider,
+        voiceId: s.elevenLabsVoiceId ?? c.voiceId,
+        model: s.elevenLabsModel ?? c.model,
+        googleVoice: s.googleTtsVoice ?? c.googleVoice,
+      }));
     void api.settings.get().then(take, () => {});
     return api.settings.onChanged(take);
   }, []);
@@ -170,6 +185,9 @@ export function CatSpeaksRow({ status, onStatus }: { status: AgentStatus; onStat
     void api.settings.set({ catVoiceProvider: provider });
   };
   const elevenLabs = on && cloud.provider === "elevenlabs";
+  const google = on && cloud.provider === "google";
+  /** A voz da nuvem fala; a local só quando ela falha. */
+  const inCloud = elevenLabs || google;
   const change = (next: boolean) => {
     setFailed(false);
     onStatus({ ...status, catSpeaks: next });
@@ -192,7 +210,7 @@ export function CatSpeaksRow({ status, onStatus }: { status: AgentStatus; onStat
   const line = voice ? catVoiceLine(on, voice, locale) : null;
   const [language, setLanguage] = useState<CatVoiceLanguage | null>(null);
   const shownLanguage = language ?? (voice ? languageOf(voice.selected) : "english");
-  const rows = on && !elevenLabs && voice && voice.voices.length > 0 ? voiceRows(voice, shownLanguage, locale) : null;
+  const rows = on && !inCloud && voice && voice.voices.length > 0 ? voiceRows(voice, shownLanguage, locale) : null;
   const choose = (id: CatVoiceId) => {
     if (!voice) return;
     setVoice({ ...voice, selected: id });
@@ -222,14 +240,16 @@ export function CatSpeaksRow({ status, onStatus }: { status: AgentStatus; onStat
             options={[
               { value: "local", label: t("agent.voice.provider.option.onMac") },
               { value: "elevenlabs", label: t("agent.voice.provider.option.elevenLabs") },
+              { value: "google", label: t("agent.voice.provider.option.google") },
             ]}
             onChange={chooseProvider}
           />
         </Row>
       ) : null}
       {elevenLabs ? <ElevenLabsRows voiceId={cloud.voiceId} model={cloud.model} /> : null}
+      {google ? <GoogleTtsRows voice={cloud.googleVoice} /> : null}
       {line ? (
-        <Row label={t("agent.voice.label")} hint={elevenLabs ? `${line.hint} ${t("agent.voice.el.localBackup")}` : line.hint}>
+        <Row label={t("agent.voice.label")} hint={inCloud ? `${line.hint} ${t(google ? "agent.voice.gg.localBackup" : "agent.voice.el.localBackup")}` : line.hint}>
           {line.action ? (
             <Button variant={line.action === "download" || line.action === "retry" ? "primary" : undefined} disabled={busy} onClick={() => act(line.action!)}>
               {t(ACTION_LABEL[line.action])}

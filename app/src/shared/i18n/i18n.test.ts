@@ -87,6 +87,7 @@ describe("catálogo", () => {
     "editor.callout.info": "o nome do tipo do Obsidian",
     "editor.callout.bug": "o nome do tipo do Obsidian",
     "agent.voice.provider.option.elevenLabs": "o nome do serviço",
+    "agent.voice.provider.option.google": "o nome do serviço",
     "calendar.view.agenda": "palavra igual nas duas",
     "calendar.keys.agenda": "palavra igual nas duas (a tecla A, T34762)",
     "calendar.tab.item": "palavra igual nas duas",
