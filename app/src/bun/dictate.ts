@@ -66,7 +66,7 @@ export interface DictateReport {
   /** A nota rápida: a nota que o ditado virou. */
   createdNote?: { path: string; title: string; created: boolean };
   historyId?: string;
-  /** L22: com `live`, o texto ao vivo que a pílula mostrou, na ordem (o fim do que foi dito, a cada ~0,5 s). */
+  /** L22: com `live`, o texto ao vivo que a pílula mostrou, na ordem (o fim do que foi dito, a cada ~1 s). */
   partials?: string[];
   /** `empty`: sem fala; `error`: o STT ou a gravação falhou, com o código em `error`. */
   skipped?: "empty" | "error";

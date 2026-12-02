@@ -510,7 +510,7 @@ export type Event =
   | { type: "record.site"; bundleId: string; title?: string; urlHost?: string }
   /**
    * L22 (issue #4): o texto ao vivo do ditado que está gravando, o mesmo da legenda acima da pílula. É só o fim do que
-   * foi dito (os últimos ~8 s), muda a cada ~0,5 s e nunca vai para o campo: o texto final é o `transcript.final`.
+   * foi dito (os últimos ~8 s), muda a cada ~1 s (nunca numa pausa) e nunca vai para o campo: o texto final é o `transcript.final`.
    */
   | { type: "transcript.partial"; text: string }
   /**
