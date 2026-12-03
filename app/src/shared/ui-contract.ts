@@ -393,9 +393,12 @@ export type { NoteModel };
 // 1.122.0 (T235, spec #104): a web desligada no balão. O evento `webOff` no `agent.turn`: o agente pediu a web ao Kiwi
 //   (`kiwi web/buscar`) com o "Pesquisar na web" desligado, e o balão mostra o aviso com o botão de ligar (o
 //   `agent.configure {webSearch: true}` de sempre). Só acréscimo.
-// 1.123.0 (T560, spec #104, L5): os servidores MCP do terminal. O `terminalMcp` no `AgentStatus` (a configuração de onde
-//   vêm, e o nome, o tipo e o interruptor de cada servidor; nunca o comando, a URL, o `env` nem os headers) e o
-//   `agent.configure {terminalMcp: {name, on}}`, que liga ou desliga um. Todos desligados de fábrica. Só acréscimo.
+// 1.123.0 (T560 e T558, spec #104): os servidores MCP do terminal (L5) e a lixeira do Kiwi (L8).
+//   - O `terminalMcp` no `AgentStatus` (a configuração de onde vêm, e o nome, o tipo e o interruptor de cada servidor;
+//     nunca o comando, a URL, o `env` nem os headers) e o `agent.configure {terminalMcp: {name, on}}`, que liga ou
+//     desliga um. Todos desligados de fábrica.
+//   - A lixeira: o `notes.kiwiTrash`, o `notes.kiwiUntrash` e o `notes.kiwiTrashList`; a mudança `trashed` (com o
+//     `from`) no registro do agente e o resultado `untrashed` no desfazer. Só acréscimo.
 export const UI_CONTRACT_VERSION = "1.123.0";
 
 /** A voz do Kiwi pelo ElevenLabs nos Ajustes (T31628): só se há chave, nunca ela. */
@@ -619,6 +622,19 @@ export interface UiCapabilities {
   "notes.duplicate": { args: { path: string }; result: Note };
   /** Desfaz um `notes.delete` ou `folders.delete` dos últimos 10 min, pelo caminho original. Lugar ocupado: E_EXISTS. */
   "notes.restore": { args: { path: string }; result: { path: string } };
+  /**
+   * O Kiwi apaga uma nota (1.122.0, spec #104, T558): ela vai para a lixeira do Kiwi (`.kiwi-lixeira/`, oculta, no mesmo
+   * caminho de dentro, com um número se o nome já está lá), sem expirar nem ir ao Lixo do macOS, e as Versões vão com ela.
+   * Com `baseVersion`, só se a nota ainda está nela; senão E_CONFLICT, e nada muda.
+   */
+  "notes.kiwiTrash": { args: { path: string; baseVersion?: string }; result: { path: string; trashPath: string; version: string } };
+  /**
+   * Traz de volta uma nota da lixeira do Kiwi (1.122.0, T558) para `to`; com o lugar ocupado, para o próximo nome livre
+   * ("Ideias 2"). As Versões voltam com ela. Com `baseVersion`, só se ainda está nela; senão E_CONFLICT.
+   */
+  "notes.kiwiUntrash": { args: { trashPath: string; to: string; baseVersion?: string }; result: { path: string; version: string } };
+  /** O que está na lixeira do Kiwi (1.122.0, T558): o caminho na lixeira, o de dentro e quando entrou. */
+  "notes.kiwiTrashList": { args: Record<string, never>; result: { items: { trashPath: string; path: string; at: string }[] } };
   /** "Mostrar no Finder" (nota ou pasta). No headless e com KIWI_DEBUG=1, só registra. */
   "notes.reveal": { args: { path: string }; result: true };
   /**
@@ -1254,7 +1270,10 @@ export interface AgentChangeView {
   /** A mudança no pedido (1 é a primeira). */
   change: number;
   path: string;
-  kind: "created" | "appended" | "replaced";
+  /** `trashed` (1.122.0, T558): a nota foi para a lixeira do Kiwi; o `path` é o de lá, e o `from`, o de onde saiu. */
+  kind: "created" | "appended" | "replaced" | "trashed";
+  /** Numa nota apagada, o caminho de onde ela saiu (1.122.0). */
+  from?: string;
   section?: string;
   at: string;
   /** Quando a mudança foi desfeita. */
@@ -1283,9 +1302,13 @@ export interface AgentUndoNote {
   path: string;
   /**
    * `restored`: a nota voltou ao texto de antes; `trashed`: a nota que o agente criou foi para a Lixeira (10 min no
-   * Desfazer do app); `already`: já tinha sido desfeita, nada mudou; `refused`: nada mudou, pelo `reason`.
+   * Desfazer do app); `untrashed` (1.122.0, T558): a nota que o agente apagou voltou da lixeira do Kiwi, para o `path`
+   * de antes ou, com ele ocupado, para o `as`; `already`: já tinha sido desfeita, nada mudou; `refused`: nada mudou,
+   * pelo `reason`.
    */
-  result: "restored" | "trashed" | "already" | "refused";
+  result: "restored" | "trashed" | "untrashed" | "already" | "refused";
+  /** Onde a nota apagada voltou, quando o caminho de antes estava ocupado ("Ideias 2.md", 1.122.0). */
+  as?: string;
   /** As mudanças do pedido (1 é a primeira) que esta nota junta. */
   changes: number[];
   /**
@@ -1318,8 +1341,11 @@ export interface AgentActivityRequest {
   reads: { at: string; tool: string; target?: string; held?: number }[];
   changes: {
     at: string;
-    kind: "created" | "appended" | "replaced";
+    /** `trashed` (1.122.0, T558): a nota foi para a lixeira do Kiwi; o `path` é o de lá, e o `from`, o de onde saiu. */
+    kind: "created" | "appended" | "replaced" | "trashed";
     path: string;
+    /** Numa nota apagada, o caminho de onde ela saiu (1.122.0). */
+    from?: string;
     section?: string;
     before: number;
     after: number;
@@ -1567,6 +1593,9 @@ export const UI_CAPABILITIES = [
   "notes.move",
   "notes.duplicate",
   "notes.restore",
+  "notes.kiwiTrash",
+  "notes.kiwiUntrash",
+  "notes.kiwiTrashList",
   "notes.reveal",
   "files.open",
   "notes.openPath",

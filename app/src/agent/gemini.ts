@@ -142,7 +142,6 @@ priority = 999
 `;
 
 /**
-/**
  * As ferramentas de web do Gemini (spec #104, L2), pelos nomes da doc dele (`docs/reference/tools.md`): a busca do Google
  * e a leitura de uma página. Uma regra por ferramenta, que o schema de toda versão aceita.
  */

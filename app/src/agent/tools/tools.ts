@@ -8,7 +8,8 @@
 // - **A cópia de antes:** antes de cada escrita, o `journal` guarda o texto anterior (o registro do agente), e o `writer`
 //   guarda o mesmo texto nas Versões da nota.
 // - **Só notas comuns:** uma nota de reunião é recusada, e também a escrita que deixaria uma nota com cara de reunião.
-// - **Nada apaga, renomeia nem move.** E cada escrita tem o teto de `WRITE_MAX_CHARS`.
+// - **Nada renomeia nem move, e nada some de vez:** o `notes_trash` (spec #104, L8, T558) leva a nota para a lixeira do
+//   Kiwi, e o [Desfazer] da Atividade a traz de volta. E cada escrita tem o teto de `WRITE_MAX_CHARS`.
 //
 // Os nomes usam sublinhado (`notes_search`): a API do Claude só aceita `[a-zA-Z0-9_-]` no nome de uma ferramenta. No
 // Claude Code, elas aparecem como `mcp__kiwi__notes_search` etc.
@@ -105,6 +106,8 @@ export const KIWI_WRITE_TOOL_NAMES = [
   "files_create",
   "sheets_edit",
   "docx_edit",
+  "notes_trash",
+  "notes_trash_list",
 ] as const;
 /** O diário do agente num projeto (spec #11469, T11670): a seção no fim da nota principal, uma linha com data por vez. */
 export const DIARY_SECTION = "Diário do agente";
@@ -357,6 +360,29 @@ export const KIWI_TOOLS: readonly KiwiToolDef[] = [
       required: ["title", "text"],
       additionalProperties: false,
     },
+    writes: true,
+  },
+  {
+    name: "notes_trash",
+    title: "Apagar uma nota",
+    description:
+      "Apaga uma nota: ela vai para a lixeira do Kiwi, sai da busca, das listas e dos links, e a pessoa a traz de volta pelo [Desfazer] da Atividade. Nada some de vez. Mande a versao do notes_read: se a nota mudou depois, nada é apagado. Só notas (.md); uma reunião não se apaga. Só a nota inteira, quando a pessoa pede a nota; para tirar uma linha ou um trecho, use notes_edit.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "O caminho da nota (ex.: Projetos/Rascunho.md)." },
+        version: { type: "string", description: "A versao que o notes_read devolveu." },
+      },
+      required: ["path", "version"],
+      additionalProperties: false,
+    },
+    writes: true,
+  },
+  {
+    name: "notes_trash_list",
+    title: "Ver a lixeira do Kiwi",
+    description: "As notas que o Kiwi apagou e ainda estão na lixeira dele: de onde saíram e quando. Só num pedido sobre a lixeira ou sobre uma nota apagada; o resto do Kiwi não vê essas notas.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
     writes: true,
   },
   {
@@ -855,8 +881,11 @@ export class ToolError extends Error {
 
 /** Uma mudança que uma ferramenta de escrita fez (spec #8356): vai para o registro do agente. */
 export interface ToolChange {
-  kind: "created" | "appended" | "replaced";
+  /** `trashed` (T558): a nota foi para a lixeira do Kiwi; o `path` é o de lá, e o `from`, o de onde ela saiu. */
+  kind: "created" | "appended" | "replaced" | "trashed";
   path: string;
+  /** Numa nota apagada (`trashed`), o caminho de onde ela saiu: o desfazer a devolve para lá. */
+  from?: string;
   section?: string;
   /** O tamanho, em caracteres, antes (0 numa nota criada) e depois. */
   before: number;
@@ -1913,6 +1942,37 @@ async function write(writer: VaultWriter, journal: WriteJournal, name: string, r
         if (e instanceof DocxToolError) throw new ToolError(e.code, e.message);
         throw e;
       }
+    }
+    case "notes_trash": {
+      const a = args(raw, ["path", "version"]);
+      const path = str(a, "path", true)!;
+      const version = str(a, "version", true, 200)!;
+      if (!writer.trash) throw new ToolError("E_NO_TRASH", "este app não tem a lixeira do Kiwi: nada foi apagado");
+      if (!/\.md$/i.test(path.trim())) throw new ToolError("E_BAD_ARGS", `${path.trim()} não é uma nota (.md): o Kiwi só apaga notas`);
+      const n = await writer.get(path);
+      writable(n);
+      if (version !== n.version) throw new ToolError("E_CHANGED", `${n.path} mudou desde que você leu. Nada foi apagado: leia de novo com \`notes_read\` e mande a versao nova.`);
+      // A cópia no registro: a Atividade mostra o que foi apagado, mesmo depois que a nota volta ou some da lixeira.
+      const copy = await journal.keep(n.path, n.content);
+      let r;
+      try {
+        r = await writer.trash(n.path, n.version);
+      } catch (e) {
+        await journal.drop(copy);
+        if ((e as { code?: string })?.code === "E_CONFLICT") throw new ToolError("E_CHANGED", `${n.path} mudou bem agora. Nada foi apagado: leia de novo com \`notes_read\`.`);
+        throw e;
+      }
+      return {
+        value: { path: n.path, apagada: true, onde: "na lixeira do Kiwi; a pessoa a traz de volta pelo [Desfazer] da Atividade" },
+        target: n.path,
+        change: { kind: "trashed", path: r.trashPath, from: n.path, before: n.content.length, after: 0, version: r.version, copy, ...where },
+      };
+    }
+    case "notes_trash_list": {
+      args(raw, []);
+      if (!writer.trashList) throw new ToolError("E_NO_TRASH", "este app não tem a lixeira do Kiwi");
+      const items = await writer.trashList();
+      return { value: { total: items.length, notas: items.map((i) => ({ de: i.path, quando: i.at })) } };
     }
     case "notes_create": {
       const a = args(raw, ["folder", "title", "text"]);
