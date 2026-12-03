@@ -354,12 +354,16 @@ export function cardsFor(request: string): Acao[] {
     has(/\b(jog|mand|mov|ponh|poe|coloc|bot)\w* .{0,40}?\b(na|pra|para a|para) lixeira\b/) || has(/\b(move|send|put|throw)\b.{0,40}?\b(to|in|into) (the )?trash\b/);
   // A nota dita logo depois do verbo (revisão #945): "apaga a nota Links úteis" é a nota inteira, mesmo com uma palavra de
   // pedaço no nome. "Apaga a linha da nota" não é: o verbo vai para a linha.
+  // O verbo de mandar também ("joga a nota …", "move the … note"). Um pedaço mandado para a lixeira ("joga essa linha na
+  // lixeira") continua sem o cartão (revisão #1011).
   const notaInteira =
-    has(/\b(apag|exclu|delet|remov)\w* (a |o |as |os )?(nota|notas|arquivo)\b/) || has(/\b(delete|remove|trash) (the |my )?((?!from\b|of\b|in\b)\w+ ){0,3}notes?\b/);
+    has(/\b(apag|exclu|delet|remov|jog|mand|mov|ponh|poe|coloc|bot)\w* (a |o |as |os |essa |esse |esta |este )?(nota|notas|arquivo)\b/) ||
+    has(/\b(delete|remove|trash|move|send|put|throw) (the |my |this |that )?((?!from\b|of\b|in\b|to\b)\w+ ){0,3}notes?\b/);
   const apagar = has(/\b(apag\w*|exclu\w*|delet\w*|remov\w*|jog\w* fora)\b/);
   if (
     !apagou &&
-    (paraLixeira || (apagar && (notaInteira || !pedaco))) &&
+    (paraLixeira || apagar) &&
+    (notaInteira || !pedaco) &&
     !out.includes("calendar_delete") &&
     !out.includes("sheets_edit") &&
     !out.includes("docx_edit")

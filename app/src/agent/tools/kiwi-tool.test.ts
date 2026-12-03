@@ -151,6 +151,11 @@ describe("a ferramenta única (T14563)", () => {
       "exclua a seção Antigo da nota Plano",
       "remove the second bullet from my Ideas note",
       "delete the last line of the Draft note",
+      // Um pedaço mandado para a lixeira (revisão #1011).
+      "joga essa linha na lixeira",
+      "manda o parágrafo do orçamento pra lixeira",
+      "move the second paragraph to the trash",
+      "put that line in the trash",
     ])
       expect(of(t)).not.toContain("notes_trash");
     // A nota inteira.
@@ -166,6 +171,8 @@ describe("a ferramenta única (T14563)", () => {
       "apaga a nota Tarefas antigas",
       "exclua o arquivo Linhas de ônibus",
       "delete my Links note",
+      "joga a nota Linhas de ônibus na lixeira",
+      "move my Links note to the trash",
     ])
       expect(of(t)).toContain("notes_trash");
     // A pergunta sobre o que foi apagado: a lista, nunca o apagar.
