@@ -155,6 +155,9 @@ export const api = {
     loginItem: () => invoke("app.loginItem", {}),
     setLoginItem: (on: boolean) => invoke("app.setLoginItem", { on }),
     openLoginItemsSettings: () => invoke("app.openLoginItemsSettings", {}),
+    /** "Abrir .md no Kiwi Notes" (1.122.0, T1338): o app padrão de Markdown agora, e ligar ou desligar no clique. */
+    mdDefault: () => invoke("app.mdDefault", {}),
+    setMdDefault: (on: boolean) => invoke("app.setMdDefault", { on }),
     onLocaleChanged: (fn: (e: UiEvents["app.localeChanged"]) => void) => on("app.localeChanged", fn),
   },
   /** "Salvar diagnóstico" (T5350): o .txt sem texto nem áudio; no app, em ~/Downloads e no Finder. */

@@ -24,9 +24,10 @@ import { stores } from "./stores.ts";
 import { installFileLog } from "./file-log.ts";
 import { AppUpdates, channelOf, updateMenuLabel, updatesView } from "./updates.ts";
 import { watchBusy } from "./slow-log.ts";
-import { appSlowLog, closeWindow, setupChanged, hubInView, openNotesFolderFromMenu, onIntroDone, onWindowClosed, openWindows, prepareHub, provideAbout, provideLoginItem, onSettingsChanged, revealHub, startCatOverlay, startAgentVoice, startCatVoiceOutput, startCalendarAlerts, provideHubSection, provideOpenInHub, sendToWindow, homeChanged, showWindow, type WindowName } from "./windows.ts";
+import { appSlowLog, closeWindow, setupChanged, hubInView, openNotesFolderFromMenu, onIntroDone, onWindowClosed, openWindows, prepareHub, provideAbout, provideLoginItem, provideMdDefault, onSettingsChanged, revealHub, startCatOverlay, startAgentVoice, startCatVoiceOutput, startCalendarAlerts, provideHubSection, provideOpenInHub, sendToWindow, homeChanged, showWindow, type WindowName } from "./windows.ts";
 import { loadNotices, NOTIFY_LIBRARY } from "./notices.ts";
 import { fakeLoginItem, loadLoginItem } from "./login-item.ts";
+import { fakeMdSystem, loadMdSystem, mdDefault } from "./md-default.ts";
 import { TrayHost } from "./tray-host.ts";
 import { DEFAULT_TRAY_ICON, trayIconFile } from "../shared/tray-icons.ts";
 
@@ -79,6 +80,13 @@ if (process.env.KIWI_DEBUG === "1") {
   );
 } else {
   void loadLoginItem(path.join(PATHS.VIEWS_FOLDER, "..", "bin", NOTIFY_LIBRARY), (m) => console.log(m)).then(provideLoginItem);
+}
+// "Abrir .md no Kiwi Notes" (spec #1141 B, T1338): o app padrão de Markdown, pela mesma dylib. Num build dos agentes,
+// um macOS falso: nenhum clique pelo agent control muda o app padrão do Mac de ninguém.
+if (process.env.KIWI_DEBUG === "1") {
+  provideMdDefault(mdDefault(fakeMdSystem({ onSet: (id) => console.log(`[debug] md default: set ${id} (fake, nothing changed)`) }), stores.dir));
+} else {
+  void loadMdSystem(path.join(PATHS.VIEWS_FOLDER, "..", "bin", NOTIFY_LIBRARY), (m) => console.log(m)).then((sys) => provideMdDefault(mdDefault(sys, stores.dir)));
 }
 Electrobun.events.on("notification-response", (e) => {
   // O clique num aviso do Calendário abre a aba dele.

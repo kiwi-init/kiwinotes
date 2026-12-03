@@ -37,6 +37,7 @@ import { filePath, folderPath, notePath, VaultError } from "../notes/paths.ts";
 import type { CalendarCreate, CalendarDelete, CalendarDuplicate, CalendarUndo, CalendarUpdate } from "../shared/calendar.ts";
 import { DEFAULT_CLOCK, type SystemClock } from "../shared/system-clock.ts";
 import type { LoginItem } from "./login-item.ts";
+import type { MdDefault } from "./md-default.ts";
 import { isTrayIconId, TRAY_ICONS } from "../shared/tray-icons.ts";
 import { CalendarError, calendarService, type CalendarToday, type CalendarVault } from "./calendar.ts";
 import { type AttachmentData, type Attachments, attachmentsFolder,
@@ -166,6 +167,8 @@ export interface CapabilityDeps {
    * no headless e nos builds dos agentes, um falso. Sem isto (testes), `unavailable` e nada a ligar.
    */
   loginItem?: LoginItem | Promise<LoginItem>;
+  /** "Abrir .md no Kiwi Notes" (T1338): o app padrão de Markdown, ou a promessa dele (a dylib carrega depois). */
+  mdDefault?: MdDefault | Promise<MdDefault>;
   /** O idioma do app mudou (1.104.0): o `app.localeChanged` para todas as janelas. Sem isto (testes), nada. */
   localeChanged?(locale: AppLocale): void;
   /** "Salvar diagnóstico" (T5350). Sem isto (testes), o `diagnostics.save` dá E_NO_DIAGNOSTICS. */
@@ -1049,6 +1052,23 @@ export function uiCapabilities(deps: CapabilityDeps,
         return { state: item.set(a.on) };
       } catch (e) {
         throw new CapabilityError("E_LOGIN_ITEM", e instanceof Error ? e.message : String(e));
+      }
+    },
+    // "Abrir .md no Kiwi Notes" (T1338): o estado do macOS, lido a cada vez; ligar e desligar só no clique.
+    "app.mdDefault": async (args) => {
+      noArgs(args, "app.mdDefault");
+      const md = await deps.mdDefault;
+      return md?.view() ?? { state: "unavailable", current: null };
+    },
+    "app.setMdDefault": async (args) => {
+      const a = object(args, "app.setMdDefault");
+      if (Object.keys(a).some((k) => k !== "on") || typeof a.on !== "boolean") throw bad("app.setMdDefault: on must be true or false");
+      const md = await deps.mdDefault;
+      if (!md) return { state: "unavailable", current: null };
+      try {
+        return md.set(a.on);
+      } catch (e) {
+        throw new CapabilityError("E_MD_DEFAULT", e instanceof Error ? e.message : String(e));
       }
     },
     "app.openLoginItemsSettings": async (args) => {

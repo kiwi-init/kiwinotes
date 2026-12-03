@@ -27,6 +27,7 @@ import type { DictionaryTerm } from "../store/dictionary.ts";
 import type { HistoryEntry, HistoryPage } from "../store/history.ts";
 import type { SystemClock } from "./system-clock.ts";
 import type { LoginItemView } from "./login-item.ts";
+import type { MdDefaultView } from "./md-default.ts";
 import type { CalendarCreate, CalendarDelete, CalendarDuplicate, CalendarItems, CalendarSearchResult, CalendarSource, CalendarUndo, CalendarUpdate, CalendarUpdated } from "./calendar.ts";
 import type { HomePending, HomeToday, HomeWeek } from "./home.ts";
 import type { AgentMeetingSettings, AppSettings } from "../store/settings.ts";
@@ -389,7 +390,11 @@ export type { NoteModel };
 //   o `app.openLoginItemsSettings` abre o painel dos Ajustes do Sistema, os dois só no clique da pessoa. E "Abrir sem
 //   janela", o `startWithoutWindow` nas settings (desligado por padrão): ligado, o app sobe só na barra, sem o hub,
 //   menos na primeira abertura. Só acréscimo.
-export const UI_CONTRACT_VERSION = "1.121.0";
+// 1.122.0 (T1338, spec #1141 B): "Abrir .md no Kiwi Notes". O `app.mdDefault` novo diz se o Kiwi é o app padrão de
+//   `.md` e `.markdown` (`on`, `off`, `unavailable` no build que não declara o tipo) e o nome do app que abre hoje, e o
+//   `app.setMdDefault {on}` liga (guarda o app de antes) ou desliga (devolve o de antes, ou o TextEdit), só no clique da
+//   pessoa. Só acréscimo.
+export const UI_CONTRACT_VERSION = "1.122.0";
 
 /** A voz do Kiwi pelo ElevenLabs nos Ajustes (T31628): só se há chave, nunca ela. */
 export interface ElevenLabsStatus {
@@ -522,6 +527,17 @@ export interface UiCapabilities {
    * pessoa (`needsApproval`). Só no clique no botão. Devolve o estado de agora.
    */
   "app.openLoginItemsSettings": { args: Record<string, never>; result: LoginItemView };
+  /**
+   * "Abrir .md no Kiwi Notes" (1.122.0, T1338): se o Kiwi é o app padrão de `.md` e `.markdown` agora, lido do macOS a
+   * cada vez (a pessoa pode trocar pelo Finder), e quem abre quando não é. Num build que não declara o tipo (dev, as
+   * worktrees) ou fora do app, `unavailable`.
+   */
+  "app.mdDefault": { args: Record<string, never>; result: MdDefaultView };
+  /**
+   * Liga (o Kiwi vira o padrão; o app de antes fica guardado) ou desliga (volta o de antes, ou o TextEdit se ele sumiu)
+   * (1.122.0, T1338). Só no clique da pessoa. E_MD_DEFAULT se o macOS recusou.
+   */
+  "app.setMdDefault": { args: { on: boolean }; result: MdDefaultView };
   /**
    * "Salvar diagnóstico" (1.25.0, T5350): um .txt com versões, permissões (só o estado), STT, quedas e o fim do log, sem
    * texto nem áudio. No app vai para ~/Downloads e aparece no Finder; no headless, para <dados>/diagnostics.
@@ -1499,6 +1515,8 @@ export const UI_CAPABILITIES = [
   "app.loginItem",
   "app.setLoginItem",
   "app.openLoginItemsSettings",
+  "app.mdDefault",
+  "app.setMdDefault",
   "diagnostics.save",
   "diagnostics.slowFrame",
   "updates.check",

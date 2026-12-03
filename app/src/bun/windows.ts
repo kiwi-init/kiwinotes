@@ -52,6 +52,7 @@ import { CatVoicePreview, createCatVoicePreview } from "./cat-voice-preview.ts";
 import { hubFrame, type IntroLayout, introWindow, parseHubFrame, type Rect } from "../shared/intro-layout.ts";
 import { systemClock } from "./system-clock.ts";
 import type { LoginItem } from "./login-item.ts";
+import type { MdDefault } from "./md-default.ts";
 import { systemLanguages } from "./system-language.ts";
 import { mainLocale } from "./locale.ts";
 
@@ -96,6 +97,12 @@ let provideItem: (item: LoginItem) => void = () => {};
 const loginItem = new Promise<LoginItem>((resolve) => (provideItem = resolve));
 export function provideLoginItem(item: LoginItem): void {
   provideItem(item);
+}
+/** "Abrir .md no Kiwi Notes" (T1338): o index.ts liga à dylib (ou ao falso); até lá, as capacidades esperam. */
+let provideMd: (md: MdDefault) => void = () => {};
+const mdDefaultReady = new Promise<MdDefault>((resolve) => (provideMd = resolve));
+export function provideMdDefault(md: MdDefault): void {
+  provideMd(md);
 }
 /** A seção Sobre: a versão e as atualizações, que o index.ts liga ao `AppUpdates` (T2386). */
 export function provideAbout(a: NonNullable<CapabilityDeps["about"]>): void {
@@ -419,6 +426,7 @@ const capabilities = uiCapabilities({
     revert: () => revertAppearance(),
   },
   loginItem,
+  mdDefault: mdDefaultReady,
   about: {
     info: () => about?.info() ?? { version: "dev", channel: "dev", releaseUrl: null },
     view: () => about?.view() ?? { state: "off", reason: UPDATER_OFF, lastCheck: null },

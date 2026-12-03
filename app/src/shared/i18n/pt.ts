@@ -39,6 +39,7 @@ const ptBase = {
   "settings.tab.yours": "Suas reuniões",
   "settings.tab.language": "Idioma",
   "settings.tab.startup": "Ao iniciar",
+  "settings.tab.files": "Arquivos",
   "settings.tab.theme": "Tema",
   "settings.tab.text": "Texto",
   "settings.tab.menuBar": "Barra de menus",
@@ -75,6 +76,13 @@ const ptBase = {
   "settings.loginItem.needsApproval": "O macOS espera a sua permissão para abrir o Kiwi Notes no início da sessão.",
   "settings.loginItem.openSettings": "Abrir Ajustes do Sistema",
   "settings.loginItem.unavailable": "Esta cópia do Kiwi Notes não abre sozinha: só o app instalado em Aplicativos.",
+  // "Abrir .md no Kiwi Notes" (spec #1141 B, T1338).
+  "settings.mdDefault.section": "Arquivos Markdown",
+  "settings.mdDefault.label": "Abrir .md no Kiwi Notes",
+  "settings.mdDefault.hint": "Dois cliques num arquivo .md ou .markdown no Finder abrem no Kiwi Notes.",
+  "settings.mdDefault.current": "Hoje abre no {app}.",
+  "settings.mdDefault.on": "O Kiwi Notes abre os arquivos .md e .markdown. Desligado, volta o app de antes.",
+  "settings.mdDefault.unavailable": "Só no app instalado em Aplicativos: esta cópia do Kiwi Notes não abre arquivos .md.",
   "settings.startWithoutWindow.label": "Abrir sem janela",
   "settings.startWithoutWindow.hint": "O Kiwi Notes abre só com o ícone na barra de menus, sem a janela. Clique no ícone ou use o atalho para abri-la.",
 

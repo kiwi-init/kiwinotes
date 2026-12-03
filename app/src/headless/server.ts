@@ -211,9 +211,17 @@ export async function startHeadless(o: HeadlessOptions): Promise<{ stop(): Promi
     onSet: (on) => console.log(`[headless] login item: set ${on} (fake, nothing registered)`),
     onOpenSettings: () => console.log("[headless] login item: open System Settings (fake, nothing opened)"),
   });
+  // "Abrir .md no Kiwi Notes" (T1338): o headless nunca muda o app padrão. Um macOS falso, no estado do
+  // `KIWI_FAKE_MD_DEFAULT` (`off`, `on`, `unavailable`, `fail`); cada troca vai ao headless.log.
+  const { mdDefault, parseFakeMdSystem } = await import("../bun/md-default.ts");
+  const md = mdDefault(
+    parseFakeMdSystem(process.env.KIWI_FAKE_MD_DEFAULT || "off", (id) => console.log(`[headless] md default: set ${id} (fake, nothing changed)`)),
+    data,
+  );
   const capabilities = uiCapabilities({
     about,
     loginItem,
+    mdDefault: md,
     appearance,
     setup,
     spelling,
