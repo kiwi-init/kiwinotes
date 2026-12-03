@@ -375,7 +375,7 @@ export const KIWI_TOOL_DEF = {
     'fazer "ler" (nota, o padrão, com opcoes.secao; sumario; reuniao; arquivo, com opcoes.parte; celulas, de uma planilha; projeto). A leitura devolve a versao.',
     'fazer "escrever" (acrescentar, o padrão; trecho, troca opcoes.de pelo texto; trocar; mover; renomear; juntar; criar, alvo Pasta/Título; diario). Só a diferença, com a versao do cartão. O antes fica nas Versões.',
     'fazer "web": se o pedido precisa da internet e você não tem a busca na web.',
-    'fazer "propor" e as ações organizar, arquivo, planilha (xlsx, csv), agendar, remarcar, desmarcar (o calendário; achar/agenda dá o id), apagar (vai para a lixeira do Kiwi, e a pessoa desfaz) e achar/lixeira trazem as instruções no pedido, quando ele precisa. fazer "lembrar": um fato sobre a pessoa (opcoes.como esquecer, para tirar).',
+    'fazer "propor" e as ações organizar, arquivo, planilha (xlsx, csv), agendar, remarcar, desmarcar (o calendário; achar/agenda dá o id), apagar (para a lixeira do Kiwi) e achar/lixeira trazem as instruções no pedido, quando ele precisa. fazer "lembrar": um fato sobre a pessoa (opcoes.como esquecer, para tirar).',
     "O alvo aceita o caminho ou o nome como a pessoa fala. Nos textos do Kiwi, kiwi ler/sumario quer dizer fazer ler, opcoes.como sumario.",
   ].join(" "),
   inputSchema: {
