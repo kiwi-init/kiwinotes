@@ -217,6 +217,24 @@ async function sequence(p: Page) {
     g?.append(document.createTextNode(" E mais um pedaço, que chega depois e passa para a linha de baixo."));
   });
   await Bun.sleep(600);
+  // Dois pedaços seguidos, dois quadros um do outro (T1186), numa resposta curta: o 1º alarga o balão, e o 2º chega com o
+  // FLIP do 1º ainda no começo. O 2º FLIP tem de partir do tamanho que está na tela, e não do layout do 1º: partindo do
+  // layout, a caixa saltava o alargamento inteiro num quadro (os 113 px de antes, que só apareciam quando o texto vinha
+  // assim por acaso).
+  await idle();
+  await invoke("agent.ask", { text: "/conta Oi." });
+  await p.waitForFunction(() => [...document.querySelectorAll(".kn-bubble-ghost")].some((g) => !g.closest('[data-phase="exit"]') && g.textContent === "Oi."), undefined, { timeout: 30000 });
+  await Bun.sleep(900);
+  await p.evaluate(() => new Promise<void>((done) => {
+    const g = [...document.querySelectorAll(".kn-bubble-ghost")].find((x) => !x.closest('[data-phase="exit"]'));
+    g?.append(document.createTextNode(" Um pedaço comprido que alarga o balão inteiro"));
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      // Mais uma linha: o 2º muda o tamanho de novo (o 1º já chegou à largura máxima).
+      g?.append(document.createTextNode(" e desce para mais uma linha, com o resto do que o Kiwi tinha a dizer."));
+      done();
+    }));
+  }));
+  await Bun.sleep(600);
 }
 
 /** A caixa da resposta crescendo: o maior salto de tamanho (largura ou altura) entre dois quadros, no layout e no que se vê. */
@@ -276,7 +294,10 @@ function analyse(frames: Frame[]) {
   for (const f of swapFrames) {
     const last = all.at(-1);
     const from = f.slots.find((s) => s.phase === "exit")!.kind, to = f.slots.find((s) => s.phase === "enter")!.kind;
-    const out = Math.max(0, ...f.slots.filter((s) => s.phase === "exit").map((s) => s.op));
+    // Só o balão da troca (o `from`): com dois saindo no mesmo quadro (a proposta da rodada anterior e uma resposta
+    // trocada no atraso da entrada), a opacidade do outro entrava aqui. A resposta que nunca apareceu (0) virava uma
+    // troca "já a 0,062" com a opacidade da proposta (T1186).
+    const out = Math.max(0, ...f.slots.filter((s) => s.phase === "exit" && s.kind === from).map((s) => s.op));
     // Colados mas de pares diferentes são duas trocas: a segunda tem a conferência do `head` dela (revisão #16143).
     const glued = isSwap.has(frames[frames.indexOf(f) - 1]!) && last?.from === from && last.to === to;
     if (last && (f.t - last.end < 50 || glued)) { last.end = f.t; last.minVisible = Math.min(last.minVisible, vis(f)); last.frames++; last.seen = Math.max(last.seen, out); }
@@ -285,7 +306,8 @@ function analyse(frames: Frame[]) {
       const before = frames[frames.indexOf(f) - 1];
       // `head`: o quanto o balão que sai ainda estava visível quando o outro montou. Numa troca, os dois começam no mesmo
       // quadro e ele está cheio; abaixo disso, ele começou a sair sozinho, antes de o outro existir (T15377).
-      all.push({ from, to, start: f.t, end: f.t, minVisible: vis(f), frames: 1, seen: Math.max(out, before ? vis(before) : 0), head: out });
+      const seenBefore = before ? Math.max(0, ...before.slots.filter((s) => s.kind === from).map((s) => s.op)) : 0;
+      all.push({ from, to, start: f.t, end: f.t, minVisible: vis(f), frames: 1, seen: Math.max(out, seenBefore), head: out });
     }
   }
   // Uma troca que sai de um balão que nunca apareceu (o pedido traz a resposta e a proposta no mesmo render, e a proposta

@@ -64,6 +64,24 @@ export function flipFrames(sx: number, sy: number, steps = 8): { shell: Keyframe
   return { shell, content };
 }
 
+/**
+ * De onde o FLIP parte (T1186): do tamanho que está na tela, e não do layout de antes. Com o texto chegando em dois
+ * pedaços seguidos, o segundo FLIP começava no layout do primeiro (215 px) enquanto a tela ainda mostrava o começo da mola
+ * (101 px): a caixa saltava 113 px num quadro. Na tela está o layout de antes vezes a escala em que o FLIP andava
+ * (`scale` 1 sem FLIP). Devolve a escala inicial do novo, em relação ao tamanho novo.
+ */
+export function flipStart(before: { w: number; h: number }, scale: { x: number; y: number }, now: { w: number; h: number }): { sx: number; sy: number } {
+  return { sx: (before.w * scale.x) / now.w, sy: (before.h * scale.y) / now.h };
+}
+
+/** A escala que o FLIP em andamento põe na casca agora (1, sem FLIP). */
+function shellScale(shell: HTMLElement): { x: number; y: number } {
+  const t = getComputedStyle(shell).transform;
+  if (!t || t === "none" || typeof DOMMatrixReadOnly !== "function") return { x: 1, y: 1 };
+  const m = new DOMMatrixReadOnly(t);
+  return { x: m.a || 1, y: m.d || 1 };
+}
+
 export function BubblePresence({ itemKey, reduced: appReduced, children }: { itemKey: string | null; reduced: boolean; children: ReactNode }) {
   const reduced = appReduced || (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
   const items = useRef<Item[]>([]);
@@ -78,6 +96,8 @@ export function BubblePresence({ itemKey, reduced: appReduced, children }: { ite
   // só avisa quando o tamanho muda e não força o layout (ler o tamanho a cada render, com a digitação a cada 18 ms, forçava
   // um layout por quadro).
   const sizes = useRef(new WeakMap<Element, { w: number; h: number }>());
+  /** O FLIP em andamento de cada casca (o dela e o do conteúdo): um novo o substitui. */
+  const flips = useRef(new WeakMap<Element, Animation[]>());
   const observer = useRef<ResizeObserver | null>(null);
   if (!observer.current && typeof ResizeObserver === "function")
     observer.current = new ResizeObserver((entries) => {
@@ -90,10 +110,14 @@ export function BubblePresence({ itemKey, reduced: appReduced, children }: { ite
         if (!before || !shell || reducedRef.current || slot.dataset.phase === "exit" || !w || !h) continue;
         if (Math.abs(before.w - w) < 1 && Math.abs(before.h - h) < 1) continue;
         if (typeof shell.animate !== "function") continue;
-        const { shell: outer, content } = flipFrames(before.w / w, before.h / h);
+        // Parte do que está na tela: um FLIP ainda andando (o pedaço anterior) deixa a casca menor ou maior que o layout.
+        const { sx, sy } = flipStart(before, shellScale(shell), { w, h });
+        for (const a of flips.current.get(shell) ?? []) a.cancel();
+        const { shell: outer, content } = flipFrames(sx, sy);
         const timing = { duration: BUBBLE_RESIZE_MS, easing: BUBBLE_SPRING };
-        shell.animate(outer, timing);
-        for (const child of Array.from(shell.children)) (child as HTMLElement).animate(content, timing);
+        const running = [shell.animate(outer, timing)];
+        for (const child of Array.from(shell.children)) running.push((child as HTMLElement).animate(content, timing));
+        flips.current.set(shell, running);
       }
     });
   useLayoutEffect(() => () => observer.current?.disconnect(), []);
