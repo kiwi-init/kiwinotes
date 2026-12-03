@@ -16,15 +16,23 @@
 // janela fora da tela não passa pelo WindowServer como passaria na tela: o número é do app, não do sistema.
 // Máquina compartilhada: pegue `kiwi lock bench --ttl 10m` antes (AGENTS.md).
 //
-//   bun scripts/glass-cpu-check.ts [--runs 5] [--seconds 4]       (precisa do `swift build` em native/)
+// Os tetos foram medidos com o helper release, o que vai no app (lead #1737): o padrão é ele. O debug (sem otimização)
+// dá números mais altos e não se compara com os tetos; `KIWI_HELPER=<outro>` só para investigar.
+//
+//   (cd ../native && swift build -c release --product kiwi-helper)
+//   bun scripts/glass-cpu-check.ts [--runs 5] [--seconds 4]
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 const app = path.resolve(import.meta.dirname, "..");
-const helper = process.env.KIWI_HELPER ?? path.join(app, "..", "native", ".build", "debug", "kiwi-helper");
-if (!existsSync(helper)) throw new Error(`sem o helper em ${helper}: rode \`swift build\` em native/`);
+const helper = process.env.KIWI_HELPER ?? path.join(app, "..", "native", ".build", "release", "kiwi-helper");
+if (!existsSync(helper)) {
+  console.error(`sem o helper release em ${helper}: os tetos valem para ele. Rode \`swift build -c release --product kiwi-helper\` em native/.`);
+  process.exit(2);
+}
+if (process.env.KIWI_HELPER) console.log(`aviso: KIWI_HELPER=${helper}; os tetos foram medidos com o release`);
 const opt = (name: string, d: number) => {
   const i = process.argv.indexOf(name);
   return i > 0 ? Number(process.argv[i + 1]) : d;
