@@ -46,9 +46,25 @@ final class ServiceProvider: NSObject {
     }
 }
 
+let provider = ServiceProvider()
+
+// `kiwi-service --try <selection>`: the same provider on a private pasteboard (never the real clipboard), with no
+// registration in the system. It prints what the asking app would get back. For tests and diagnostics.
+let args = CommandLine.arguments
+if args.count == 3, args[1] == "--try" {
+    let board = NSPasteboard.withUniqueName()
+    board.clearContents()
+    board.setString(args[2], forType: .string)
+    var error: NSString?
+    provider.addToDictionary(board, userData: nil, error: &error)
+    let out = error == nil ? board.string(forType: .string) ?? "" : nil
+    board.releaseGlobally()
+    print(out.map { "replaced: \($0)" } ?? "kept")
+    exit(0)
+}
+
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)
-let provider = ServiceProvider()
 app.servicesProvider = provider
 NSRegisterServicesProvider(provider, portName)
 // Started by hand (or by the system without a request coming): it doesn't linger.
