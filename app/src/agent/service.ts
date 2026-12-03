@@ -145,7 +145,10 @@ import {
   type ProposalMeeting,
   type ProposalProject,
 } from "./proposals.ts";
-import { ToolError, type MemorySink, type ProposalDraft, type ProposalSink, type SpeechSink, type SummaryDraft } from "./tools/tools.ts";
+import { ToolError, type MemorySink, type ProposalDraft, type ProposalSink, type SpeechSink, type SummaryDraft, type WebSink } from "./tools/tools.ts";
+import { readTerminalMcp, sessionServers } from "./terminal-mcp.ts";
+import { programKind } from "./agy.ts";
+import { type McpSource, sanitizeMcpNames, type TerminalMcp, validMcpName } from "../shared/terminal-mcp.ts";
 import { DEFAULT_AGENT_MEETING_SETTINGS, DEFAULT_AGENT_SETTINGS, effortOf, isAgentChoice, sanitizeAgentMeetingSettings, sanitizeEffortByModel, type AgentMeetingSettings, type AgentSettings } from "../store/settings.ts";
 import type { Notices } from "../bun/notices.ts";
 import type { Locale } from "../shared/i18n/index.ts";
@@ -169,6 +172,8 @@ interface AskTurn {
   cancelled: boolean;
   fala?: boolean;
   falou?: boolean;
+  /** O aviso da web desligada já foi ao balão neste pedido (spec #104, T235). */
+  webOffered?: boolean;
 }
 
 /** Uma fala do gato (T26709): as frases de um `kiwi falar`, já por extenso, na ordem em que a voz lê. */
@@ -256,6 +261,9 @@ export interface AgentServiceDeps {
     kiwiTools?: AgentHostOptions["kiwiTools"];
     /** "Pesquisar na web" (spec #11908): o host pergunta a cada pedido de permissão do agente. */
     webTools?: () => boolean;
+    /** Os servidores MCP do terminal ligados (spec #104, L5): os nomes, e as definições para o Claude Code. */
+    terminalMcp?: AgentHostOptions["terminalMcp"];
+    terminalServers?: AgentHostOptions["terminalServers"];
     /** O programa caiu sozinho: o serviço fecha o servidor de ferramentas daquela abertura. */
     onExit: () => void;
   }): Promise<AgentHost>;
@@ -273,6 +281,12 @@ export interface AgentServiceDeps {
   window?: { maxTokens?: number; idleMs?: number };
   /** Os tempos do `/usage` depois do pedido (ADR 0013), para os testes: a espera, a nova tentativa e o intervalo mínimo. */
   limitProbe?: { delayMs?: number; retryMs?: number; everyMs?: number };
+  /**
+   * A pasta da pessoa, onde ficam as configurações dos agentes com os servidores MCP do terminal (spec #104, L5). Só o
+   * app passa o HOME de verdade (`appAgentService`); o headless e os testes, uma casa inventada. Sem ela, a lista fica
+   * vazia e nada é lido: um teste que monta o serviço nunca lê a configuração do Mac.
+   */
+  home?: string;
   log?: (msg: string) => void;
 }
 
@@ -391,6 +405,17 @@ export class AgentService {
   private prefixSent: { host: AgentHost; stable: string; requests: number } | null = null;
   /** "Pesquisar na web" (spec #11908) agora: o host consulta a cada pedido de permissão do agente. */
   private webNow = false;
+  /** Com que interruptor da web o programa do Gemini ou do `agy` abriu (a regra dele, L2); `null` sem um aberto. */
+  private geminiWeb: boolean | null = null;
+  /**
+   * Os servidores MCP do terminal (spec #104, L5): a lista lida da configuração do agente escolhido (só o nome, o tipo
+   * e de onde veio), relida na conferência (`status {refresh}`) e ao trocar um interruptor.
+   */
+  private mcpList: { source: McpSource; servers: TerminalMcp[] } | null = null;
+  /** Os ligados agora, da configuração de onde vieram: o host consulta ao abrir a sessão e a cada pedido de permissão. */
+  private mcpNow: string[] = [];
+  /** Um interruptor mudou durante um pedido: o programa fecha quando ele terminar, e o próximo abre com a lista nova. */
+  private mcpStale = false;
   /** As propostas das reuniões (spec #8360): guardadas por 30 dias, nada escrito antes do [Aplicar]. */
   private readonly proposals: ProposalStore;
   private readonly proposalListeners = new Set<(list: AgentProposalSummary[]) => void>();
@@ -928,6 +953,23 @@ export class AgentService {
     };
   }
 
+  /**
+   * Quem recebe o `kiwi web` agora (spec #104, T235): o pedido em andamento. Com o "Pesquisar na web" desligado, o balão
+   * ganha o aviso com o botão de ligar (o evento `webOff`), uma vez por pedido.
+   */
+  private webSink(): WebSink | undefined {
+    const turn = this.turn;
+    if (!turn || turn.cancelled) return undefined;
+    return {
+      on: () => this.webNow,
+      offer: () => {
+        if (turn.webOffered) return;
+        turn.webOffered = true;
+        this.emitTurn({ id: turn.id, type: "webOff" });
+      },
+    };
+  }
+
   private get root(): string {
     return adapterRoot(this.d.data);
   }
@@ -943,7 +985,7 @@ export class AgentService {
   }
 
   /** O que muda a todo instante (o download, o programa, o pedido), lido agora, antes de qualquer `await`. */
-  private snapshot(): Omit<AgentStatus, "name" | "kind" | "enabled" | "consented" | "model" | "effort" | "effortByModel" | "economy" | "controlShortcut" | "showSpokenText" | "catSpeaks" | "meetings" | "summary" | "instructions" | "webSearch" | "onboarding" | "routines"> {
+  private snapshot(): Omit<AgentStatus, "name" | "kind" | "enabled" | "consented" | "model" | "effort" | "effortByModel" | "economy" | "controlShortcut" | "showSpokenText" | "catSpeaks" | "meetings" | "summary" | "instructions" | "webSearch" | "terminalMcp" | "onboarding" | "routines"> {
     const installed = !!installedAdapter({ root: this.root }, this.packages);
     const values = this.currentHost?.configValues ?? null;
     return {
@@ -1056,9 +1098,17 @@ export class AgentService {
       summary: s.summary ?? DEFAULT_SUMMARY_SETTINGS,
       instructions: s.instructions ?? "",
       webSearch: s.webSearch === true,
+      terminalMcp: this.terminalStatus(s),
       onboarding: sanitizeAgentOnboarding(s.onboarding),
       routines: sanitizeAgentRoutines(s.routines),
     };
+  }
+
+  /** A lista dos Ajustes (spec #104, L5): o nome, o tipo e o interruptor de cada servidor. Nunca o comando nem a URL. */
+  private terminalStatus(s: AgentSettings): AgentStatus["terminalMcp"] {
+    const { source, servers } = this.terminalMcp();
+    const on = new Set(s.terminalMcp?.[source] ?? []);
+    return { source, servers: servers.map((x) => ({ name: x.name, transport: x.transport, on: on.has(x.name) })) };
   }
 
   /**
@@ -1099,11 +1149,33 @@ export class AgentService {
   /** Confere os dois agentes instalados, para a tela mostrar o estado de cada um (spec #24666). */
   private async checkAgents(): Promise<void> {
     await Promise.all([this.checkClaude(), this.checkGemini()]);
+    this.mcpList = null;
+  }
+
+  /** De que configuração vêm os servidores do terminal do agente escolhido: a do Claude Code, a do `agy` ou a do `gemini`. */
+  private mcpSource(): McpSource {
+    if (this.kind === "claude") return "claude";
+    const program = this.d.gemini?.() ?? null;
+    return program && programKind(program) === "gemini" ? "gemini" : "agy";
+  }
+
+  /** Os servidores do terminal do agente escolhido, lidos uma vez por conferência (só leitura, só os nomes e os tipos). */
+  private terminalMcp(): { source: McpSource; servers: TerminalMcp[] } {
+    const source = this.mcpSource();
+    if (this.mcpList?.source !== source) this.mcpList = { source, servers: this.d.home ? readTerminalMcp(source, this.d.home) : [] };
+    return this.mcpList;
+  }
+
+  /** Os ligados que existem na configuração de agora: um nome apagado do terminal não vai ao agente. */
+  private terminalOn(s: AgentSettings): string[] {
+    const { source, servers } = this.terminalMcp();
+    const on = new Set(s.terminalMcp?.[source] ?? []);
+    return servers.filter((x) => on.has(x.name)).map((x) => x.name);
   }
 
   /**
    * O Gemini CLI instalado e a versão. O login dele não tem conferência à parte: só a abertura da sessão diz (o
-   * `authRequired`), e o Kiwi nunca lê o `~/.gemini`. Até lá, `loginKnown: false`.
+   * `authRequired`), e o Kiwi nunca lê o login do `~/.gemini` (só o arquivo dos servidores MCP, spec #104). Até lá, `loginKnown: false`.
    */
   private async checkGemini(): Promise<void> {
     const st = await geminiStatus(this.d.gemini?.() ?? null);
@@ -2132,6 +2204,15 @@ export class AgentService {
     const wanted = this.wantedConfig(s);
     this.economyNow = s.economy;
     this.webNow = s.webSearch === true;
+    // O Gemini e o `agy` leem a regra e o agente (com a web ou sem ela) só ao abrir (L2, spec #104): o interruptor mudou,
+    // o programa fecha aqui, sem cancelar este pedido, e o `openProgram` abaixo o reabre com a regra nova.
+    const stale = this.host;
+    if (this.kind === "gemini" && stale?.running && this.geminiWeb !== null && this.geminiWeb !== this.webNow) {
+      this.host = null;
+      this.d.log?.("[agent] fechando o programa: o interruptor da web mudou, e o Gemini reabre com a regra nova");
+      await stale.stop();
+      this.stopTools(this.tools);
+    }
     let succeeded = false;
     /** O que foi ao agente (a conversa da janela cresce com isso, e com o que voltou), mesmo num pedido que falhou. */
     let asked: { host: AgentHost; prompt: string } | null = null;
@@ -2529,6 +2610,11 @@ export class AgentService {
       const epoch = this.epoch;
       const s = await this.settings.load();
       this.economyNow = s.economy;
+      // Os servidores do terminal ligados (spec #104, L5), da configuração de agora. Trocar um interruptor fecha o
+      // programa (`configure`), então esta lista vale até ele fechar.
+      this.mcpList = null;
+      this.mcpNow = this.terminalOn(s);
+      if (this.mcpNow.length) this.d.log?.(`[agent] servidores MCP do terminal ligados: ${this.mcpNow.length}`);
       const wanted = () => this.wantedConfig(s);
       // Um servidor que tenha sobrado de uma abertura anterior fecha antes do novo (revisão do T8956).
       this.stopTools(this.tools);
@@ -2544,6 +2630,7 @@ export class AgentService {
             ...(writer ? { proposals: this.proposalSink } : {}),
             ...(this.vaultRoot ? { memory: this.memorySink } : {}),
             speech: () => this.speechSink(),
+            web: () => this.webSink(),
             version: this.d.version,
             registro: this.registro,
             ...(this.calendar ? { calendar: this.calendar } : {}),
@@ -2565,11 +2652,15 @@ export class AgentService {
         this.host = null;
         if (stale.running) await stale.stop();
       }
+      // A regra do Gemini sai com o interruptor de agora (L2): o pedido seguinte confere se ele mudou.
+      this.geminiWeb = kind === "gemini" ? this.webNow : null;
       const host = await this.d.openHost({
         kind,
         configOptions: wanted,
         ...(kiwiTools ? { kiwiTools } : {}),
         webTools: () => this.webNow,
+        terminalMcp: () => this.mcpNow,
+        terminalServers: (names, caps) => (this.d.home ? sessionServers(names, caps, this.d.home) : []),
         onExit: () => {
           this.stopTools(tools);
           this.emitStatus();
@@ -2635,7 +2726,7 @@ export class AgentService {
   }
 
   /** O modelo e o esforço do Kiwi. Valem já no próximo pedido. */
-  async configure(o: { kind?: AgentKind; model?: string; effort?: string; economy?: boolean; controlShortcut?: boolean; showSpokenText?: boolean; catSpeaks?: boolean; meetings?: unknown; summary?: unknown; instructions?: string; webSearch?: boolean; onboarding?: unknown; routines?: unknown }): Promise<AgentStatus> {
+  async configure(o: { kind?: AgentKind; model?: string; effort?: string; economy?: boolean; controlShortcut?: boolean; showSpokenText?: boolean; catSpeaks?: boolean; meetings?: unknown; summary?: unknown; instructions?: string; webSearch?: boolean; terminalMcp?: { name: string; on: boolean }; onboarding?: unknown; routines?: unknown }): Promise<AgentStatus> {
     const patch: Partial<AgentSettings> = {};
     // O onboarding (spec #11955): o passo em que a pessoa está, fechar (`done`) e o "Refazer" (`open` no passo 1).
     // As rotinas (spec #12150): ligar ou mudar a hora arma a rotina agora (um horário de antes não dispara).
@@ -2658,6 +2749,26 @@ export class AgentService {
       patch.webSearch = o.webSearch === true;
       patch.webSearchChosen = true;
       this.webNow = patch.webSearch;
+    }
+    // Um servidor MCP do terminal (spec #104, L5): liga ou desliga pelo nome, na configuração do agente escolhido. O
+    // programa aberto fecha, e o próximo pedido abre com a lista nova (os nomes vão nos argumentos do Gemini e no
+    // `session/new` do Claude Code). Um pedido em andamento termina com a lista de antes, mas o host já recusa as
+    // ferramentas de um servidor desligado agora.
+    let mcpChanged = false;
+    if (o.terminalMcp !== undefined) {
+      const { name, on } = o.terminalMcp;
+      if (!validMcpName(name)) throw new AgentServiceError("E_BAD_ARGS", "servidor MCP inválido");
+      const now = await this.settings.load();
+      this.mcpList = null;
+      const source = this.mcpSource();
+      const list = new Set(now.terminalMcp?.[source] ?? []);
+      if (on !== list.has(name)) {
+        if (on) list.add(name);
+        else list.delete(name);
+        patch.terminalMcp = { ...now.terminalMcp, [source]: sanitizeMcpNames([...list]) };
+        if (!on) this.mcpNow = this.mcpNow.filter((n) => n !== name);
+        mcpChanged = true;
+      }
     }
     if (o.instructions !== undefined) {
       const text = o.instructions.replace(/\r\n?/g, "\n").slice(0, INSTRUCTIONS_MAX);
@@ -2705,6 +2816,8 @@ export class AgentService {
       }
     }
     if (Object.keys(patch).length) await this.settings.save(patch);
+    if (mcpChanged && !this.turn && !this.usageRun) await this.stopProgram("mudou um servidor MCP do terminal");
+    else if (mcpChanged) this.mcpStale = true;
     this.emitStatus();
     return this.status();
   }
@@ -2716,6 +2829,12 @@ export class AgentService {
 
   private armIdle(): void {
     this.clearIdle();
+    // Um servidor MCP do terminal mudou durante o pedido (spec #104, L5): o programa fecha agora, e o próximo abre com a
+    // lista nova.
+    if (this.mcpStale && !this.turn && !this.usageRun) {
+      void this.stopProgram("mudou um servidor MCP do terminal").then(() => this.emitStatus());
+      return;
+    }
     if (!this.host?.running || this.closed) return;
     this.idle = setTimeout(() => {
       this.idle = null;
@@ -2726,6 +2845,7 @@ export class AgentService {
 
   private async stopProgram(why: string): Promise<void> {
     this.epoch++;
+    this.mcpStale = false;
     this.clearIdle();
     if (this.turn) {
       this.turn.cancelled = true;

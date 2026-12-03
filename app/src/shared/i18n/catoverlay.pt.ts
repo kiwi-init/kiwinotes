@@ -18,4 +18,7 @@ export const ptCatOverlay = {
   // A resposta sem texto (só o que ele fez): depois de uma ferramenta, ou sem nenhuma.
   "catOverlay.didIt": "Feito.",
   "catOverlay.ready": "Pronto.",
+  // A web desligada (spec #104, T235): o botão embaixo da resposta liga o "Pesquisar na web".
+  "catOverlay.webOn": "Ligar a pesquisa na web",
+  "catOverlay.webTurnedOn": "Pesquisa na web ligada. Peça de novo.",
 } as const;

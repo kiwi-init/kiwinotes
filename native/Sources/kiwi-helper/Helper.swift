@@ -295,6 +295,7 @@ final class Helper {
             catOverlay.onTouch = { [weak self] in self?.emit("catOverlay.touch") }
             catOverlay.onClose = { [weak self] in self?.emit("catOverlay.close") }
             catOverlay.onOpenPath = { [weak self] path in self?.emit("catOverlay.openPath", ["path": path]) }
+            catOverlay.onWebOn = { [weak self] in self?.emit("catOverlay.webOn") }
         }
         learnPanel.enabled = !headless
         meeting.start()
@@ -1235,9 +1236,11 @@ final class Helper {
             // O andamento do pedido (spec #32534, T33177): com o [Parar] e o que a pessoa falou.
             let progress = message.fields["progress"] as? Bool ?? false
             let heard = message.string("heard")
+            // A web desligada (spec #104, T235): o botão de ligar, ou a frase de ligada.
+            let web = message.string("web")
             let cat = catOverlay
             MainActor.assumeIsolated {
-                cat.bubble(text: text, error: error, ask: ask, links: links, summary: summary, progress: progress, heard: heard)
+                cat.bubble(text: text, error: error, ask: ask, links: links, summary: summary, progress: progress, heard: heard, web: web)
             }
             reply(id, ok: true)
         case "speech.play":

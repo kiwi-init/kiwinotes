@@ -73,3 +73,25 @@ export class AgentProgress {
     return `${this.step}:${this.step === "read" ? this.reads.size : 0}`;
   }
 }
+
+/**
+ * As ferramentas de web que o "Pesquisar na web" libera: as do Claude Code e, desde o L2 (spec #104), as do Gemini e a
+ * busca do `agy`.
+ */
+const WEB_REFUSALS = new Set(["WebSearch", "WebFetch", "google_web_search", "web_fetch", "search_web"]);
+/** As ferramentas de arquivo do Claude Code: fora das notas, o Kiwi Notes não deixa. */
+const FILE_REFUSALS = new Set(["Read", "Write", "Edit", "MultiEdit", "Glob", "Grep", "NotebookEdit", "LS"]);
+
+/** A recusa foi de uma ferramenta de web que o "Pesquisar na web" liga (spec #104, T235 e L2): o balão oferece ligá-lo. */
+export const isWebRefusal = (tool: string): boolean => WEB_REFUSALS.has(tool);
+
+/**
+ * O que o balão diz quando o Kiwi Notes recusou uma ferramenta do agente (spec #104, L15): uma frase curta, sem o nome
+ * cru da ferramenta. A web, o Terminal e os arquivos têm a frase deles; o resto, a geral.
+ */
+export function refusalText(tool: string, locale: Locale): string {
+  if (isWebRefusal(tool)) return translate(locale, "hub.refused.web");
+  if (tool === "Bash" || tool === "BashOutput" || tool === "KillShell" || tool === "run_shell_command") return translate(locale, "hub.refused.shell");
+  if (FILE_REFUSALS.has(tool)) return translate(locale, "hub.refused.files");
+  return translate(locale, "hub.refused.other");
+}

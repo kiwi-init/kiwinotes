@@ -48,6 +48,7 @@ const base: AgentStatus = {
   summary: DEFAULT_SUMMARY_SETTINGS,
   instructions: "",
   webSearch: true,
+  terminalMcp: { source: "claude", servers: [] },
   onboarding: { state: "pending", step: 1 },
   claude: { installed: true, version: "2.1.322", loggedIn: true, method: "claude.ai", versionOk: true },
   gemini: null,

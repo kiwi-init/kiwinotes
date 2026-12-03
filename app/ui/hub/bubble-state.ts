@@ -23,7 +23,7 @@ import { plainMarkdown } from "../src/bubbleMarkdown";
 import type { Locale } from "../../src/shared/i18n";
 import { limitBubble } from "../settings/usageText";
 import { t } from "../src/i18n";
-import { AgentProgress } from "../../src/shared/agent-progress";
+import { AgentProgress, isWebRefusal, refusalText } from "../../src/shared/agent-progress";
 
 /** O que o balão diz enquanto o agente está na web (spec #11908): o passo da web do andamento (T33177). */
 export const webLine = (): string => t("hub.step.web");
@@ -145,6 +145,8 @@ export interface BubbleView {
   stop?: boolean;
   /** O que a pessoa falou, entre aspas: a linha pequena em cima, do pedido até a resposta. */
   heard?: string;
+  /** A web estava desligada no pedido (spec #104, T235): a resposta leva o botão de ligar o "Pesquisar na web". */
+  webOff?: boolean;
 }
 
 /** Uma nota ou um arquivo dentro do balão pequeno: o rótulo em `full.slice(from, to)`. */
@@ -185,6 +187,8 @@ interface Head {
   text: string;
   kind: "line" | "step" | "answer" | "error" | "notice";
   links?: ChunkLink[];
+  /** A resposta de um pedido em que a web estava desligada (spec #104, T235): leva o botão de ligar. */
+  webOff?: boolean;
 }
 
 /**
@@ -230,6 +234,8 @@ export class BubbleFeed {
   private announced: string | null = null;
   /** O limite acabado com a hora de volta (spec #11084): o erro de limite que vem depois mostra esta linha. */
   private outLine: string | null = null;
+  /** A web estava desligada neste pedido (spec #104, T235): o agente a pediu, ou ela foi recusada. */
+  private webOff = false;
   /**
    * A resposta do pedido anterior, parada no canto depois do `started` do novo (T15377): ela sai no mesmo quadro em que
    * o primeiro balão do novo entra, e não antes, com o canto vazio entre elas. Sai também no fim do pedido, no × ou
@@ -341,6 +347,19 @@ export class BubbleFeed {
         this.afterWarning = null;
         this.warnUntil = now + readingMs(line);
       }
+    } else if (e.type === "webOff") {
+      // O agente pediu a web, e ela está desligada (spec #104, T235): o andamento segue; a resposta leva o botão.
+      this.webOff = true;
+    } else if (e.type === "permission") {
+      // A recusa (spec #104, L15): uma linha curta, sem o nome cru da ferramenta, que fica o tempo de leitura, como o
+      // aviso do limite. A da web também dá o botão de ligar na resposta.
+      if (isWebRefusal(e.tool)) this.webOff = true;
+      if (!this.dismissed && !this.spoken) {
+        const line = refusalText(e.tool, this.locale());
+        this.head = this.line(line);
+        this.afterWarning = null;
+        this.warnUntil = now + readingMs(line);
+      }
     } else if (e.type === "error") {
       this.finish(e.id);
       this.afterWarning = null;
@@ -441,7 +460,7 @@ export class BubbleFeed {
     // Só a resposta pede o [Ver mais]: a linha de estado e a fala da pessoa não são o que o agente disse.
     // A fala chega antes do fim (T33053): o [Ver mais] só com o `done`, quando o `said` já é a resposta inteira.
     const more = h.kind === "answer" && this.ended && !sameWords(plainOf(this.said), h.text);
-    return { text: h.text, full: h.text, error: h.kind === "error", more, key: h.key, ...(h.links ? { links: h.links } : {}) };
+    return { text: h.text, full: h.text, error: h.kind === "error", more, key: h.key, ...(h.links ? { links: h.links } : {}), ...(h.webOff ? { webOff: true } : {}) };
   }
 
   /** Quando o balão muda sozinho de novo: a resposta de antes, parada no canto, ou o que espera o aviso de limite; Infinity se nada muda. */
@@ -483,15 +502,16 @@ export class BubbleFeed {
    * sem nada depois dela, o pedido inteiro), cortado para caber. Os links só no começo cortado, que é o texto do `done`.
    */
   private answer(base: number): Head | null {
+    const web = this.webOff ? { webOff: true } : {};
     if (this.speech) {
       const text = summaryOf(this.speech, this.fits);
-      return text ? { key: ++this.keys, text, kind: "answer" } : null;
+      return text ? { key: ++this.keys, text, kind: "answer", ...web } : null;
     }
     let raw = this.said.slice(base);
     if (!plainOf(raw).trim()) [raw, base] = [this.said, 0];
     const plain = plainOf(raw);
     const { text, from: lead } = summarize(plain, this.fits);
-    if (!text) return null;
+    if (!text) return this.webOff ? { key: ++this.keys, text: t("hub.refused.web"), kind: "answer", ...web } : null;
     // O texto cortado com "…" acaba antes delas: um rótulo cortado leva só o pedaço que aparece.
     const shown = text.endsWith("…") && !plain.slice(lead).startsWith(text) ? text.length - 1 : text.length;
     const links = this.saidLinks.length
@@ -499,7 +519,7 @@ export class BubbleFeed {
           .map((l) => ({ from: l.from - lead, to: Math.min(l.to - lead, shown), path: l.path }))
           .filter((l) => l.from >= 0 && l.from < shown)
       : [];
-    return { key: ++this.keys, text, kind: "answer", ...(links.length ? { links } : {}) };
+    return { key: ++this.keys, text, kind: "answer", ...(links.length ? { links } : {}), ...web };
   }
 
   private reset(id: string): void {
@@ -519,6 +539,7 @@ export class BubbleFeed {
     this.dismissed = false;
     this.announced = null;
     this.outLine = null;
+    this.webOff = false;
     this.afterWarning = null;
     this.warnUntil = 0;
   }

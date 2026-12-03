@@ -10,7 +10,8 @@
 //   servidores MCP) e sem as ferramentas que mexem no Mac. Ele só conversa e, com `kiwiTools`, lê o cofre pelas
 //   ferramentas do Kiwi (spec #7496);
 // - **erros claros** (`errors.ts`), e nenhum pedido de permissão aceito, menos o das ferramentas do Kiwi (spec #7496):
-//   com `kiwiTools`, o agente recebe o servidor MCP do Kiwi e só as ferramentas dele são permitidas.
+//   com `kiwiTools`, o agente recebe o servidor MCP do Kiwi e só as ferramentas dele são permitidas. Os servidores MCP
+//   do terminal que a pessoa ligou em Ajustes (spec #104, L5, `terminalMcp`) também passam, cada um pelo nome.
 //
 // Nada liga sozinho: o host só abre o agente quando alguém chama `start()`.
 
@@ -31,6 +32,7 @@ import type {
 } from "@agentclientprotocol/sdk";
 
 import { AgentError, classifyAgentError } from "./errors.ts";
+import { mcpPrefix } from "./terminal-mcp.ts";
 import type { AgentKind } from "./kinds.ts";
 import type { TextKey } from "../shared/i18n/index.ts";
 
@@ -168,6 +170,25 @@ export interface AgentHostOptions {
    */
   webTools?: () => boolean;
   /**
+   * A web do Gemini e do `agy` (spec #104, L2), pelo tipo do ACP: eles não mandam o nome de uma ferramenta embutida no
+   * pedido de permissão, só o título e o tipo (`acpSession.ts` do Gemini CLI). O Kiwi tira deles toda embutida, menos a
+   * web com o interruptor ligado (`GEMINI_WEB_RULES`, `agyAgentFile`): um pedido sem o `_meta` do MCP e sem o `name`, de
+   * um tipo daqui (e, quando a regra pede, com o título da web), é a ferramenta de web dele. Só o `geminiHost` passa
+   * (`GEMINI_WEB_KINDS`, `AGY_WEB_KINDS`).
+   */
+  webKinds?: readonly WebKind[];
+  /**
+   * Os servidores MCP do terminal que a pessoa ligou (spec #104, L5): os nomes ligados agora, consultados ao abrir a
+   * sessão e a cada pedido de permissão. Um pedido de `mcp__<servidor>__…` passa só se o servidor estava ligado ao abrir
+   * a sessão e continua ligado; os outros continuam recusados. Sem a opção, nada muda.
+   */
+  terminalMcp?: () => readonly string[];
+  /**
+   * As definições inteiras dos servidores ligados, para o `mcpServers` do `session/new` (só o Claude Code, que abre com
+   * o `strictMcpConfig`; o Gemini e o `agy` leem a própria configuração). Lidas na hora, em memória (`terminal-mcp.ts`).
+   */
+  terminalServers?: (names: readonly string[], caps: { http?: boolean; sse?: boolean }) => McpServer[];
+  /**
    * O agente fechou sozinho (caiu), e não pelo `stop()`. O serviço fecha junto o servidor de ferramentas daquela
    * abertura (revisão do T8956).
    */
@@ -205,6 +226,8 @@ export class AgentHost {
   private fresh = false;
   /** O `webTools()` da última abertura de sessão: com ele, as ferramentas de web estão no `tools` dela. */
   private openedWeb = false;
+  /** Os servidores do terminal ligados na última abertura de sessão (spec #104, L5). */
+  private openedMcp: readonly string[] = [];
   /** O `initialize` da conexão aberta: a sessão nova da janela (T13835) abre com as mesmas capacidades. */
   private init: InitializeResponse | null = null;
   private turn: Turn | null = null;
@@ -286,9 +309,9 @@ export class AgentHost {
     const app = client({ name: "kiwi-notes" })
       .onNotification("session/update", ({ params }) => this.onUpdate(params))
       .onRequest("session/request_permission", ({ params }) => {
-        const tool = toolName(params.toolCall as Record<string, unknown>);
+        const tool = toolName(params.toolCall as Record<string, unknown>, this.o.webKinds);
         const kiwi = this.o.kiwiTools;
-        if ((kiwi && tool.startsWith(kiwi.prefix)) || (isWebTool(tool) && this.o.webTools?.() === true)) {
+        if ((kiwi && tool.startsWith(kiwi.prefix)) || (isWebTool(tool) && this.o.webTools?.() === true) || this.terminalAllows(tool)) {
           const allow = params.options.find((o) => o.kind === "allow_once");
           if (allow) return { outcome: { outcome: "selected", optionId: allow.optionId } } satisfies RequestPermissionResponse;
         }
@@ -348,6 +371,21 @@ export class AgentHost {
     return this.openedWeb;
   }
 
+  /** Os servidores do terminal da sessão aberta (spec #104, L5): os ligados quando ela abriu. */
+  get sessionMcp(): readonly string[] {
+    return this.openedMcp;
+  }
+
+  /**
+   * Uma ferramenta de um servidor do terminal que a pessoa ligou (spec #104, L5): ligado ao abrir a sessão e ainda
+   * ligado agora. O nome é o `mcp__<servidor>__<ferramenta>` (o Gemini vira o mesmo, pelo `toolName`).
+   */
+  private terminalAllows(tool: string): boolean {
+    if (!this.o.terminalMcp || !this.openedMcp.length) return false;
+    const now = this.o.terminalMcp();
+    return this.openedMcp.some((name) => tool.startsWith(mcpPrefix(name)) && now.includes(name));
+  }
+
   /** A sessão aberta é nova e vazia: nenhum pedido foi a ela (nem um `/usage`). */
   get sessionFresh(): boolean {
     return this.fresh && this.sessionId !== null;
@@ -382,15 +420,24 @@ export class AgentHost {
   private sessionBase(init: InitializeResponse): NewSessionRequest {
     const kiwi = this.o.kiwiTools;
     // O servidor do Kiwi vai pelo HTTP do MCP: só para um agente que diz saber (`mcpCapabilities.http`).
-    const mcpServers = kiwi && init.agentCapabilities?.mcpCapabilities?.http ? kiwi.servers() : [];
+    const mcpServers = kiwi && init.agentCapabilities?.mcpCapabilities?.http ? [...kiwi.servers()] : [];
+    const kiwiOn = mcpServers.length > 0;
     // Fora do interruptor, as ferramentas de web nem existem na sessão (revisão do T19300).
     this.openedWeb = this.o.webTools?.() === true;
+    // Os servidores do terminal ligados (spec #104, L5): o Claude Code recebe as definições; os outros, só os nomes
+    // (pelos argumentos e pelos arquivos com que abriram).
+    this.openedMcp = [...(this.o.terminalMcp?.() ?? [])];
+    const caps = init.agentCapabilities?.mcpCapabilities ?? {};
+    const terminal = this.openedMcp.length && this.kind === "claude" ? (this.o.terminalServers?.(this.openedMcp, caps) ?? []) : [];
+    // No Claude Code, valem só os que foram de fato (um http sem `mcpCapabilities.http` fica de fora).
+    if (this.kind === "claude") this.openedMcp = terminal.map((t) => t.name);
+    mcpServers.push(...terminal);
     const options = {
       ...structuredClone(LEAN_SESSION_OPTIONS),
       ...structuredClone(this.o.sessionOptions ?? {}),
       ...structuredClone(ISOLATION_META.claudeCode.options),
       ...(this.openedWeb ? { tools: [...WEB_TOOLS] as string[] } : {}),
-      ...(mcpServers.length && kiwi ? { allowedTools: [`${kiwi.prefix}*`] } : {}),
+      ...(kiwiOn && kiwi ? { allowedTools: [`${kiwi.prefix}*`] } : {}),
     };
     // O `_meta` é do adaptador do Claude Code. O Gemini não o lê, e o isolamento dele vem de como ele abre.
     if ((this.o.kind ?? "claude") !== "claude") return { cwd: this.workDir, mcpServers };
@@ -666,7 +713,7 @@ export class AgentHost {
         break;
       case "tool_call":
         (turn.runningTools ??= new Set()).add(u.toolCallId);
-        this.status(turn, { type: "status", status: "running", tool: toolName(u as unknown as Record<string, unknown>) });
+        this.status(turn, { type: "status", status: "running", tool: toolName(u as unknown as Record<string, unknown>, this.o.webKinds) });
         break;
       case "tool_call_update":
         if (u.status === "completed" || u.status === "failed") {
@@ -710,16 +757,43 @@ export class AgentHost {
   }
 }
 
-/** As ferramentas de web do Claude Code (spec #11908): buscar e ler uma página. */
+/** As ferramentas de web do Claude Code (spec #11908): buscar e ler uma página. Vão no `tools` da sessão dele. */
 export const WEB_TOOLS = ["WebSearch", "WebFetch"] as const;
-export const isWebTool = (tool: string) => (WEB_TOOLS as readonly string[]).includes(tool);
+/**
+ * Uma ferramenta de web reconhecida pelo pedido (spec #104, L2): o tipo do ACP e, quando o tipo é de outras ferramentas
+ * também, o começo do título.
+ */
+export interface WebKind {
+  kind: string;
+  tool: string;
+  title?: string;
+}
+/**
+ * As do Gemini (L2). No Gemini CLI 0.72.0, o tipo `search` é de 7 ferramentas (o ls, o grep, o glob, a lista do MCP, a
+ * das tarefas e a busca na web): só o tipo deixaria o interruptor liberar ler o disco (T557, revisão #745). A busca vai
+ * pelo título também, o `getDescription()` da `WebSearchTool`. Se uma versão nova trocar o título, a busca cai recusada
+ * e aparece no balão: falha fechada. O `fetch`, no 0.72.0, é só a `WebFetchTool`: o tipo basta.
+ */
+export const GEMINI_WEB_KINDS: readonly WebKind[] = [
+  { kind: "search", tool: "google_web_search", title: "Searching the web for: " },
+  { kind: "fetch", tool: "web_fetch" },
+];
+/**
+ * A do `agy` (L2): só a busca, `search_web` (harry #617); a leitura de página não existe na sessão dele. O formato do
+ * pedido dele não está na doc: o tipo sozinho se apoia no `tools: [search_web]` do agente (a primeira trava, que tira
+ * dele toda outra ferramenta embutida). É um risco que o teste do harry com o agy de verdade fecha.
+ */
+export const AGY_WEB_KINDS: readonly WebKind[] = [{ kind: "search", tool: "search_web" }];
+const ALL_WEB_TOOLS = new Set<string>([...WEB_TOOLS, ...[...GEMINI_WEB_KINDS, ...AGY_WEB_KINDS].map((k) => k.tool)]);
+/** Uma ferramenta de web de qualquer agente: o interruptor a libera, e o balão diz "web". */
+export const isWebTool = (tool: string) => ALL_WEB_TOOLS.has(tool);
 
 /**
- * O nome da ferramenta de um `tool_call`: o do Claude Code (`_meta.claudeCode.toolName`), o do Gemini (spec #24666:
- * `_meta["gemini-cli"].mcp`, o servidor e a ferramenta, que viram o mesmo `mcp__<servidor>__<ferramenta>` do Claude
- * Code), o título ou o tipo.
+ * O nome da ferramenta de um `tool_call` ou de um pedido de permissão: o do Claude Code (`_meta.claudeCode.toolName`),
+ * o `name` do ACP, o do Gemini (spec #24666: `_meta["gemini-cli"].mcp`, o servidor e a ferramenta, que viram o mesmo
+ * `mcp__<servidor>__<ferramenta>` do Claude Code), o título ou o tipo.
  */
-function toolName(call: Record<string, unknown>): string {
+function toolName(call: Record<string, unknown>, webKinds?: readonly WebKind[]): string {
   const meta = call._meta as { claudeCode?: { toolName?: unknown }; "gemini-cli"?: { mcp?: { server_name?: unknown; tool_name?: unknown } } } | undefined;
   const fromMeta = meta?.claudeCode?.toolName;
   if (typeof fromMeta === "string" && fromMeta) return fromMeta;
@@ -727,6 +801,14 @@ function toolName(call: Record<string, unknown>): string {
   if (typeof mcp?.server_name === "string" && mcp.server_name && typeof mcp.tool_name === "string" && mcp.tool_name) {
     return `mcp__${mcp.server_name}__${mcp.tool_name}`;
   }
+  // O `name` do ACP (`ToolCallUpdate.name`): é onde o adaptador 0.106.0 põe o nome de uma ferramenta embutida no pedido
+  // de permissão, sem o `_meta` (spec #104, T235). Sem ele, a `WebSearch` caía no título ("Search \"…\"") e era recusada.
+  // Vem depois do bloco do Gemini: se ele passar a mandar o `name` cru, as ferramentas do Kiwi seguem `mcp__kiwi__…`.
+  if (typeof call.name === "string" && call.name) return call.name;
+  // A web do Gemini e do `agy` (spec #104, L2): sem o nome, pelo tipo. O `_meta` do MCP já saiu acima (as do Kiwi).
+  const title = typeof call.title === "string" ? call.title : "";
+  const web = webKinds?.find((k) => k.kind === call.kind && (k.title === undefined || title.startsWith(k.title)));
+  if (web) return web.tool;
   if (typeof call.title === "string" && call.title) return call.title;
   if (typeof call.kind === "string" && call.kind) return call.kind;
   return "ferramenta";

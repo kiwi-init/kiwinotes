@@ -1315,3 +1315,107 @@ describe("o andamento e o [Parar] no overlay (spec #32534, Cena 2, T33177)", () 
     a.stop();
   });
 });
+
+// Spec #104, T235: a recusa de uma ferramenta e a web desligada também no balão do overlay, onde a pessoa fala com o
+// Kiwi pelo Control. O [Ligar a pesquisa na web] liga o "Pesquisar na web" e vira a frase de ligada.
+describe("a recusa e a web desligada no overlay (spec #104, T235)", () => {
+  const doneWith = (t: string, id = "r1"): AgentTurnEvent => ({ type: "done", id, stopReason: "end_turn", text: t }) as AgentTurnEvent;
+  const bubbles = (sent: CatOverlayCommand[]) => sent.filter((c) => c.type === "catOverlay.bubble" && !c.progress);
+  function talk(r: ReturnType<typeof rig>, id = "r1") {
+    r.cat.configure(true);
+    r.cat.voice({ phase: "listening", voz: 0 });
+    r.cat.voice({ phase: "processing" });
+    r.cat.turn(started(id));
+    r.cat.voice({ phase: "asked", text: "pesquisa a previsão do tempo", id });
+    r.take();
+  }
+  /** O rig com quem liga a web: guarda as chamadas e resolve quando o teste mandar. */
+  function rigWeb() {
+    const r = rig();
+    const calls: number[] = [];
+    let resolve: (() => void) | null = null;
+    (r.cat as unknown as { host: { webOn?: () => Promise<unknown> } }).host.webOn = () => {
+      calls.push(1);
+      return new Promise<void>((ok) => (resolve = ok));
+    };
+    return { ...r, calls, finish: () => resolve?.() };
+  }
+
+  test("a recusa de uma ferramenta é uma linha curta, que fica o tempo de leitura antes da resposta", () => {
+    const r = rig();
+    talk(r);
+    r.cat.turn({ type: "permission", id: "r1", tool: "Bash", decision: "denied" } as AgentTurnEvent);
+    const line = "Não posso usar o Terminal: o Kiwi Notes não deixa.";
+    expect(bubbles(r.take())).toEqual([{ type: "catOverlay.bubble", text: line, error: false }]);
+    r.cat.turn(doneWith("Não consegui rodar."));
+    expect(bubbles(r.take())).toEqual([]);
+    r.advance(readingMs(line));
+    expect(bubbles(r.take())).toEqual([{ type: "catOverlay.bubble", text: "Não consegui rodar.", error: false }]);
+  });
+
+  test("um pedido que não veio da fala não mostra a recusa por cima dos apps", () => {
+    const r = rig();
+    r.cat.configure(true);
+    r.cat.turn(started());
+    r.take();
+    r.cat.turn({ type: "permission", id: "r1", tool: "Bash", decision: "denied" } as AgentTurnEvent);
+    expect(bubbles(r.take())).toEqual([]);
+  });
+
+  test("o agente pediu a web desligada: a resposta leva o botão; o clique liga a web e troca o botão pela frase", async () => {
+    const r = rigWeb();
+    talk(r);
+    r.cat.turn({ type: "webOff", id: "r1" } as AgentTurnEvent);
+    r.cat.turn(doneWith("A pesquisa na web está desligada."));
+    expect(bubbles(r.take())).toEqual([{ type: "catOverlay.bubble", text: "A pesquisa na web está desligada.", error: false, web: "off" }]);
+    r.cat.turnOnWeb();
+    expect(r.calls).toHaveLength(1);
+    r.finish();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(bubbles(r.take())).toEqual([{ type: "catOverlay.bubble", text: "A pesquisa na web está desligada.", error: false, web: "on" }]);
+    // Ligada, um segundo clique não chama de novo.
+    r.cat.turnOnWeb();
+    expect(r.calls).toHaveLength(1);
+  });
+
+  test("a web recusada no pedido de permissão também dá o botão; sem o botão na tela, o clique não liga nada", () => {
+    const r = rigWeb();
+    talk(r);
+    r.cat.turnOnWeb();
+    expect(r.calls).toHaveLength(0);
+    r.cat.turn({ type: "permission", id: "r1", tool: "WebSearch", decision: "denied" } as AgentTurnEvent);
+    expect(bubbles(r.take())).toEqual([{ type: "catOverlay.bubble", text: "A pesquisa na web está desligada.", error: false }]);
+    r.cat.turn(doneWith("Não consegui buscar."));
+    r.advance(readingMs("A pesquisa na web está desligada."));
+    expect(bubbles(r.take())).toEqual([{ type: "catOverlay.bubble", text: "Não consegui buscar.", error: false, web: "off" }]);
+  });
+
+  test("a web do Gemini recusada também dá o botão: o interruptor a libera (L2, spec #104)", () => {
+    const r = rigWeb();
+    talk(r);
+    r.cat.turn({ type: "permission", id: "r1", tool: "google_web_search", decision: "denied" } as AgentTurnEvent);
+    const line = "A pesquisa na web está desligada.";
+    expect(bubbles(r.take())).toEqual([{ type: "catOverlay.bubble", text: line, error: false }]);
+    r.cat.turn(doneWith("Não consegui buscar."));
+    r.advance(readingMs(line));
+    expect(bubbles(r.take())).toEqual([{ type: "catOverlay.bubble", text: "Não consegui buscar.", error: false, web: "off" }]);
+    r.cat.turnOnWeb();
+    expect(r.calls).toHaveLength(1);
+  });
+
+  test("o pedido seguinte não herda o botão", () => {
+    const r = rig();
+    talk(r);
+    r.cat.turn({ type: "webOff", id: "r1" } as AgentTurnEvent);
+    r.cat.turn(doneWith("Desligada."));
+    r.take();
+    r.cat.voice({ phase: "listening", voz: 0 });
+    r.cat.voice({ phase: "processing" });
+    r.cat.turn(started("r2"));
+    r.cat.voice({ phase: "asked", text: "outra coisa", id: "r2" });
+    r.cat.turn(doneWith("Outra resposta.", "r2"));
+    const last = bubbles(r.take()).at(-1);
+    expect(last).toEqual({ type: "catOverlay.bubble", text: "Outra resposta.", error: false });
+  });
+});

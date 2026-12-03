@@ -86,7 +86,7 @@ interface Made {
   store: SettingsStore;
 }
 
-function make(o: { data?: string; reg?: FakeRegistry; idleMs?: number; model?: string; host?: (dir: string) => AgentHost; reader?: VaultReader; writer?: VaultWriter; doubtTimeoutMs?: number; now?: () => number; limitProbe?: { delayMs?: number; retryMs?: number; everyMs?: number }; window?: { maxTokens?: number; idleMs?: number }; env?: Record<string, string>; agy?: boolean; appLog?: (line: string) => void } = {}): Made {
+function make(o: { data?: string; reg?: FakeRegistry; idleMs?: number; model?: string; host?: (dir: string) => AgentHost; reader?: VaultReader; writer?: VaultWriter; doubtTimeoutMs?: number; now?: () => number; limitProbe?: { delayMs?: number; retryMs?: number; everyMs?: number }; window?: { maxTokens?: number; idleMs?: number }; env?: Record<string, string>; agy?: boolean; geminiHost?: boolean; appLog?: (line: string) => void; home?: string } = {}): Made {
   const data = o.data ?? tmp();
   const reg = o.reg ?? registry();
   const store = new SettingsStore(data);
@@ -110,17 +110,19 @@ function make(o: { data?: string; reg?: FakeRegistry; idleMs?: number; model?: s
     limitProbe: o.limitProbe ?? { delayMs: 3_600_000 },
     ...(o.window ? { window: o.window } : {}),
     gemini: () => (o.agy ? FAKE_AGY : FAKE_GEMINI),
-    openHost: async ({ kind, configOptions, kiwiTools, webTools, onExit }) =>
+    // Os servidores MCP do terminal (spec #104, L5): um HOME inventado; sem ele, um vazio (nunca o do Mac).
+    home: o.home ?? path.join(data, "home-vazio"),
+    openHost: async ({ kind, configOptions, kiwiTools, webTools, terminalMcp, terminalServers, onExit }) =>
       o.host?.(agentDir(data)) ??
       // O Antigravity (spec #25046): o `agy` falso pelo `geminiHost` de verdade, com os argumentos, o ambiente e o
-      // loginHelp que o app usa.
-      (o.agy && kind === "gemini"
+      // loginHelp que o app usa. O `gemini` falso também, com `geminiHost: true` (a regra do Kiwi, L2 do spec #104).
+      ((o.agy || o.geminiHost) && kind === "gemini"
         ? (
             await geminiHost({
               data,
-              program: FAKE_AGY,
+              program: o.agy ? FAKE_AGY : FAKE_GEMINI,
               env: { ...process.env, KIWI_FAKE_AGENT_LOG: logFile, ...(o.model ? { KIWI_FAKE_AGENT_MODEL: o.model } : {}), ...o.env },
-              host: { configOptions, onExit, ...(kiwiTools ? { kiwiTools } : {}), ...(webTools ? { webTools } : {}) },
+              host: { configOptions, onExit, ...(kiwiTools ? { kiwiTools } : {}), ...(webTools ? { webTools } : {}), ...(terminalMcp ? { terminalMcp } : {}) },
             })
           ).host
         : null) ??
@@ -133,6 +135,8 @@ function make(o: { data?: string; reg?: FakeRegistry; idleMs?: number; model?: s
         onExit,
         ...(kiwiTools ? { kiwiTools } : {}),
         ...(webTools ? { webTools } : {}),
+        ...(terminalMcp ? { terminalMcp } : {}),
+        ...(terminalServers ? { terminalServers } : {}),
         // O Gemini é o mesmo agente falso com o jeito dele (T24671): o initialize, o login e as ferramentas do Gemini CLI.
         env: { ...process.env, KIWI_FAKE_AGENT_LOG: logFile, ...(o.model ? { KIWI_FAKE_AGENT_MODEL: o.model } : {}), ...(kind === "gemini" ? { KIWI_FAKE_AGENT_FLAVOR: "gemini" } : {}), ...o.env },
       }),
@@ -1013,29 +1017,78 @@ function memoryWriter(notes: Record<string, string>): VaultWriter {
 }
 
 describe("Pesquisar na web (spec #11908)", () => {
-  test("ligado por padrão (spec #19273); desligado, o Kiwi nega a busca do agente; ligado de novo, libera já no próximo pedido, e o status diz web", async () => {
-    const m = make();
+  test("ligado por padrão (spec #19273); desligado, o agente pede a web ao Kiwi e o balão oferece ligar (spec #104); ligado de novo, a busca passa já no próximo pedido, e o status diz web", async () => {
+    // Com as ferramentas do Kiwi (o leitor): é por elas que o agente pede a web.
+    const m = make({ reader: memoryReader({ ...NOTES }) });
     await readyNow(m);
     expect((await m.svc.status()).webSearch).toBe(true);
     // A escolha fica gravada com a marca: desligar continua desligado depois de reler as configurações.
     expect((await m.svc.configure({ webSearch: false })).webSearch).toBe(false);
     expect((await m.svc.status()).webSearch).toBe(false);
+    // Desligado, a sessão não tem a busca: o agente pede a web ao Kiwi (`kiwi web`), e o balão ganha o aviso, uma vez.
     const off = await askAndWait(m, "/web documentação do ORBITweb");
-    expect(off.at(-1)).toMatchObject({ type: "done", text: "web negada: a busca não aconteceu." });
-    expect(off).toContainEqual(expect.objectContaining({ type: "permission", tool: "WebSearch", decision: "denied" }));
+    expect(off.at(-1)).toMatchObject({ type: "done", text: "A pesquisa na web está desligada. Dá para ligar no botão do balão." });
+    expect(off.filter((e) => e.type === "webOff")).toHaveLength(1);
+    expect(off.some((e) => e.type === "permission")).toBe(false);
     expect(off.some((e) => e.type === "status" && (e as { tool?: string }).tool === "web")).toBe(false);
-    // Ligado: sem reabrir o agente, o próximo pedido de permissão já vale.
+    // A segunda trava: um agente que pede a busca mesmo sem ela na sessão é recusado no pedido de permissão.
+    const forced = await askAndWait(m, "/web! documentação do ORBITweb");
+    expect(forced.at(-1)).toMatchObject({ type: "done", text: "web negada: a busca não aconteceu." });
+    expect(forced).toContainEqual(expect.objectContaining({ type: "permission", tool: "WebSearch", decision: "denied" }));
+    // Ligado: o próximo pedido abre a sessão com a busca, e o pedido de permissão do formato do adaptador passa.
     expect((await m.svc.configure({ webSearch: true })).webSearch).toBe(true);
     const on = await askAndWait(m, "/web documentação do ORBITweb");
     expect(on.at(-1)).toMatchObject({ type: "done", text: "busquei na web: documentação do ORBITweb" });
     expect(on).toContainEqual(expect.objectContaining({ type: "status", status: "running", tool: "web" }));
-    expect(on.some((e) => e.type === "permission")).toBe(false);
+    expect(on.some((e) => e.type === "permission" || e.type === "webOff")).toBe(false);
     // O nome cru da ferramenta do agente nunca chega à tela.
     expect(on.some((e) => e.type === "status" && (e as { tool?: string }).tool === "WebSearch")).toBe(false);
-    // Desligado de novo: negado de novo.
+    // Desligado de novo: o aviso de novo.
     await m.svc.configure({ webSearch: false });
-    expect((await askAndWait(m, "/web outra busca")).at(-1)).toMatchObject({ text: "web negada: a busca não aconteceu." });
+    expect((await askAndWait(m, "/web outra busca")).filter((e) => e.type === "webOff")).toHaveLength(1);
   });
+
+  // L2 (spec #104, harry #529): o Gemini e o Antigravity buscam pelo mesmo interruptor. Ligado, a regra do Gemini libera
+  // a busca do Google e a leitura de página, e o agente do `agy` ganha a `search_web` (harry #617); os dois pedem a
+  // permissão ao Kiwi, que confere o interruptor de novo. Desligado, elas somem, e o pedido de web vira o aviso com o
+  // botão. Trocar o interruptor reabre o programa, que só lê a regra ao abrir.
+  for (const agy of [false, true]) {
+    const who = agy ? "o Antigravity" : "o Gemini";
+    test(`${who} busca na web pelo interruptor: ligado, pesquisa; desligado, o aviso com o botão; trocar reabre com a regra nova`, async () => {
+      const m = make({ reader: memoryReader({ ...NOTES }), ...(agy ? { agy: true } : { geminiHost: true }) });
+      await readyNow(m);
+      await m.svc.configure({ kind: "gemini" });
+      const rule = () =>
+        readFileSync(agy ? path.join(agentDir(m.data), "work", ".agents", "agents", "kiwi.md") : path.join(agentDir(m.data), "gemini-policy", "kiwi.toml"), "utf8");
+      const webTool = agy ? "search_web" : "google_web_search";
+      const opens = () => m.log().filter((l) => l.method === "argv").length;
+      // Ligado (o padrão): a regra tem a web, e a busca passa pelo pedido de permissão.
+      const on = await askAndWait(m, "/web documentação do ORBITweb");
+      expect(on.at(-1)).toMatchObject({ type: "done", text: "busquei na web: documentação do ORBITweb" });
+      expect(on).toContainEqual(expect.objectContaining({ type: "status", status: "running", tool: "web" }));
+      expect(on.some((e) => e.type === "permission" || e.type === "webOff")).toBe(false);
+      expect(rule()).toContain(webTool);
+      const opened = opens();
+      // Desligado: o pedido seguinte reabre o programa com a regra sem a web, e o agente pede a web ao Kiwi.
+      await m.svc.configure({ webSearch: false });
+      const off = await askAndWait(m, "/web documentação do ORBITweb");
+      expect(off.at(-1)).toMatchObject({ type: "done", text: "A pesquisa na web está desligada. Dá para ligar no botão do balão." });
+      expect(off.filter((e) => e.type === "webOff")).toHaveLength(1);
+      expect(opens()).toBe(opened + 1);
+      expect(rule()).not.toContain(webTool);
+      // A segunda trava: uma busca pedida mesmo sem a regra é recusada pelo Kiwi, e o balão a vê como web desligada.
+      const forced = await askAndWait(m, "/web! documentação do ORBITweb");
+      expect(forced.at(-1)).toMatchObject({ type: "done", text: "web negada: a busca não aconteceu." });
+      expect(forced).toContainEqual(expect.objectContaining({ type: "permission", tool: webTool, decision: "denied" }));
+      // Sem troca, o mesmo programa.
+      expect(opens()).toBe(opened + 1);
+      // Ligado de novo: reabre, e a busca passa.
+      await m.svc.configure({ webSearch: true });
+      const again = await askAndWait(m, "/web outra busca");
+      expect(again.at(-1)).toMatchObject({ type: "done", text: "busquei na web: outra busca" });
+      expect(opens()).toBe(opened + 2);
+    });
+  }
 
   test("desligado por construção (revisão do T19300): a sessão abre sem as ferramentas de web, e trocar o interruptor reabre a sessão no pedido seguinte", async () => {
     const m = make();
@@ -3224,9 +3277,11 @@ describe("dois agentes (spec #24666)", () => {
     expect(s.gemini).not.toHaveProperty("loginKnown");
   });
 
-  test("o Kiwi nunca lê o ~/.gemini: o estado, o pedido e a troca, com as leituras do processo vigiadas", async () => {
+  test("o Kiwi nunca lê o ~/.gemini, menos o arquivo dos servidores MCP: o estado, o pedido e a troca, com as leituras do processo vigiadas", async () => {
     // O agente (o processo filho) pode ler o que é dele, numa casa falsa; o Kiwi, não. A vigia olha qualquer caminho
-    // com ".gemini", seja qual for a casa: o `os.homedir()` do Bun não segue o HOME trocado depois de abrir.
+    // com ".gemini", seja qual for a casa: o `os.homedir()` do Bun não segue o HOME trocado depois de abrir. A única
+    // exceção é a lista dos servidores MCP do terminal (spec #104, L5): o `mcp_config.json` do `agy` e o `settings.json`
+    // do `gemini`, só leitura. O login (`oauth_creds.json`) e o resto da pasta, nunca.
     const home = tmp();
     mkdirSync(path.join(home, ".gemini"));
     writeFileSync(path.join(home, ".gemini", "oauth_creds.json"), JSON.stringify({ token: "exemplo" }));
@@ -3249,11 +3304,13 @@ describe("dois agentes (spec #24666)", () => {
       await m.svc.configure({ kind: "claude" });
       await m.svc.configure({ kind: "gemini" });
       await m.svc.status(true);
-      expect(touched()).toEqual([]);
+      const mcpFiles = /\.gemini\/(config\/mcp_config\.json|settings\.json)$/;
+      expect(touched().filter((p) => !mcpFiles.test(p))).toEqual([]);
+      expect(touched().length).toBeGreaterThan(0);
       // A vigia pega mesmo, pelos dois caminhos.
       fs.existsSync(path.join(home, ".gemini"));
       require("node:fs").readFileSync(path.join(home, ".gemini", "oauth_creds.json"));
-      expect(touched()).toHaveLength(2);
+      expect(touched().filter((p) => !mcpFiles.test(p))).toHaveLength(2);
     } finally {
       for (const s of watched) s.mockRestore();
     }
@@ -3513,5 +3570,97 @@ describe("de onde veio o pedido (T35285)", () => {
     const cat = await askAndWait(m, "oi de novo");
     expect(cat.every((e) => !("origin" in e))).toBe(true);
     expect(cat.every((e) => turnInCorner(e))).toBe(true);
+  });
+});
+
+describe("os servidores MCP do terminal (spec #104, L5)", () => {
+  /** Um HOME inventado com um servidor de cada tipo no Claude Code e no Antigravity, com valores que nunca podem sair. */
+  function home(): string {
+    const h = tmp();
+    const put = (file: string, v: unknown) => {
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, JSON.stringify(v));
+    };
+    put(path.join(h, ".claude.json"), {
+      mcpServers: {
+        "notas-x": { command: "/opt/exemplo/bin/servidor-notas", env: { TOKEN_EXEMPLO: "valor-secreto-inventado-1" } },
+        "tarefas-y": { type: "http", url: "https://exemplo.invalid/mcp", headers: { "X-Exemplo": "valor-secreto-inventado-2" } },
+      },
+    });
+    put(path.join(h, ".gemini", "config", "mcp_config.json"), {
+      mcpServers: { "notas-a": { command: "/opt/exemplo/bin/servidor-notas", env: { TOKEN_EXEMPLO: "valor-secreto-inventado-1" } } },
+    });
+    return h;
+  }
+  const SECRETS = ["valor-secreto-inventado", "exemplo.invalid", "/opt/exemplo"];
+
+  test("de fábrica: a lista com todos desligados, só o nome e o tipo, e nada a mais no session/new", async () => {
+    const appLog: string[] = [];
+    const m = make({ home: home(), appLog: (l) => appLog.push(l) });
+    const s = await m.svc.status(true);
+    expect(s.terminalMcp).toEqual({
+      source: "claude",
+      servers: [
+        { name: "notas-x", transport: "stdio", on: false },
+        { name: "tarefas-y", transport: "http", on: false },
+      ],
+    });
+    await readyNow(m);
+    expect((await askAndWait(m, "/permissao-mcp notas-x")).at(-1)).toMatchObject({ type: "done", text: "permissão: reject" });
+    expect((opened(m)[0]!.params as { mcpServers: unknown[] }).mcpServers).toEqual([]);
+    const all = JSON.stringify(m.statuses) + JSON.stringify(m.turns) + appLog.join("\n") + JSON.stringify(await m.store.load());
+    for (const secret of SECRETS) expect(all).not.toContain(secret);
+  });
+
+  test("ligar um: grava só o nome, fecha o programa, e o próximo pedido abre com ele; desligar volta ao de hoje", async () => {
+    const appLog: string[] = [];
+    const m = make({ home: home(), appLog: (l) => appLog.push(l) });
+    await readyNow(m);
+    await askAndWait(m, "oi");
+    const first = m.pid();
+    let s = await m.svc.configure({ terminalMcp: { name: "notas-x", on: true } });
+    expect(s.terminalMcp.servers).toContainEqual({ name: "notas-x", transport: "stdio", on: true });
+    expect((await m.store.load()).agent.terminalMcp).toEqual({ claude: ["notas-x"] });
+    expect(s.program).toBe("closed");
+    expect(alive(first)).toBe(false);
+    expect((await askAndWait(m, "/permissao-mcp notas-x")).at(-1)).toMatchObject({ type: "done", text: "permissão: allow" });
+    expect((await askAndWait(m, "/permissao-mcp tarefas-y")).at(-1)).toMatchObject({ type: "done", text: "permissão: reject" });
+    const servers = (opened(m).at(-1)!.params as { mcpServers: { name: string }[] }).mcpServers;
+    expect(servers.map((x) => x.name)).toEqual(["notas-x"]);
+    // Os segredos vão ao agente (o session/new do falso), e a nenhum outro lugar: nem ao estado, nem ao log, nem aos ajustes.
+    const shown = JSON.stringify(m.statuses) + JSON.stringify(m.turns) + appLog.join("\n") + JSON.stringify(await m.store.load());
+    for (const secret of SECRETS) expect(shown).not.toContain(secret);
+    expect(appLog.some((l) => l.includes("servidores MCP do terminal ligados: 1"))).toBe(true);
+    s = await m.svc.configure({ terminalMcp: { name: "notas-x", on: false } });
+    expect(s.terminalMcp.servers.every((x) => !x.on)).toBe(true);
+    expect((await askAndWait(m, "/permissao-mcp notas-x")).at(-1)).toMatchObject({ type: "done", text: "permissão: reject" });
+    expect((opened(m).at(-1)!.params as { mcpServers: unknown[] }).mcpServers).toEqual([]);
+  });
+
+  test("um nome inválido é recusado, e um que saiu do terminal não vai ao agente", async () => {
+    const h = home();
+    const m = make({ home: h });
+    for (const name of ["a__b", "kiwi_", "a_"]) expect((await rejection(m.svc.configure({ terminalMcp: { name, on: true } }))).code).toBe("E_BAD_ARGS");
+    await m.svc.configure({ terminalMcp: { name: "notas-x", on: true } });
+    writeFileSync(path.join(h, ".claude.json"), JSON.stringify({ mcpServers: {} }));
+    await readyNow(m);
+    await askAndWait(m, "oi");
+    expect((opened(m)[0]!.params as { mcpServers: unknown[] }).mcpServers).toEqual([]);
+    expect((await m.svc.status(true)).terminalMcp.servers).toEqual([]);
+  });
+
+  test("Antigravity: a lista é a do agy, e o ligado vai no agente do Kiwi; a permissão passa pelo nome", async () => {
+    const m = make({ home: home(), agy: true });
+    await readyNow(m);
+    await m.svc.configure({ kind: "gemini" });
+    expect((await m.svc.status(true)).terminalMcp).toEqual({ source: "agy", servers: [{ name: "notas-a", transport: "stdio", on: false }] });
+    await askAndWait(m, "oi");
+    const agentFile = () => readFileSync(path.join(agentDir(m.data), "work", ".agents", "agents", "kiwi.md"), "utf8");
+    expect(agentFile()).toContain("mcpServers: []\n");
+    await m.svc.configure({ terminalMcp: { name: "notas-a", on: true } });
+    expect((await m.store.load()).agent.terminalMcp).toEqual({ agy: ["notas-a"] });
+    expect((await askAndWait(m, "/permissao-mcp notas-a")).at(-1)).toMatchObject({ type: "done", text: "permissão: agy-allow" });
+    expect(agentFile()).toContain("mcpServers: [notas-a]\n");
+    expect((await askAndWait(m, "/permissao-mcp outro")).at(-1)).toMatchObject({ type: "done", text: "permissão: agy-deny" });
   });
 });

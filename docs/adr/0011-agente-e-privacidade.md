@@ -1,6 +1,6 @@
 # ADR 0011: o agente e a privacidade
 
-- Status: aceito (T8371, spec #7498, aprovado pelo harry em #8367). Emendado pelo spec #31616 (T31627): o provedor de voz que a pessoa liga, com a chave dela no Keychain (harry #31007, #31616).
+- Status: aceito (T8371, spec #7498, aprovado pelo harry em #8367). Emendado pelo spec #31616 (T31627): o provedor de voz que a pessoa liga, com a chave dela no Keychain (harry #31007, #31616). Emendado pelo spec #104 (T560): os servidores MCP do terminal que a pessoa liga, um por um (harry #534).
 - Substitui a exceção do Claude Code no AGENTS.md (decisão #34).
 - Decisões do harry que entram aqui: #7496 e #7498 (só o agente escolhido faz o trabalho de IA), #4717 (o que o guardrail segura), #8357 (o guardrail na dúvida), #8360 (a proposta depois da reunião), #8368 (o adaptador ACP), #8373 (a regra da Anthropic) e #31007/#31616 (a voz do Kiwi por um provedor que a pessoa liga).
 - Código: nenhum ainda. A ligação com o agente e a tela abaixo são do spec de Ajustes › Agente (Fase 1 do roadmap, no commit `2d5493a2` do repo antigo).
@@ -79,6 +79,18 @@ O Kiwi fala com a voz local (ADR 0014). Ligada pela pessoa, a fala pode sair por
 - **Se falhar** (sem chave, chave errada, sem crédito, sem rede, voz indisponível e, no Google, a API não ativada ou o projeto sem faturamento), o Kiwi fala com a voz local daquela vez.
 - **Um provedor novo** segue a mesma regra: desligado por padrão, só a fala, a chave da pessoa no Keychain, o filtro antes de sair.
 
+## Os servidores MCP do terminal que a pessoa liga (emenda, spec #104, L5)
+A pessoa pode já usar servidores MCP no terminal, com o próprio agente (um que lê o calendário, outro que fala com um serviço do trabalho). Até o spec #104, o agente do Kiwi não via nenhum: só o servidor do próprio Kiwi (ADR 0012). Agora a pessoa escolhe, em Ajustes › Agente, quais deles o agente do Kiwi pode usar (harry #534).
+
+- **Vem desligado, um por um.** A lista mostra os servidores da configuração do agente escolhido (o `~/.claude.json` do Claude Code, o `~/.gemini/settings.json` do Gemini CLI ou o `~/.gemini/config/mcp_config.json` do Antigravity), cada um com um interruptor. Sem ligar nenhum, nada muda: o agente só vê o servidor do Kiwi. Não há "ligar todos".
+- **O Kiwi só lê a configuração, e nunca escreve nela.** Da leitura, a tela, o log e os ajustes do Kiwi ficam só com o nome do servidor, o tipo (um programa no Mac ou um serviço na rede) e de onde veio. O comando, a URL, o `env` e os headers (onde costumam estar os tokens) nunca vão à tela, ao log nem ao `settings.json`: o Kiwi guarda só o nome e o liga/desliga.
+- **O que vai ao agente, com um servidor ligado:**
+  - no Claude Code, que abre isolado (`strictMcpConfig` e `settingSources: []`, ADR 0012), o Kiwi lê a definição inteira do servidor na hora de abrir a sessão e a manda no `mcpServers` dela, em memória, como faz com o servidor do Kiwi. O isolamento continua: nenhum hook, regra ou outro servidor do terminal entra;
+  - no Gemini CLI, o nome entra no `--allowed-mcp-server-names` e na regra de administrador do Kiwi; no Antigravity, no `mcpServers` do agente do Kiwi. Os dois leem a definição da própria configuração.
+- **A permissão continua no Kiwi.** O host aceita o pedido de uma ferramenta do servidor ligado (`mcp__<servidor>__…`) e recusa o de todo o resto, como antes. Desligar um servidor recusa as ferramentas dele já no pedido seguinte, e o programa do agente reabre sem ele.
+- **O aviso na tela:** esses servidores ficam **fora do filtro de segredos e do desfazer do Kiwi**. O que o agente manda a eles e o que eles devolvem não passa pelo guardrail, e o que eles mudam não vai para as Versões nem para a Atividade: cada servidor tem os próprios dados e ações, e quem responde por eles é quem os configurou.
+- **Quem fala com o servidor é o agente,** com a configuração e as credenciais da pessoa, como no terminal. O Kiwi não abre nenhum servidor nem chama a rede por eles.
+
 ## Consequências
 - **O AGENTS.md usa a regra nova** na seção de Privacidade, no lugar da exceção do Claude Code. A lista do que o app baixa ganha o adaptador ACP.
 - **Os testes usam um agente falso.** Nenhum agente do time liga o agente de verdade nem usa a assinatura do harry. O agente de verdade, só o harry testa, e quem pede é o lead.
@@ -87,4 +99,5 @@ O Kiwi fala com a voz local (ADR 0014). Ligada pela pessoa, a fala pode sair por
 - **Um agente novo** (Codex, Gemini, OpenCode) segue a mesma regra: o login é dele, e a tela mostra o nome e a empresa dele.
 - **Um risco anotado:** a documentação do Claude Code avisa que o uso por programas pode passar a pedir uma chave paga por uso, em vez da assinatura. Se isso acontecer, a regra continua: a chave fica no programa do agente, e o Kiwi não a guarda.
 - **Com a emenda do spec #31616,** "tudo é local" ganha uma segunda exceção, que a pessoa também liga: o provedor de voz. O AGENTS.md diz isso na seção de Privacidade. Os textos de "100% local" dos Ajustes e do Sobre continuam verdadeiros com o provedor desligado; ligado, a tela de Ajustes › Agente › Voz mostra o aviso.
+- **Com a emenda do spec #104,** um servidor MCP do terminal ligado pela pessoa é outro caminho para fora do Kiwi, fora do filtro e do desfazer. Por isso ele vem desligado e é escolhido um por um, com o aviso na tela. Os testes usam configurações inventadas num HOME temporário e o agente falso; nenhum lê o HOME de verdade.
 - **Os testes do provedor usam um servidor falso e um Keychain falso.** Nenhum agente usa a chave do harry; o teste real é dele, pedido pelo lead.

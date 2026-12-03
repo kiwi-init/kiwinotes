@@ -416,6 +416,7 @@ export async function startHeadless(o: HeadlessOptions): Promise<{ stop(): Promi
           onTouch: (fn) => session.sidecar.on("catOverlay.touch", () => fn()),
           onClose: (fn) => session.sidecar.on("catOverlay.close", () => fn()),
           onOpenPath: (fn) => session.sidecar.on("catOverlay.openPath", (e) => fn(e.path)),
+          onWebOn: (fn) => session.sidecar.on("catOverlay.webOn", () => fn()),
         }
       : { send: async (c) => (event("catOverlay.command", c), { ok: true }), onReady: () => () => {} },
     openPath: async (p) => capabilities["notes.openPath"]({ path: p }),
