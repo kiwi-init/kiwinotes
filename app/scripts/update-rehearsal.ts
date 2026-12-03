@@ -26,7 +26,7 @@
 //   bun scripts/update-rehearsal.ts stamp 2026.11.18-ensaio package.json  # a mesma versão no package.json do build
 
 import { spawnSync } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import path from "node:path";
@@ -129,35 +129,6 @@ export function prepareRequest(o: { local: LocalInfo; manifest: Manifest; channe
       app_bundle_path: o.appBundle,
     },
   };
-}
-
-/**
- * O canal do Mac do harry na #559: um registro preparado (o 2) da versão anterior, com a receita no lugar, mas sem a
- * pasta preparada (`<app>.prepared-<hash>`), apagada à mão. O helper (`--prepare-update`) tenta abri-la e sai com
- * `FileNotFound`, antes de baixar. Devolve o hash do registro.
- */
-export function seedOrphanedRecord(o: { channelRoot: string; appBundle: string; installed: { identifier: string; channel: string; version: string } }): string {
-  const hash = randomBytes(6).toString("hex");
-  const dir = path.join(o.channelRoot, "self-extraction");
-  mkdirSync(dir, { recursive: true });
-  const recipe = path.join(dir, `${hash}.recipe.json`);
-  const body = JSON.stringify({ schema_version: 1, hash, entries: [] });
-  writeFileSync(recipe, body);
-  const record = {
-    schema_version: 2,
-    identifier: o.installed.identifier,
-    channel: o.installed.channel,
-    version: o.installed.version,
-    hash,
-    platform: PLATFORM,
-    arch: ARCH,
-    artifact_file: `${CHANNEL}-${PLATFORM}-${ARCH}-KiwiNotes.app.tar.zst`,
-    staging_path: `${o.appBundle}.prepared-${hash}`,
-    recipe_path: recipe,
-    recipe_sha256: createHash("sha256").update(body).digest("hex"),
-  };
-  writeFileSync(path.join(dir, ".electrobun-prepared-update.json"), JSON.stringify(record));
-  return hash;
 }
 
 /** Os caminhos de fora do ensaio que não podem mudar: o Application Support do app e os `Kiwi Notes.app*` de /Applications. */
@@ -286,6 +257,21 @@ function openApp(source: string, dir: string): string {
   return app;
 }
 
+/**
+ * Uma versão de ensaio no feed: a árvore de `source` com outra versão e outro hash, assinada ad hoc e empacotada como o
+ * release (`release.ts` → `signing.ts`: ustar, sem os atributos do macOS).
+ */
+function deriveVersion(source: string, stage: string, installed: LocalInfo, feed: string): Manifest {
+  const appB = openApp(source, stage);
+  const version = rehearsalVersion(installed.version);
+  const hash = rehearsalHash();
+  writeFileSync(path.join(appB, "Contents", "Resources", "version.json"), JSON.stringify({ ...installed, version, hash }));
+  must("codesign", ["--force", "--deep", "--sign", "-", appB], "assinar ad hoc a versão de ensaio");
+  const manifest: Manifest = { schemaVersion: 1, identifier: installed.identifier, channel: installed.channel, version, hash, platform: PLATFORM, arch: ARCH, artifact: { file: `${CHANNEL}-${PLATFORM}-${ARCH}-KiwiNotes.app.tar.zst` } };
+  pack(stage, [APP], path.join(feed, manifest.artifact.file));
+  return manifest;
+}
+
 /** A última versão publicada (o `latest`), o tar.zst que o app instalado de verdade tem. */
 function downloadLatest(dir: string, repo: string): string {
   mkdirSync(dir, { recursive: true });
@@ -378,18 +364,24 @@ async function main(): Promise<void> {
     writeFileSync(versionFile, JSON.stringify({ ...vA, baseUrl }));
     say(`instalada: ${vA.version} (${vA.hash}), de ${args.from === "latest" ? `latest de ${args.repo}` : args.from}`);
 
+    // 1b. O registro órfão (#559), o estado do Mac do harry: uma versão anterior preparada de verdade pelo helper, e a
+    // pasta preparada dela apagada à mão. Ficam o registro e a receita, que apontam para a pasta que sumiu.
+    if (args.orphan) {
+      const prev = deriveVersion(fromSource, path.join(work, "orphan"), vA, feed);
+      writeFileSync(path.join(feed, `${CHANNEL}-${PLATFORM}-${ARCH}-update.json`), JSON.stringify(prev));
+      const earlier = new RehearsalUpdater({ installed: { ...vA, baseUrl }, channelRoot, appBundle: appA, helper, home, log: say });
+      await earlier.checkForUpdate();
+      await earlier.downloadUpdate();
+      const staged = preparedUpdate(channelRoot, prev.hash);
+      if (!earlier.updateInfo().updateReady || !staged) throw new Error("ensaio: a preparação anterior, a do registro órfão, falhou");
+      rmSync(staged, { recursive: true, force: true });
+      say(`canal com um registro preparado órfão (${prev.hash}): a receita no lugar, a pasta preparada apagada${args.orphan === "no-fix" ? "; sem o conserto" : ""}`);
+    }
+
     // 2. A versão nova no feed: o out/ do release.ts, ou a mesma árvore com outra versão, assinada ad hoc.
     let manifest: Manifest;
     if (args.to === "derive") {
-      const stage = path.join(work, "derive");
-      const appB = openApp(fromSource, stage);
-      const version = rehearsalVersion(vA.version);
-      const hash = rehearsalHash();
-      writeFileSync(path.join(appB, "Contents", "Resources", "version.json"), JSON.stringify({ ...vA, version, hash }));
-      must("codesign", ["--force", "--deep", "--sign", "-", appB], "assinar ad hoc a versão de ensaio");
-      manifest = { schemaVersion: 1, identifier: vA.identifier, channel: vA.channel, version, hash, platform: PLATFORM, arch: ARCH, artifact: { file: `${CHANNEL}-${PLATFORM}-${ARCH}-KiwiNotes.app.tar.zst` } };
-      // O mesmo empacotamento do release (`release.ts` → `signing.ts`): ustar, sem os atributos do macOS.
-      pack(stage, [APP], path.join(feed, manifest.artifact.file));
+      manifest = deriveVersion(fromSource, path.join(work, "derive"), vA, feed);
     } else {
       const out = path.resolve(args.to);
       const json = readdirSync(out).find((f) => f.endsWith("-update.json"));
@@ -400,12 +392,6 @@ async function main(): Promise<void> {
     }
     writeFileSync(path.join(feed, `${CHANNEL}-${PLATFORM}-${ARCH}-update.json`), JSON.stringify(manifest));
     say(`nova: ${manifest.version} (${manifest.hash}), no feed ${baseUrl}`);
-
-    // 2b. O registro órfão (#559), antes de checar: a pasta preparada de uma versão anterior que alguém apagou.
-    if (args.orphan) {
-      const orphan = seedOrphanedRecord({ channelRoot, appBundle: appA, installed: vA });
-      say(`canal com um registro preparado órfão (${orphan}): a receita no lugar, a pasta preparada apagada${args.orphan === "no-fix" ? "; sem o conserto" : ""}`);
-    }
 
     // O caso sem o conserto para depois do passo 3: o `break steps` pula a árvore, e o finally e o veredito seguem.
     steps: {

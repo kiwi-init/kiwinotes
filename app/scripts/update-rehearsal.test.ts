@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { compareVersions, discardOrphanedPrepared, type LocalInfo, preparedUpdate } from "../src/bun/updates.ts";
+import { compareVersions, type LocalInfo } from "../src/bun/updates.ts";
 import { tempDir } from "../test/tmp.ts";
 import { stampVersion } from "./update-feed.ts";
-import { applyAllowed, channelRootFor, type Manifest, prepareRequest, rehearsalHash, rehearsalVersion, seedOrphanedRecord, snapshot, snapshotDiff, stampRehearsalVersion } from "./update-rehearsal.ts";
+import { applyAllowed, channelRootFor, type Manifest, prepareRequest, rehearsalHash, rehearsalVersion, snapshot, snapshotDiff, stampRehearsalVersion } from "./update-rehearsal.ts";
 
 const LOCAL: LocalInfo = { identifier: "app.kiwinotes.desktop", channel: "stable", version: "2026.11.17", hash: "aaaa", baseUrl: "http://127.0.0.1:4000" };
 const MANIFEST: Manifest = {
@@ -76,28 +76,6 @@ describe("o ensaio do atualizador (T36714)", () => {
     expect(() => stampVersion(pkg, "v2026.11.18-ensaio")).toThrow("isn't vANO.MÊS.N");
     expect(() => stampVersion(pkg, "2026.11.18-ensaio")).toThrow("isn't vANO.MÊS.N");
     expect(stampVersion(pkg, "v2026.11.18")).toContain('"version": "2026.11.18"');
-  });
-
-  test("o registro órfão (#559): o do Mac do harry, com a receita e sem a pasta preparada; o conserto o tira", () => {
-    const home = tempDir("kn-ensaio-orfao-");
-    try {
-      const channelRoot = channelRootFor(home);
-      const appBundle = path.join(home, "Applications", "Kiwi Notes.app");
-      const hash = seedOrphanedRecord({ channelRoot, appBundle, installed: LOCAL });
-      // A regra do helper para o hash (`validHash`), a mesma do rehearsalHash.
-      expect(hash).toMatch(/^[a-z0-9]{1,13}$/);
-      const rec = JSON.parse(readFileSync(path.join(channelRoot, "self-extraction", ".electrobun-prepared-update.json"), "utf8"));
-      expect(rec).toMatchObject({ schema_version: 2, identifier: LOCAL.identifier, channel: LOCAL.channel, version: LOCAL.version, hash, platform: "macos", arch: "arm64" });
-      expect(rec.recipe_path).toBe(path.join(channelRoot, "self-extraction", `${hash}.recipe.json`));
-      expect(rec.recipe_sha256).toMatch(/^[a-f0-9]{64}$/);
-      // O registro tem a forma certa (o app o leria), mas a pasta dele não existe.
-      expect(preparedUpdate(channelRoot, hash)).toBe(`${appBundle}.prepared-${hash}`);
-      expect(existsSync(`${appBundle}.prepared-${hash}`)).toBe(false);
-      expect(discardOrphanedPrepared(channelRoot)).toEqual({ version: LOCAL.version, hash, why: "its prepared folder is gone" });
-      expect(readdirSync(path.join(channelRoot, "self-extraction"))).toEqual([]);
-    } finally {
-      rmSync(home, { recursive: true, force: true });
-    }
   });
 
   test("o --apply só no runner do CI: num Mac, ele reabriria o app na tela", () => {
