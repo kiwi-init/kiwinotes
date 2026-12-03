@@ -1,0 +1,107 @@
+{
+  "window": "hub",
+  "size": "900x1400",
+  "steps": [
+    {
+      "waitFor": ".kn-tab",
+      "name": "o hub abre"
+    },
+    {
+      "click": ".kn-tab:has-text('Configurações')"
+    },
+    {
+      "click": ".kn-prefs-item[data-topic=agent]",
+      "name": "o assunto agent"
+    },
+    {
+      "click": ".kn-prefs-topic[data-topic=agent] .kn-prefs-tab[data-tab=general]",
+      "name": "a aba Geral (spec #31754)"
+    },
+    {
+      "waitFor": ".kn-row:has(.kn-row-label:text-is('Servidores MCP do terminal'))",
+      "name": "a lista dos servidores MCP do terminal (spec #104, L5), com o agente pronto"
+    },
+    {
+      "expectText": ".kn-row:has(.kn-row-label:text-is('Servidores MCP do terminal')) .kn-row-hint",
+      "text": "configurou para o Claude Code (~/.claude.json)",
+      "name": "de onde vêm: a configuração do Claude Code"
+    },
+    {
+      "expectText": ".kn-row:has(.kn-row-label:text-is('Servidores MCP do terminal')) .kn-row-hint",
+      "text": "fora do filtro de segredos e do desfazer do Kiwi Notes",
+      "name": "o aviso: fora do filtro e do desfazer"
+    },
+    {
+      "expectText": ".kn-row:has(.kn-row-label:text-is('notas-exemplo')) .kn-row-hint",
+      "text": "Um programa no Mac (stdio)",
+      "name": "um servidor stdio, pelo nome e pelo tipo"
+    },
+    {
+      "expectText": ".kn-row:has(.kn-row-label:text-is('tarefas-exemplo')) .kn-row-hint",
+      "text": "Um serviço na rede (http)",
+      "name": "um servidor http, pelo nome e pelo tipo"
+    },
+    {
+      "expectCount": ".kn-row:is(:has(.kn-row-label:text-is('notas-exemplo')), :has(.kn-row-label:text-is('tarefas-exemplo'))) [role=switch][aria-checked=true]",
+      "count": 0,
+      "name": "todos desligados de fábrica"
+    },
+    {
+      "expectCount": ":text('valor-secreto-inventado')",
+      "count": 0,
+      "name": "nenhum valor do env nem dos headers na tela"
+    },
+    {
+      "expectCount": ":text('exemplo.invalid')",
+      "count": 0,
+      "name": "nem a URL"
+    },
+    {
+      "expectCount": ":text('/opt/exemplo')",
+      "count": 0,
+      "name": "nem o comando"
+    },
+    {
+      "click": ".kn-row:has(.kn-row-label:text-is('notas-exemplo')) [role=switch]",
+      "name": "liga o notas-exemplo"
+    },
+    {
+      "waitFor": ".kn-row:has(.kn-row-label:text-is('notas-exemplo')) [role=switch][aria-checked=true]",
+      "name": "ligado, depois de gravar"
+    },
+    {
+      "expectCount": ".kn-row:has(.kn-row-label:text-is('tarefas-exemplo')) [role=switch][aria-checked=true]",
+      "count": 0,
+      "name": "o outro continua desligado"
+    },
+    {
+      "invoke": "agent.status",
+      "args": {},
+      "name": "o estado diz o mesmo: só o notas-exemplo ligado",
+      "expect": {
+        "terminalMcp": {
+          "source": "claude",
+          "servers": [
+            {
+              "name": "notas-exemplo",
+              "transport": "stdio",
+              "on": true
+            },
+            {
+              "name": "tarefas-exemplo",
+              "transport": "http",
+              "on": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "wait": 400
+    },
+    {
+      "screenshot": "1-lista.png",
+      "selector": ".kn-section:has(.kn-row-label:text-is('Servidores MCP do terminal'))"
+    }
+  ]
+}

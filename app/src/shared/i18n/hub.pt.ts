@@ -311,6 +311,14 @@ export const ptHub = {
   "hub.step.answer": "Escrevendo a resposta",
   "hub.bubble.stop": "Parar",
   "hub.bubble.heard": "O que o Kiwi ouviu",
+  // A recusa no balão (spec #104, T235): o Kiwi Notes não deixou o agente usar uma ferramenta de fora.
+  "hub.refused.web": "A pesquisa na web está desligada.",
+  "hub.refused.shell": "Não posso usar o Terminal: o Kiwi Notes não deixa.",
+  "hub.refused.files": "Não posso mexer em arquivos fora das suas notas.",
+  "hub.refused.other": "Não posso usar essa ferramenta: o Kiwi Notes não deixa.",
+  // A web desligada (spec #104, T235): o botão no balão liga o "Pesquisar na web" de Ajustes › Agente.
+  "hub.web.turnOn": "Ligar a pesquisa na web",
+  "hub.web.turnedOn": "Pesquisa na web ligada. Peça de novo.",
   "uiUpdate.ready": "Nova aparência pronta",
   "uiUpdate.reload": "Recarregar",
   "uiUpdate.later": "Depois",

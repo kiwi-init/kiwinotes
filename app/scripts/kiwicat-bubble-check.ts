@@ -203,6 +203,29 @@ try {
     const semFala = (await p.textContent("#bubble-text"))!;
     assert.ok(!semFala.startsWith("Plano") && LONG.startsWith(semFala.replace(/…$/, "")), `sem fala, o começo do parágrafo: ${semFala}`);
     report.checks.push("the cat_speak summary shows closed with 'Ver mais', which opens the whole answer; without it, the summary skips the leading title");
+
+    // A web desligada (spec #104, T235): "off" põe o [Ligar a pesquisa na web] embaixo da resposta, e o clique manda o
+    // `webOn` ao helper; "on" troca o botão pela frase de ligada. Sem o campo, nenhum dos dois.
+    const DESLIGADA = "A pesquisa na web está desligada. Dá para ligar no botão do balão.";
+    await p.evaluate((t) => (window as any).kiwiOverlay.set({ visible: true, bubbleHover: true, bubble: { text: t, error: false, web: "off" } }), DESLIGADA);
+    await settle(p);
+    assert.equal(await p.isVisible("#bubble-web"), true, "o botão de ligar a web");
+    assert.equal(await p.textContent("#bubble-web"), "Ligar a pesquisa na web");
+    assert.equal(await p.isVisible("#bubble-web-on"), false);
+    await shot(p, `10-web-desligada-${theme}.png`, `Web desligada (${tema}): o [Ligar a pesquisa na web] embaixo da resposta`, width, height);
+    await p.evaluate(() => ((window as any).__posts.length = 0));
+    await p.click("#bubble-web");
+    assert.ok((await posts(p)).some((m) => (m as { webOn?: boolean }).webOn === true), "o clique manda o webOn ao helper");
+    await p.evaluate((t) => (window as any).kiwiOverlay.set({ bubble: { text: t, error: false, web: "on" } }), DESLIGADA);
+    await settle(p);
+    assert.equal(await p.isVisible("#bubble-web"), false);
+    assert.equal(await p.textContent("#bubble-web-on"), "Pesquisa na web ligada. Peça de novo.");
+    await shot(p, `11-web-ligada-${theme}.png`, `Ligada no botão (${tema}): a frase no lugar dele`, width, height);
+    await p.evaluate((t) => (window as any).kiwiOverlay.set({ bubble: { text: t, error: false } }), SHORT);
+    await settle(p);
+    assert.equal(await p.isVisible("#bubble-web"), false, "outra resposta, sem o botão");
+    assert.equal(await p.isVisible("#bubble-web-on"), false);
+    report.checks.push("web search off: the answer has the turn-on button, the click posts webOn to the helper, and 'on' swaps it for the turned-on sentence (spec #104)");
     await ctx.close();
   }
 

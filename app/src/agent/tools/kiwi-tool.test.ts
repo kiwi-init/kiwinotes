@@ -69,9 +69,9 @@ describe("a ferramenta única (T14563)", () => {
   });
 
   test("o erro ensina: diz o que vale", () => {
-    expect(errOf(() => resolveKiwiCall({ alvo: "A.md" }))).toBe("E_BAD_ARGS: falta o fazer: um de achar, ler, escrever, propor, lembrar, falar");
-    expect(errOf(() => resolveKiwiCall({ fazer: "apagar", alvo: "A.md" }))).toContain("use achar, ler, escrever, propor, lembrar");
-    expect(errOf(() => resolveKiwiCall({ fazer: "escrever", opcoes: { como: "apagar" } }))).toContain("acrescentar (padrão), trocar, trecho, mover, renomear, juntar, criar");
+    expect(errOf(() => resolveKiwiCall({ alvo: "A.md" }))).toBe("E_BAD_ARGS: falta o fazer: um de achar, ler, escrever, propor, lembrar, falar, web");
+    expect(errOf(() => resolveKiwiCall({ fazer: "destruir", alvo: "A.md" }))).toContain("use achar, ler, escrever, propor, lembrar");
+    expect(errOf(() => resolveKiwiCall({ fazer: "escrever", opcoes: { como: "destruir" } }))).toContain("acrescentar (padrão), trocar, trecho, mover, renomear, juntar, criar");
     expect(errOf(() => resolveKiwiCall({ fazer: "achar", texto: "x", opcoes: { como: "texto", extra: 1 } }))).toBe("E_BAD_ARGS: kiwi achar/texto não tem a opção extra; as opções dela: limite");
     expect(errOf(() => resolveKiwiCall({ fazer: "achar", alvo: "x", opcoes: { como: "reunioes" } }))).toContain("kiwi achar/reunioes não tem alvo");
     expect(errOf(() => resolveKiwiCall("ler"))).toContain("{fazer, alvo, texto, opcoes}");
@@ -138,6 +138,53 @@ describe("a ferramenta única (T14563)", () => {
     expect(of("Coloque as referências na nota Plano")).toEqual(["notes_add_references"]);
     expect(of("Todo dia às 9h, me mande as tarefas abertas")).toEqual(["routine_propose"]);
     expect(of('[Pedido automático do Kiwi] A reunião gravada "Ana" terminou. Leia a transcrição, compare com os projetos e prepare a proposta.')).toEqual(["meeting_propose"]);
+  });
+
+  test("o apagar (T558, revisão #837): só a nota inteira traz o cartão; um pedaço dela, não; o que já foi apagado traz a lista", () => {
+    const of = (t: string) => cardsFor(t).map((a) => a.tool);
+    // Um pedaço da nota é do escrever/trecho: o cartão que some com a nota não vem.
+    for (const t of [
+      "apaga a última linha da nota Compras",
+      "remove o parágrafo sobre o orçamento da nota Plano",
+      "apaga o trecho repetido no Diário",
+      "remova o link quebrado da nota Plano",
+      "exclua a seção Antigo da nota Plano",
+      "remove the second bullet from my Ideas note",
+      "delete the last line of the Draft note",
+      // Um pedaço mandado para a lixeira (revisão #1011).
+      "joga essa linha na lixeira",
+      "manda o parágrafo do orçamento pra lixeira",
+      "move the second paragraph to the trash",
+      "put that line in the trash",
+    ])
+      expect(of(t)).not.toContain("notes_trash");
+    // A nota inteira.
+    for (const t of ["apaga a nota Rascunho", "exclua a nota Ideias antigas", "joga fora o Rascunho", "delete the Draft note", "jogue na lixeira a nota Plano"])
+      expect(of(t)).toContain("notes_trash");
+    // As notas da revisão #945: o verbo longe da lixeira, e o nome da nota com uma palavra de pedaço.
+    for (const t of [
+      "joga a nota Rascunho na lixeira",
+      "manda o Rascunho pra lixeira",
+      "move the Draft note to the trash",
+      "put the Draft note in the trash",
+      "apaga a nota Links úteis",
+      "apaga a nota Tarefas antigas",
+      "exclua o arquivo Linhas de ônibus",
+      "delete my Links note",
+      "joga a nota Linhas de ônibus na lixeira",
+      "move my Links note to the trash",
+    ])
+      expect(of(t)).toContain("notes_trash");
+    // A pergunta sobre o que foi apagado: a lista, nunca o apagar.
+    for (const t of ["qual nota você apagou ontem?", "que notas você excluiu essa semana?", "o que tem na lixeira?", "what did you delete?", "show me the trash"]) {
+      expect(of(t)).toContain("notes_trash_list");
+      expect(of(t)).not.toContain("notes_trash");
+    }
+    // A agenda, a planilha e o docx têm o cartão deles.
+    expect(of("apague o evento de amanhã às 10h")).not.toContain("notes_trash");
+    expect(of("apague a coluna B da planilha Custos")).not.toContain("notes_trash");
+    // O cartão diz que um trecho é pelo escrever/trecho.
+    expect(instructionCard(ACOES.find((a) => a.tool === "notes_trash")!)).toContain("kiwi escrever/trecho");
   });
 
   test("o vocabulário: os textos do Kiwi trocam o nome antigo pelo jeito de chamar de hoje", () => {

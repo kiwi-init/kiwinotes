@@ -300,10 +300,13 @@ public enum CatOverlayBubble {
     /// `ask`: com a pergunta "Precisa de mais alguma coisa?" embaixo da resposta (spec #13380). `summary`: de onde sai
     /// o resumo do balão fechado (a fala do `cat_speak` ou a resposta final, spec #27881); `text` é o que o aberto mostra.
     /// `progress` (spec #32534, T33177): o andamento do pedido, com o [Parar]; `heard`, o que a pessoa falou, em cima.
+    /// `web` (spec #104, T235): "off" põe o [Ligar a pesquisa na web] embaixo da resposta, "on" a frase de ligada; outro
+    /// valor não vai.
     public static func script(text: String?, error: Bool, ask: Bool = false, links: [[String: Any]] = [], summary: String? = nil,
-                              progress: Bool = false, heard: String? = nil) -> String {
+                              progress: Bool = false, heard: String? = nil, web: String? = nil) -> String {
         guard let text, !text.isEmpty else { return "null" }
         var object: [String: Any] = ["text": text, "error": error]
+        if web == "off" || web == "on" { object["web"] = web }
         if ask { object["ask"] = true }
         if progress { object["progress"] = true }
         if let heard, !heard.isEmpty { object["heard"] = heard }

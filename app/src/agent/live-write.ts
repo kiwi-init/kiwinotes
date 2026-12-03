@@ -94,6 +94,9 @@ export function liveWriter(inner: VaultWriter, live: LiveWrites, turnId: () => s
         done();
       }
     },
+    // A lixeira do Kiwi (T558): o apagar e a lista passam direto; a janela fica sabendo pelo notes.changed do cofre.
+    ...(inner.trash ? { trash: inner.trash.bind(inner) } : {}),
+    ...(inner.trashList ? { trashList: inner.trashList.bind(inner) } : {}),
     // A planilha (T21114): o aviso leva as operações, e a grade aberta toca cada uma.
     ...(inner.getBytes ? { getBytes: inner.getBytes.bind(inner) } : {}),
     // A pessoa com a caixa aberta na célula que o gato vai mudar: ele espera (T21114).
