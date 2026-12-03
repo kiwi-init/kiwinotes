@@ -18,6 +18,7 @@
 // Fora do headless, nenhuma delas é lida: o app de verdade nunca troca de agente nem de registro por uma variável.
 
 import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 
 import { claudeAdapterHost, agentDir, CLAUDE_CODE } from "./adapter/open.ts";
@@ -66,11 +67,11 @@ export function appAgentService(o: AppAgentOptions): AgentService {
   };
   const fakeLog = { KIWI_FAKE_AGENT_LOG: path.join(o.data, "fake-agent.jsonl") };
   // Os servidores MCP do terminal (spec #104, L5): no app, o HOME da pessoa; no headless, uma casa inventada ou vazia.
-  const home = headless ? (env.KIWI_MCP_HOME ?? path.join(o.data, "mcp-home-vazia")) : undefined;
+  const home = headless ? (env.KIWI_MCP_HOME ?? path.join(o.data, "mcp-home-vazia")) : homedir();
   return new AgentService({
     data: o.data,
     settings,
-    ...(home ? { home } : {}),
+    home,
     gemini,
     claude: () => {
       if (fake) return FAKE_CLAUDE;

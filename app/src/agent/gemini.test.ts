@@ -172,14 +172,22 @@ describe("o isolamento", () => {
     });
   });
 
-  test("nada do código do agente aponta para a pasta do Gemini da pessoa (ADR 0011)", () => {
+  test("nada do código do agente aponta para a pasta do Gemini da pessoa (ADR 0011), menos a lista dos servidores MCP", () => {
     const root = import.meta.dir;
     const found: string[] = [];
+    // A exceção (spec #104, L5, emenda do ADR 0011): o `terminal-mcp.ts` lê, só leitura, o `settings.json` do Gemini e o
+    // `config/mcp_config.json` do Antigravity, e nada mais da pasta. Fora ele, nenhum arquivo cita a pasta.
+    const mcp = readFileSync(path.join(root, "terminal-mcp.ts"), "utf8")
+      .split("\n")
+      .filter((l) => !/^\s*(\/\/|\*|\/\*\*)/.test(l))
+      .join("\n");
+    expect(mcp.match(/path\.join\(home, "\.gemini".*\)/g)).toEqual(['path.join(home, ".gemini", "settings.json")', 'path.join(home, ".gemini", "config", "mcp_config.json")']);
+    expect(mcp).not.toMatch(/GEMINI_CLI_HOME|GEMINI_API_KEY|oauth_creds|readdir/);
     const walk = (d: string) => {
       for (const e of readdirSync(d, { withFileTypes: true })) {
         const p = path.join(d, e.name);
         if (e.isDirectory()) walk(p);
-        else if (/\.ts$/.test(e.name) && !/\.test\.ts$/.test(e.name)) {
+        else if (/\.ts$/.test(e.name) && !/\.test\.ts$/.test(e.name) && p !== path.join(root, "terminal-mcp.ts")) {
           const code = readFileSync(p, "utf8")
             .split("\n")
             .filter((l) => !/^\s*(\/\/|\*|\/\*\*)/.test(l))

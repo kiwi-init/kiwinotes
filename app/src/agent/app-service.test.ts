@@ -79,3 +79,21 @@ test("o download do headless sem KIWI_ADAPTER_REGISTRY não vai ao npm: cai na p
   expect(st.adapter.phase).toBe("error");
   expect(st.adapter.error?.code).toBe("E_ADAPTER_OFFLINE");
 });
+
+test("os servidores MCP do terminal no headless (spec #104, L5): a casa do KIWI_MCP_HOME, ou uma vazia; nunca o HOME de verdade", async () => {
+  const { d } = fakePath();
+  const home = path.join(d, "casa");
+  mkdirSync(home);
+  writeFileSync(path.join(home, ".claude.json"), JSON.stringify({ mcpServers: { "notas-exemplo": { command: "/opt/exemplo/bin/x" } } }));
+  const withHome = await service(d, { KIWI_HEADLESS: "1", KIWI_MCP_HOME: home }).status(true);
+  expect(withHome.terminalMcp).toEqual({ source: "claude", servers: [{ name: "notas-exemplo", transport: "stdio", on: false }] });
+  // Sem a chave, o headless lê uma pasta vazia dentro dos dados, mesmo com o HOME do processo apontando para a casa.
+  const oldHome = process.env.HOME;
+  process.env.HOME = home;
+  try {
+    const without = await service(d, { KIWI_HEADLESS: "1", HOME: home }).status(true);
+    expect(without.terminalMcp).toEqual({ source: "claude", servers: [] });
+  } finally {
+    process.env.HOME = oldHome;
+  }
+});

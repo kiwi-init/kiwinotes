@@ -282,8 +282,9 @@ export interface AgentServiceDeps {
   /** Os tempos do `/usage` depois do pedido (ADR 0013), para os testes: a espera, a nova tentativa e o intervalo mínimo. */
   limitProbe?: { delayMs?: number; retryMs?: number; everyMs?: number };
   /**
-   * A pasta da pessoa, onde ficam as configurações dos agentes com os servidores MCP do terminal (spec #104, L5). O
-   * padrão é o HOME; os testes passam um HOME tmp com configurações inventadas.
+   * A pasta da pessoa, onde ficam as configurações dos agentes com os servidores MCP do terminal (spec #104, L5). Só o
+   * app passa o HOME de verdade (`appAgentService`); o headless e os testes, uma casa inventada. Sem ela, a lista fica
+   * vazia e nada é lido: um teste que monta o serviço nunca lê a configuração do Mac.
    */
   home?: string;
   log?: (msg: string) => void;
@@ -1161,7 +1162,7 @@ export class AgentService {
   /** Os servidores do terminal do agente escolhido, lidos uma vez por conferência (só leitura, só os nomes e os tipos). */
   private terminalMcp(): { source: McpSource; servers: TerminalMcp[] } {
     const source = this.mcpSource();
-    if (this.mcpList?.source !== source) this.mcpList = { source, servers: readTerminalMcp(source, this.d.home) };
+    if (this.mcpList?.source !== source) this.mcpList = { source, servers: this.d.home ? readTerminalMcp(source, this.d.home) : [] };
     return this.mcpList;
   }
 
@@ -2648,7 +2649,7 @@ export class AgentService {
         ...(kiwiTools ? { kiwiTools } : {}),
         webTools: () => this.webNow,
         terminalMcp: () => this.mcpNow,
-        terminalServers: (names, caps) => sessionServers(names, caps, this.d.home),
+        terminalServers: (names, caps) => (this.d.home ? sessionServers(names, caps, this.d.home) : []),
         onExit: () => {
           this.stopTools(tools);
           this.emitStatus();
