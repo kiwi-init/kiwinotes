@@ -2,7 +2,7 @@
 // de Markdown, no hub de verdade com o AppEngine headless, num WebKit headless. O macOS é sempre o falso do headless
 // (`KIWI_FAKE_MD_DEFAULT`): nada muda o app padrão do Mac, nada aparece na tela de ninguém.
 //
-//   bun scripts/md-default-check.ts [pasta]      (ONLY=off,on,unavailable,fail para só alguns)
+//   bun scripts/md-default-check.ts [pasta]      (ONLY=off,finder,on,unavailable,fail para só alguns)
 //
 // Sai na pasta: `md-default-<estado>-<língua>.png` (desligado, ligado depois do clique, desabilitado no build de dev).
 import assert from "node:assert/strict";
@@ -132,6 +132,28 @@ try {
         assert.deepEqual(clicks(), ["[headless] md default: set com.exemplo.kiwinotes (fake, nothing changed)", "[headless] md default: set com.exemplo.editor (fake, nothing changed)"]);
       });
       checks.push(`${lang}: Geral › Arquivos shows the row off with today's app; a click makes the Kiwi the default (the previous app saved), another gives .md back to it`);
+    }
+
+    // 1b. A troca feita fora da tela (a pessoa no Finder; aqui, um invoke): a janela volta ao foco e a linha relê o
+    //     macOS, nos dois sentidos (revisão do T1338).
+    if (step("finder")) {
+      await withHeadless(null, lang, browser, async (p, invoke) => {
+        const hintIs = (text: string) =>
+          p.waitForFunction(([sel, t]) => document.querySelector(`${sel} .kn-row-hint`)?.textContent === t, [ROW, text] as const, { timeout: 10000 });
+        assert.deepEqual(await row(p), { ...base, hint: offHint, checked: "false", disabled: false });
+        assert.deepEqual(await invoke("app.setMdDefault", { on: true }), { state: "on", current: null });
+        await Bun.sleep(300);
+        assert.equal((await row(p)).checked, "false", "sem o foco, a linha ainda não releu");
+        await p.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await waitChecked(p, "true");
+        await hintIs(tr("settings.mdDefault.on"));
+        assert.deepEqual(await invoke("app.setMdDefault", { on: false }), { state: "off", current: "Editor Exemplo" });
+        await p.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await waitChecked(p, "false");
+        await hintIs(offHint);
+        assert.deepEqual(await row(p), { ...base, hint: offHint, checked: "false", disabled: false });
+      });
+      checks.push(`${lang}: a change made outside the screen shows up when the window gets focus again, both ways`);
     }
 
     // 2. Já ligado: a linha abre ligada.
