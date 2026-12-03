@@ -97,8 +97,11 @@ describe("ServiceSocket", () => {
   });
 
   test("só o dono lê o socket (0600), e o stop apaga o arquivo", () => {
+    const before = process.umask();
     const s = start(async () => null);
     expect(statSync(s.path).mode & 0o777).toBe(0o600);
+    // O umask 0177 só vale durante o listen: o do processo volta.
+    expect(process.umask()).toBe(before);
     server!.stop();
     server = undefined;
     expect(existsSync(s.path)).toBe(false);

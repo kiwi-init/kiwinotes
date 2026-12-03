@@ -44,15 +44,21 @@ export class ServiceSocket {
     if (this.server) return;
     mkdirSync(path.dirname(this.socketPath), { recursive: true, mode: 0o700 });
     rmSync(this.socketPath, { force: true });
-    this.server = Bun.listen<Conn>({
-      unix: this.socketPath,
-      socket: {
-        open: (s) => {
-          s.data = { buffer: "", answered: false };
+    // O socket já nasce 0600 (o umask em volta do listen); o chmod depois só confirma.
+    const umask = process.umask(0o177);
+    try {
+      this.server = Bun.listen<Conn>({
+        unix: this.socketPath,
+        socket: {
+          open: (s) => {
+            s.data = { buffer: "", answered: false };
+          },
+          data: (s, chunk) => this.receive(s, chunk),
         },
-        data: (s, chunk) => this.receive(s, chunk),
-      },
-    });
+      });
+    } finally {
+      process.umask(umask);
+    }
     chmodSync(this.socketPath, 0o600);
   }
 
