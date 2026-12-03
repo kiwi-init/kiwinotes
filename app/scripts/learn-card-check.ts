@@ -35,7 +35,7 @@ const value = (stretch: string) => `${field.prefix}${stretch}${field.suffix}`;
 
 async function pasteEdit(timeline: { at: number; value: string }[]): Promise<number> {
   const sent = now();
-  const r = await request(data, { cmd: "pasteEdit", ...field, timeline, app: "com.exemplo.notas" });
+  const r = await request(data, { cmd: "pasteEdit", ...field, timeline, app: "com.exemplo.notas" }, 10_000);
   assert.equal(r?.ok, true, JSON.stringify(r));
   return sent;
 }
@@ -72,7 +72,12 @@ try {
   assert.ok(conn, "sem conexão com o headless");
   conn.write({ id: 0, cmd: "subscribe", topics: ["logs"], follow: true, backlog: false });
   close = () => conn.close();
-  await Bun.sleep(300);
+  // O helper sobe depois do headless: o `pasteEdit` antes dele de pé fica sem resposta.
+  for (const end = Date.now() + 60_000; ; await Bun.sleep(200)) {
+    const st = (await request(data, { cmd: "status" }, 5000)) as { value?: { helper?: string } } | null;
+    if (st?.value?.helper === "ready") break;
+    if (Date.now() > end) throw new Error(`o helper não ficou de pé: ${st?.value?.helper ?? "sem resposta"}`);
+  }
 
   await step("uma pausa no meio da correção: o meio da palavra é recusado, e a palavra inteira vira o cartão", async () => {
     const lastKey = 2.6;
