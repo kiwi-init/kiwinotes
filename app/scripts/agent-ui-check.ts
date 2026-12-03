@@ -38,6 +38,9 @@
 //   o `kiwicat.voz`, o Ouvir (Parar enquanto toca, numa saída muda) sem mudar a escolhida, e a PT-1, a padrão, que abre no Português.
 // - `ajustes-agente-ingles.json` (T29271): o agente pronto e o app em inglês; os rótulos, a cor do gato, o Testar e o
 //   medidor em inglês, e nenhum rótulo em português.
+// - `ajustes-agente-mcp.json` (T560, spec #104, L5): os servidores MCP do terminal numa casa inventada
+//   (`KIWI_MCP_HOME`): a lista com o nome e o tipo, todos desligados, o aviso, nenhum valor do `env`, dos headers, da URL
+//   nem do comando na tela, e ligar um.
 // Sai com 1 se algum roteiro falhar. `KIWI_AGENT_UI_ONLY=escrita` roda só um cenário (pelo nome).
 
 import { createHash } from "node:crypto";
@@ -198,6 +201,22 @@ async function agentReady(data: string, env: Record<string, string>): Promise<vo
     await Bun.sleep(200);
   }
 }
+
+/**
+ * A casa inventada dos servidores MCP do terminal (T560): um `~/.claude.json` com um stdio e um http, com valores que
+ * nunca podem aparecer na tela. O headless a lê pelo `KIWI_MCP_HOME`, nunca o HOME de verdade.
+ */
+const mcpHome = path.join(work, "mcp-home");
+mkdirSync(mcpHome, { recursive: true });
+writeFileSync(
+  path.join(mcpHome, ".claude.json"),
+  JSON.stringify({
+    mcpServers: {
+      "notas-exemplo": { command: "/opt/exemplo/bin/servidor-notas", args: ["--leitura"], env: { TOKEN_EXEMPLO: "valor-secreto-inventado-1" } },
+      "tarefas-exemplo": { type: "http", url: "https://exemplo.invalid/mcp", headers: { "X-Exemplo": "valor-secreto-inventado-2" } },
+    },
+  }),
+);
 
 /** O agente pronto e o app em inglês (T29271): o Idioma do app só aparece com o `KIWI_LANGUAGE_CHOICE`. */
 async function englishReady(data: string, env: Record<string, string>): Promise<void> {
@@ -671,6 +690,7 @@ try {
   ok = (await scenario("duvida", doubtFile, { KIWI_DOUBT_TIMEOUT_MS: "4000" }, { before: doubtReady, prefix: "duvida-" })) && ok;
   ok = (await scenario("gato-fala", "ajustes-gato-fala.json", catVoiceEnv, { before: agentReady, prefix: "gato-fala-" })) && ok;
   // Ajustes › Agente em inglês (T29271): o agente pronto, o app em inglês, e nenhum rótulo em português.
+  ok = (await scenario("mcp", "ajustes-agente-mcp.json", { KIWI_MCP_HOME: mcpHome }, { before: agentReady, prefix: "mcp-" })) && ok;
   ok = (await scenario("ingles", "ajustes-agente-ingles.json", { KIWI_LANGUAGE_CHOICE: "1" }, { before: englishReady, prefix: "ingles-" })) && ok;
 } finally {
   reg.stop();

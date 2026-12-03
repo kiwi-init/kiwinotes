@@ -843,6 +843,22 @@ const app = agent({ name: "kiwi-fake-agent" })
       return { stopReason: "end_turn" };
     }
 
+    // Uma ferramenta de um servidor MCP do terminal (spec #104, L5): o pedido de permissão com o nome dela, no formato
+    // de cada agente (`mcp__<servidor>__listar` no Claude Code, o `_meta["gemini-cli"].mcp` no Gemini e no `agy`). A
+    // ferramenta mesma não roda: o falso só diz o que o Kiwi respondeu.
+    if (text.startsWith("/permissao-mcp ")) {
+      const server = text.slice("/permissao-mcp ".length).trim();
+      const meta = GEMINI ? { "gemini-cli": { mcp: { server_name: server, tool_name: "listar" } } } : { claudeCode: { toolName: `mcp__${server}__listar` } };
+      const res = await client.request("session/request_permission", {
+        sessionId,
+        toolCall: { toolCallId: "t5", title: GEMINI ? `listar (${server} MCP Server)` : `mcp__${server}__listar`, kind: "other", _meta: meta },
+        options: PERMISSION_OPTIONS,
+      });
+      const outcome = res.outcome.outcome === "selected" ? res.outcome.optionId : res.outcome.outcome;
+      await say(client, sessionId, `permissão: ${outcome}`);
+      return { stopReason: "end_turn" };
+    }
+
     switch (text) {
       case "/sem-login":
         // O Gemini: a sessão aberta que perde o login (o token venceu) volta com o 401 da API do Google.

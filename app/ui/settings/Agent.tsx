@@ -34,6 +34,7 @@ import { NoteModelRow } from "./NoteModel.tsx";
 import { MemoryRows } from "./MemoryRows.tsx";
 import { ModelRows } from "./ModelRows.tsx";
 import { RoutinesRows } from "./RoutinesRows.tsx";
+import { TerminalMcpRows } from "./TerminalMcpRows.tsx";
 import "./agent.css";
 import { runAgent, setAgentChecking, setAgentStatus, useAgentStore } from "./agentStore.ts";
 import { CatColorRow, CatPlaceRow, CatRow, OverlayCatRow } from "./CatRow";
@@ -219,6 +220,9 @@ export function AgentSection({ part }: { part: AgentPart }) {
               <Switch label={t("agent.web.label")} checked={status.webSearch === true} onChange={(webSearch) => void run(() => api.agent.configure({ webSearch }))} />
             </Row>
           ) : null}
+
+          {/* Os servidores MCP do terminal (spec #104, L5): desligados de fábrica, um por um. */}
+          {status.enabled && (!needsAdapter || a.phase === "ready") ? <TerminalMcpRows status={status} run={run} /> : null}
 
           {/* "Suas reuniões" (spec #8360) foi para o assunto Reuniões (spec #11966): `AgentMeetingsSection`. */}
       </>
