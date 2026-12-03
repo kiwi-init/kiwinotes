@@ -191,3 +191,11 @@ describe("o avulso salvo no lugar", () => {
     expect(opened.save(r.show!, "x", "qualquer")).rejects.toMatchObject({ code: "E_NOT_FOUND" });
   });
 });
+
+test("a casa atrás de um link (o /var do macOS) também vira ~", () => {
+  const base = tempDir("kiwi-opened-home-");
+  const real = path.join(base, "real");
+  mkdirSync(path.join(real, "Documentos"), { recursive: true });
+  symlinkSync(real, path.join(base, "casa"));
+  expect(tildePath(path.join(real, "Documentos"), path.join(base, "casa"))).toBe("~/Documentos");
+});

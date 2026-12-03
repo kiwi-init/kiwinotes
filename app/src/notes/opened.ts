@@ -14,7 +14,7 @@
 
 import { isUtf8 } from "node:buffer";
 import { createHash, randomBytes } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, realpathSync } from "node:fs";
 import { access, chmod, open as openFile, readFile, realpath, rename, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -97,10 +97,22 @@ export async function classifyOpened(file: string, root: string | null): Promise
   return { kind: "loose", abs };
 }
 
-/** A pasta para a tela, com `~` no lugar da pasta da pessoa. */
+/**
+ * A pasta para a tela, com `~` no lugar da pasta da pessoa. A pasta vem do `realpath`; a casa também passa por ele
+ * (uma casa atrás de um link, como o `/var` → `/private/var`, não deixava o `~`).
+ */
 export function tildePath(dir: string, home = os.homedir()): string {
-  return home && within(dir, home) ? `~${dir.slice(home.length)}` || "~" : dir;
+  if (!home) return dir;
+  for (const h of new Set([home, realHome(home)])) if (within(dir, h)) return `~${dir.slice(h.length)}` || "~";
+  return dir;
 }
+const realHome = (home: string) => {
+  try {
+    return realpathSync(home);
+  } catch {
+    return home;
+  }
+};
 
 /** O nome de um avulso nas Notas: sempre `.md`, para as Notas o abrirem no editor (um `.markdown` também). */
 const looseTitle = (abs: string) => path.basename(abs).replace(/\.(md|markdown)$/i, "");
