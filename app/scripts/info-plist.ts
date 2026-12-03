@@ -25,7 +25,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
-import { applyAppPlist } from "./app-plist.ts";
+import { applyAppPlist, applyDocTypes } from "./app-plist.ts";
 import { resealBundles, signAdHoc } from "./signing.ts";
 
 /** No Info.plist do wrapper: o ambiente que o LaunchServices passa ao extractor (T951). */
@@ -71,6 +71,11 @@ function infoPlists(dir: string, depth = 4): string[] {
     const strings = applyAppPlist(p);
     console.log(`info-plist: usage descriptions, display name and short version in ${p}`);
     for (const f of strings) console.log(`info-plist: ${path.relative(path.dirname(path.dirname(p)), f)}`);
+    // O Markdown no "Abrir com" (spec #1141 A, T1337): só o release, e só no app, nunca no wrapper.
+    if (!wrapper || path.dirname(path.dirname(p)) !== path.resolve(wrapper)) {
+      const docs = applyDocTypes(p);
+      console.log(`info-plist: Markdown document type ${docs.kind === "release" ? "declared" : "not declared"} (KIWI_DOCTYPES=${process.env.KIWI_DOCTYPES || "off"}) in ${p}`);
+    }
   }
   if (wrapper) {
     const plist = path.join(wrapper, "Contents", "Info.plist");

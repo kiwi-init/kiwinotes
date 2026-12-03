@@ -39,6 +39,7 @@ import type { Backlink, CanvasFile, CanvasSaveResult, FileContent, FileSaveResul
 import type { AttachmentData, SavedAttachment } from "../notes/attachments.ts";
 import type { AudioInputs } from "./microphone.ts";
 import type { FolderView, OpenFolderResult } from "../notes/folders-workspace.ts";
+import type { LooseNote, OpenedItem } from "../notes/opened.ts";
 import type { MeetingLive, MeetingNote, MeetingSettings } from "./meetings.ts";
 import type { ProjectReason } from "../notes/project-finder.ts";
 import type { ProjectInfo, ProjectStatus } from "../notes/projects.ts";
@@ -394,7 +395,12 @@ export type { NoteModel };
 //   `.md` e `.markdown` (`on`, `off`, `unavailable` no build que não declara o tipo) e o nome do app que abre hoje, e o
 //   `app.setMdDefault {on}` liga (guarda o app de antes) ou desliga (devolve o de antes, ou o TextEdit), só no clique da
 //   pessoa. Só acréscimo.
-export const UI_CONTRACT_VERSION = "1.122.0";
+// 1.123.0 (T1337, spec #1141 A): o `.md` aberto pelo Finder. O `opened.list` é a lista "Abertos pelo Finder" (a nota
+//   do cofre, o arquivo avulso de fora dele, D1, e o aviso do que não abriu), o evento `opened.changed` a acompanha e o
+//   `opened.close {id}` tira uma linha. O avulso abre nas Notas pelo caminho `//avulso/<id>/<nome>.md`, lido e salvo
+//   só pelo `opened.get` e o `opened.save` (no lugar, com a mesma conferência de versão da nota); nenhuma `notes.*` o
+//   aceita, e o leitor do agente não tem as `opened.*`. Só acréscimo.
+export const UI_CONTRACT_VERSION = "1.123.0";
 
 /** A voz do Kiwi pelo ElevenLabs nos Ajustes (T31628): só se há chave, nunca ela. */
 export interface ElevenLabsStatus {
@@ -586,6 +592,17 @@ export interface UiCapabilities {
   /** Só os nomes das pastas (1.68.0, spec #12918), em ordem, como o `folders` do `notes.list`, sem as notas e os arquivos. */
   "notes.folders": { args: Record<string, never>; result: { folders: string[] } };
   "notes.get": { args: { path: string }; result: Note };
+  /**
+   * Os arquivos abertos pelo Finder (1.122.0, spec #1141 A): a nota do cofre, o avulso de fora dele e o aviso do que
+   * não abriu, na ordem em que chegaram. Some quando o app sai.
+   */
+  "opened.list": { args: Record<string, never>; result: { items: OpenedItem[] } };
+  /** Tira uma linha da lista; o avulso deixa de abrir, e o arquivo fica no disco como está. */
+  "opened.close": { args: { id: string }; result: { closed: boolean } };
+  /** O avulso (`//avulso/<id>/…`) como nota, para o editor, com a pasta dele (`outside`, com `~`). Só o da lista. */
+  "opened.get": { args: { path: string }; result: LooseNote };
+  /** Salva o avulso no lugar, se ninguém o mudou desde `baseVersion`; senão devolve o de agora, como o `notes.save`. */
+  "opened.save": { args: { path: string; content: string; baseVersion: string }; result: SaveResult };
   /**
    * Com `baseVersion` velha (a nota mudou fora, no Obsidian), não escreve e devolve a nota de agora. Com o disco cheio,
    * E_DISK_FULL (T7942), e a nota fica como estava.
@@ -1530,6 +1547,10 @@ export const UI_CAPABILITIES = [
   "notes.folders",
   "notes.get",
   "notes.save",
+  "opened.list",
+  "opened.close",
+  "opened.get",
+  "opened.save",
   "meetings.speakers",
   "meetings.renameSpeaker",
   "notes.create",
@@ -1673,6 +1694,8 @@ export const UI_CAPABILITIES = [
 /** Eventos que o engine manda às UIs (`engine.on(nome, fn)`). */
 export interface UiEvents {
   "notes.folderChanged": FolderView;
+  /** A lista "Abertos pelo Finder" mudou (1.122.0): chegou um arquivo, ou uma linha fechou. */
+  "opened.changed": { items: OpenedItem[] };
   /** Um ditado novo entrou no histórico. */
   "history.added": HistoryEntry;
   "history.changed": Record<string,never>;

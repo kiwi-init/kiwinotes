@@ -81,6 +81,7 @@ import { AGENT_KINDS, isAgentKind, type AgentKind } from "../agent/kinds.ts";
 import { isAgentChoice } from "../store/settings.ts";
 import { type AppLocale, appLocale, isLanguageSetting, type LanguageSetting, translate } from "../shared/i18n/index.ts";
 import type { IntroLayout } from "../shared/intro-layout.ts";
+import type { OpenedFiles } from "../notes/opened.ts";
 
 /** O que as capacidades usam do app. Nos testes, tudo de mentira. */
 export interface CapabilityDeps {
@@ -169,6 +170,11 @@ export interface CapabilityDeps {
   loginItem?: LoginItem | Promise<LoginItem>;
   /** "Abrir .md no Kiwi Notes" (T1338): o app padrão de Markdown, ou a promessa dele (a dylib carrega depois). */
   mdDefault?: MdDefault | Promise<MdDefault>;
+  /**
+   * Os arquivos abertos pelo Finder (1.123.0, spec #1141 A): a lista e os avulsos. Sem isto (testes), a lista vazia.
+   * Só as janelas a usam: o leitor do agente não tem as `opened.*` (D1, o avulso fica fora do agente).
+   */
+  opened?: OpenedFiles;
   /** O idioma do app mudou (1.104.0): o `app.localeChanged` para todas as janelas. Sem isto (testes), nada. */
   localeChanged?(locale: AppLocale): void;
   /** "Salvar diagnóstico" (T5350). Sem isto (testes), o `diagnostics.save` dá E_NO_DIAGNOSTICS. */
@@ -1076,6 +1082,25 @@ export function uiCapabilities(deps: CapabilityDeps,
       const item = await deps.loginItem;
       item?.openSettings();
       return { state: item?.state() ?? "unavailable" };
+    },
+    "opened.list": (args) => {
+      noArgs(args, "opened.list");
+      return { items: deps.opened?.list() ?? [] };
+    },
+    "opened.close": (args) => {
+      const a = fields(args, "opened.close", ["id"]);
+      return { closed: deps.opened?.close(a.id) ?? false };
+    },
+    "opened.get": async (args) => {
+      const a = fields(args, "opened.get", ["path"]);
+      if (!deps.opened) throw new CapabilityError("E_NOT_FOUND", "the file is no longer open");
+      return deps.opened.get(a.path);
+    },
+    "opened.save": async (args) => {
+      deps.userActive?.();
+      const a = fields(args, "opened.save", ["path", "content", "baseVersion"]);
+      if (!deps.opened) throw new CapabilityError("E_NOT_FOUND", "the file is no longer open");
+      return deps.opened.save(a.path, a.content, a.baseVersion);
     },
     "diagnostics.save": async (args) => {
       noArgs(args, "diagnostics.save");

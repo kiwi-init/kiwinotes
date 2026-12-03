@@ -55,6 +55,7 @@ import type { LoginItem } from "./login-item.ts";
 import type { MdDefault } from "./md-default.ts";
 import { systemLanguages } from "./system-language.ts";
 import { mainLocale } from "./locale.ts";
+import { OpenedFiles } from "../notes/opened.ts";
 
 export type WindowName = UiWindow;
 
@@ -151,6 +152,28 @@ export function provideHubSection(fn: () => { section: HubSection; path?: string
 
 export function provideOpenInHub(fn: (path: string) => void): void {
   openInHub = fn;
+}
+
+/**
+ * Os `.md` abertos pelo Finder (spec #1141 A, T1337): a lista "Abertos pelo Finder" e os avulsos de fora do cofre, na
+ * memória. O cofre é a pasta de notas aberta agora. A lista nova vai a todas as janelas.
+ */
+const opened = new OpenedFiles({ root: async () => (await stores.folders.current()).ref.path });
+// As cópias de antes que sobraram de uma gravação que caiu no meio saem depois de 30 dias (lead #1603).
+void opened.pruneBackups().then((n) => n && console.log(`[opened] ${n} cópia(s) de antes com mais de 30 dias apagada(s)`));
+opened.onChange((items) => {
+  for (const rpc of rpcs.values()) rpc.send.event({ name: "opened.changed", payload: { items } });
+});
+/**
+ * Um ou vários `file://` do `open-url` (o index.ts junta os que chegam juntos): entram na lista, e as Notas abrem o
+ * primeiro que abriu. Nenhum abriu (todos são avisos): as Notas abrem com a lista e o aviso.
+ */
+export async function openFromFinder(urls: string[]): Promise<void> {
+  const r = await opened.receive(urls);
+  if (!r.items.length) return;
+  const problems = r.items.filter((i) => i.kind === "problem").length;
+  console.log(`[opened] ${r.items.length} file(s) from the Finder${problems ? `, ${problems} didn't open` : ""}`);
+  openInHub(r.show ?? "");
 }
 const introDoneListeners = new Set<() => void>();
 /** A página da intro avisou que terminou (`intro.done`, T2308). */
@@ -293,6 +316,8 @@ const capabilities = uiCapabilities({
     mainLocale.set(locale.locale);
     for (const rpc of rpcs.values()) rpc.send.event({ name: "app.localeChanged", payload: locale });
   },
+  // Os `.md` abertos pelo Finder (spec #1141 A): só as janelas; o leitor do agente não tem as `opened.*`.
+  opened,
   // Os projetos (spec #9847): a barra lateral das Notas relê quando mudam por outro lugar.
   projectsChangedIn: (folderId) => {
     for (const rpc of rpcs.values()) rpc.send.event({ name: "projects.changed", payload: { folderId } });

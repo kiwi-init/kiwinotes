@@ -93,6 +93,8 @@ jobs:
           # Sem feed: um app de ensaio nunca busca atualização.
           KIWI_UPDATE_URL: ""
           KIWI_VERSION: ${{ steps.version.outputs.version }}
+          # O Markdown no "Abrir com" do Finder (spec #1141, T1337): só o release declara (app-plist.ts).
+          KIWI_DOCTYPES: "1"
         run: bun run build
 
       - name: Sign and notarize, like the release
