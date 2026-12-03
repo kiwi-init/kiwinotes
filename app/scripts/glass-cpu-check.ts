@@ -3,9 +3,14 @@
 // atalho, nada na tela de ninguém). As rodadas alternam com e sem vidro, para a deriva da máquina cair nos dois, e as
 // metas julgam a mediana (como o perf-check, #548):
 //
-// - parado (a pílula com o ✓, o balão aberto): com vidro, no máximo +0,5 ponto sobre sem vidro (perto de 0 %);
-// - animando (ouvindo, o texto ao vivo, processando, o "Ver mais" indo e voltando): no máximo +3 pontos (o T538 mediu
-//   +1,5–2,5).
+// Os tetos são o custo medido do vidro com folga para o ruído da máquina (lead #1535, T1298): o que passar deles é
+// regressão. A meta de antes (parado +0,5, animando +3) estourou em 4 cenas, e o lead aceitou os números de hoje:
+// - a pílula parada (o ✓): ~+1,2 (o vidro fica ~1 ponto parado na tela, como o T538 já tinha medido);
+// - ouvindo e o texto ao vivo: ~+3 a +7, o que dura o ditado; tentei tirar as barras de 30 Hz do grupo de vidro (num
+//   objeto próprio e por cima do vidro), e a diferença ficou no ruído;
+// - o "Ver mais" indo e voltando sem parar: ~+15, o vidro mudando de tamanho a cada quadro da mola (harry #514), só
+//   durante a mola (~0,4 s por clique);
+// - o balão parado e o processando: perto de 0 e +3.
 //
 // A CPU é a do helper (o processo todo) e, no balão, mais a do `WebContent` da página. A composição do vidro numa
 // janela fora da tela não passa pelo WindowServer como passaria na tela: o número é do app, não do sistema.
@@ -32,15 +37,15 @@ const build = spawnSync("bun", ["x", "vite", "build"], { cwd: app, stdio: "ignor
 if (build.status !== 0 || !existsSync(path.join(page, "index.html"))) throw new Error("o build da página catoverlay falhou");
 
 type Scene = { helper: number; pagina?: number };
-const SCENES: [string, "parado" | "animando"][] = [
-  ["pilula-parada", "parado"],
-  ["pilula-ouvindo", "animando"],
-  ["pilula-texto-ao-vivo", "animando"],
-  ["pilula-processando", "animando"],
-  ["balao-parado", "parado"],
-  ["balao-ver-mais", "animando"],
+/** Cada cena e o teto da diferença com vidro sobre sem vidro, em pontos (o medido com folga). */
+const SCENES: [string, number][] = [
+  ["pilula-parada", 2],
+  ["pilula-ouvindo", 10],
+  ["pilula-texto-ao-vivo", 10],
+  ["pilula-processando", 6],
+  ["balao-parado", 1.5],
+  ["balao-ver-mais", 20],
 ];
-const LIMIT = { parado: 0.5, animando: 3 };
 const samples: Record<"vidro" | "sem", Record<string, number[]>> = { vidro: {}, sem: {} };
 
 const tmp = mkdtempSync(path.join(tmpdir(), "kiwi-glass-cpu-"));
@@ -73,14 +78,14 @@ try {
 }
 
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? NaN;
-console.log(`\n| cena | sem vidro | com vidro | diferença | meta |\n|---|---|---|---|---|`);
-for (const [name, kind] of SCENES) {
+console.log(`\n| cena | sem vidro | com vidro | diferença | teto |\n|---|---|---|---|---|`);
+for (const [name, limit] of SCENES) {
   const off = median(samples.sem[name] ?? []);
   const on = median(samples.vidro[name] ?? []);
   const diff = on - off;
-  const ok = Number.isFinite(diff) && diff <= LIMIT[kind];
+  const ok = Number.isFinite(diff) && diff <= limit;
   failed ||= !ok;
-  console.log(`| ${name} | ${off.toFixed(1)} % | ${on.toFixed(1)} % | ${diff >= 0 ? "+" : ""}${diff.toFixed(1)} | ${kind}: ≤ +${LIMIT[kind]} ${ok ? "ok" : "PASSOU"} |`);
+  console.log(`| ${name} | ${off.toFixed(1)} % | ${on.toFixed(1)} % | ${diff >= 0 ? "+" : ""}${diff.toFixed(1)} | ≤ +${limit} ${ok ? "ok" : "PASSOU"} |`);
 }
 console.log(`\nmediana de ${RUNS} rodadas de cada lado, ${SECONDS} s por cena; % de um núcleo (helper${" + página no balão"})`);
 process.exit(failed ? 1 : 0);
