@@ -25,6 +25,9 @@ final class Helper {
     /// L26 (T6910): the card that asks before a correction goes into the dictionary.
     private let learnPanel = LearnPanel()
     private let learnPrompt = LearnPrompt { delay, run in DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: run) }
+    /// Spec #71 B (T601): the Service's card, and the id of the `learn.ask` waiting for it.
+    private let learnAsk = LearnAskPrompt { delay, run in DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: run) }
+    private var learnAskID: String?
     private let inserter = Inserter()
     /// The two talk keys (spec #9876): Fn for the dictation, Control for the agent. They never record together.
     private var talk = TalkKeys()
@@ -204,11 +207,25 @@ final class Helper {
             self?.meeting.setDictating(visible)
             // A pílula do ditado tem a vez: o gato do overlay espera ela sair (spec #9810).
             if let cat = self?.catOverlay { MainActor.assumeIsolated { cat.setPillVisible(visible) } }
-            if visible { self?.learnPrompt.dictationStarted() }
+            if visible {
+                self?.learnPrompt.dictationStarted()
+                self?.learnAsk.dictationStarted()
+            }
         }
         learnPanel.lift = { [weak self] in self?.meeting.panel.isShowing == true ? MeetingView.panelSize.height - MeetingView.bottom : 0 }
         learnPanel.onAnswer = { [weak self] answer in self?.learnPrompt.answer(answer) }
-        learnPrompt.onChange = { [weak self] offer in self?.learnPanel.show(offer) }
+        learnPanel.onAsk = { [weak self] answer in self?.learnAsk.answer(answer) }
+        learnPrompt.onChange = { [weak self] _ in self?.showLearnCard() }
+        learnAsk.onChange = { [weak self] _ in self?.showLearnCard() }
+        learnAsk.onAnswer = { [weak self] _, answer in
+            guard let self, let id = self.learnAskID else { return }
+            self.learnAskID = nil
+            switch answer {
+            case let .add(word): self.reply(id, ok: true, ["answer": "add", "to": word])
+            case .notNow: self.reply(id, ok: true, ["answer": "notNow"])
+            case .expired: self.reply(id, ok: true, ["answer": "expired"])
+            }
+        }
         learnPrompt.onAnswer = { [weak self] offer, answer in
             self?.emit("learn.answered", ["from": offer.from, "to": offer.to, "answer": answer.rawValue])
         }
@@ -1094,10 +1111,24 @@ final class Helper {
             guard let offer = LearnOffer.parse(message.fields) else { return reply(id, ok: false, error: "invalid_value") }
             learnPrompt.offer(offer)
             reply(id, ok: true)
+        case "learn.ask":
+            // Spec #71 B (T601): the Service got a selection; the card asks for the right word. The answer goes back
+            // on this id when the person answers (or in `ServiceLearn.cardTimeout`), not now.
+            guard let id, let word = ServiceLearn.selection(message.string("word")) else { return reply(id, ok: false, error: "invalid_value") }
+            let suggestions = LocalSpelling.check(word, language: nil, using: NativeSpelling.check)?.suggestions ?? []
+            // A request still up expires first: its own id gets the answer (`onAnswer`), its selection goes back untouched.
+            if learnAsk.current != nil { learnAsk.answer(.expired) }
+            learnAskID = id
+            learnAsk.ask(LearnAsk(word: word, prefill: ServiceLearn.prefill(word, suggestions: suggestions)))
         case "learn.answer":
-            // The card's buttons, from the app or a test (headless has no card): `add` or `notNow`.
+            // The card's buttons, from the app or a test (headless has no card): `add` or `notNow`. With the Service's
+            // card up, `add` takes the field's word (`to`, or what the field started with).
             guard let name = message.string("answer"), let answer = LearnAnswer(rawValue: name), answer != .expired else {
                 return reply(id, ok: false, error: "invalid_value")
+            }
+            if let ask = learnAsk.current {
+                let done = answer == .add ? learnAsk.answer(.add(message.string("to") ?? ask.prefill)) : learnAsk.answer(.notNow)
+                return done ? reply(id, ok: true) : reply(id, ok: false, error: "invalid_value")
             }
             if learnPrompt.answer(answer) { reply(id, ok: true) } else { reply(id, ok: false, error: "no_offer") }
         case "meeting.answer":
@@ -1777,6 +1808,11 @@ final class Helper {
     private func emit(_ type: String, _ fields: [String: Any] = [:]) {
         guard let data = try? IPC.encode(type, fields) else { return }
         connection.send(data)
+    }
+
+    /// The card shows the Service's request first, else the dictation's offer (`LearnCard`).
+    private func showLearnCard() {
+        learnPanel.show(LearnCard.showing(offer: learnPrompt.current, ask: learnAsk.current))
     }
 
     private func reply(_ id: String?, ok: Bool, error: String? = nil, _ fields: [String: Any] = [:]) {

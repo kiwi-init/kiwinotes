@@ -5,36 +5,49 @@ import SwiftUI
 /// L26 (T6910): "Adicionar ao dicionário? Cilo → SILO", with "Agora não" and "Adicionar", where the pill shows up. A
 /// non-activating panel like the meeting one (ADR 0005): it never takes the focus or the keyboard from the field the
 /// person is fixing. It sits above the meeting panel when that one is on screen. Call it on the main thread.
+///
+/// Spec #71 B (T601): the Service's card ("Cilo → [Silo]") has a field for the right word, so only that card takes the
+/// keyboard (`LearnCard.takesKeyboard`), and gives it back when it closes. ↩ adds, Esc leaves.
 final class LearnPanel {
     var onAnswer: ((LearnAnswer) -> Void)?
+    /// The Service's card: ↩ or "Adicionar" (with the field's word), Esc or "Agora não".
+    var onAsk: ((LearnAskAnswer) -> Void)?
     /// False in `--headless`: nothing reaches the screen.
     var enabled = true
     /// How far above the pill's place the card goes (the meeting panel's height while it is up).
     var lift: () -> CGFloat = { 0 }
 
     private let state = LearnViewState()
-    private var panel: NSPanel?
+    private var panel: LearnNSPanel?
     private var orderOutWork: DispatchWorkItem?
     private var mouseTimer: Timer?
 
     init() {
         state.onAnswer = { [weak self] in self?.onAnswer?($0) }
+        state.onAsk = { [weak self] in self?.onAsk?($0) }
     }
 
-    func show(_ offer: LearnOffer?) {
+    func show(_ card: LearnCard?) {
         guard enabled else { return }
-        if let offer {
+        switch card {
+        case let .offer(offer):
+            state.ask = nil
             state.offer = offer
-            present()
-        } else {
+            present(keyboard: false)
+        case let .ask(ask):
+            if state.ask != ask { state.text = ask.prefill }
+            state.ask = ask
+            present(keyboard: true)
+        case nil:
             dismiss()
         }
     }
 
-    private func present() {
+    private func present(keyboard: Bool) {
         orderOutWork?.cancel()
         let panel = self.panel ?? makePanel()
         self.panel = panel
+        panel.takesKeyboard = keyboard
         if let screen = Self.targetScreen() {
             var frame = OverlayLayout.frame(screen: screen.frame, visible: screen.visibleFrame, size: LearnView.panelSize, pillBottom: LearnView.bottom)
             frame.origin.y += lift()
@@ -43,12 +56,24 @@ final class LearnPanel {
         state.visible = true
         panel.orderFrontRegardless()
         trackMouse(true)
+        if keyboard {
+            // The field is the only way in: key without activating the helper, the word ready to be typed over.
+            panel.makeKey()
+            DispatchQueue.main.async { [weak panel] in (panel?.firstResponder as? NSText)?.selectAll(nil) }
+        } else if panel.isKeyWindow {
+            panel.resignKey()
+        }
     }
 
     private func dismiss() {
         guard state.visible else { return }
         state.visible = false
         trackMouse(false)
+        // The keyboard goes back to the app the person was in.
+        if let panel, panel.takesKeyboard {
+            panel.takesKeyboard = false
+            panel.resignKey()
+        }
         let work = DispatchWorkItem { [weak self] in self?.panel?.orderOut(nil) }
         orderOutWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
@@ -81,7 +106,7 @@ final class LearnPanel {
         return NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
     }
 
-    private func makePanel() -> NSPanel {
+    private func makePanel() -> LearnNSPanel {
         let panel = LearnNSPanel(
             contentRect: CGRect(origin: .zero, size: LearnView.panelSize),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -106,8 +131,10 @@ final class LearnPanel {
     }
 }
 
-private final class LearnNSPanel: NSPanel {
-    override var canBecomeKey: Bool { false }
+final class LearnNSPanel: NSPanel {
+    /// Only the Service's card (spec #71 B): the dictation's card never takes the keyboard.
+    var takesKeyboard = false
+    override var canBecomeKey: Bool { takesKeyboard }
     override var canBecomeMain: Bool { false }
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
@@ -120,7 +147,11 @@ private final class LearnHostingView<Content: View>: NSHostingView<Content> {
 final class LearnViewState: ObservableObject {
     @Published var visible = false
     @Published var offer = LearnOffer(from: "", to: "")
+    /// The Service's request (spec #71 B), and the field's text.
+    @Published var ask: LearnAsk?
+    @Published var text = ""
     var onAnswer: (LearnAnswer) -> Void = { _ in }
+    var onAsk: (LearnAskAnswer) -> Void = { _ in }
     /// Where the card is inside the panel (top-left based), for `LearnPanel.updateMouse`.
     var cardFrame: CGRect?
 }
@@ -134,6 +165,7 @@ enum LearnText {
     static var title: String { HelperLocale.text("learn.title") }
     static var notNow: String { HelperLocale.text("learn.notNow") }
     static var add: String { HelperLocale.text("learn.add") }
+    static var field: String { HelperLocale.text("learn.ask.field") }
     static func swap(_ offer: LearnOffer) -> String { "\(offer.from) → \(offer.to)" }
 }
 
@@ -164,7 +196,61 @@ struct LearnView: View {
         .onPreferenceChange(LearnCardFrameKey.self) { state.cardFrame = $0 }
     }
 
-    private var card: some View {
+    @ViewBuilder private var card: some View {
+        if let ask = state.ask { askCard(ask) } else { offerCard }
+    }
+
+    /// The Service's card (spec #71 B): "Cilo →" and the field with the right word. ↩ adds, Esc leaves.
+    private func askCard(_ ask: LearnAsk) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "character.book.closed")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(MeetingStyle.accent(scheme))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(LearnText.title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(MeetingStyle.text(scheme))
+                HStack(spacing: 6) {
+                    Text("\(ask.word) →")
+                        .font(.system(size: 12))
+                        .foregroundStyle(MeetingStyle.text2(scheme))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: 110, alignment: .leading)
+                        .fixedSize(horizontal: true, vertical: false)
+                    TextField(LearnText.field, text: $state.text)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 12))
+                        .frame(width: 140)
+                        .onSubmit { state.onAsk(.add(state.text)) }
+                        .onExitCommand { state.onAsk(.notNow) }
+                        .accessibilityLabel(LearnText.field)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 16)
+            MeetingButton(label: LearnText.notNow, fill: MeetingStyle.quiet(scheme), text: MeetingStyle.text(scheme)) {
+                state.onAsk(.notNow)
+            }
+            MeetingButton(label: LearnText.add, fill: MeetingStyle.accent(scheme), text: MeetingStyle.onAccent(scheme)) {
+                state.onAsk(.add(state.text))
+            }
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 10)
+        .frame(height: 56)
+        .fixedSize()
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(MeetingStyle.surface(scheme))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(MeetingStyle.border(scheme), lineWidth: 0.5))
+                .shadow(color: .black.opacity(scheme == .dark ? 0.45 : 0.16), radius: 12, y: 4)
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(LearnText.title) \(ask.word)")
+    }
+
+    private var offerCard: some View {
         HStack(spacing: 12) {
             Image(systemName: "character.book.closed")
                 .font(.system(size: 14, weight: .semibold))

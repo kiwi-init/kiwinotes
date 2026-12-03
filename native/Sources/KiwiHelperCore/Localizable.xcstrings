@@ -18,6 +18,23 @@
         }
       }
     },
+    "learn.ask.field": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The right word"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A palavra certa"
+          }
+        }
+      }
+    },
     "learn.notNow": {
       "extractionState": "manual",
       "localizations": {
@@ -507,6 +524,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Para transcrever o áudio da reunião no Mac, só quando você pede. O áudio é apagado depois de transcrito."
+          }
+        }
+      }
+    },
+    "service.menu": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add to Kiwi's dictionary"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar ao dicionário do Kiwi"
           }
         }
       }
