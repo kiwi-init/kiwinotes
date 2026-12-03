@@ -74,17 +74,15 @@ export class AgentProgress {
   }
 }
 
-/** As ferramentas de web do Claude Code: as únicas que o "Pesquisar na web" libera no Kiwi Notes. */
-const WEB_REFUSALS = new Set(["WebSearch", "WebFetch"]);
-/** As do Gemini: a regra do Kiwi (`GEMINI_POLICY`) as fecha sempre, e o interruptor não muda isso (L2, revisão do T235). */
-const NO_WEB_REFUSALS = new Set(["google_web_search", "web_fetch"]);
+/**
+ * As ferramentas de web que o "Pesquisar na web" libera: as do Claude Code e, desde o L2 (spec #104), as do Gemini e a
+ * busca do `agy`.
+ */
+const WEB_REFUSALS = new Set(["WebSearch", "WebFetch", "google_web_search", "web_fetch", "search_web"]);
 /** As ferramentas de arquivo do Claude Code: fora das notas, o Kiwi Notes não deixa. */
 const FILE_REFUSALS = new Set(["Read", "Write", "Edit", "MultiEdit", "Glob", "Grep", "NotebookEdit", "LS"]);
 
-/**
- * A recusa foi de uma ferramenta de web que o "Pesquisar na web" liga (spec #104, T235): o balão oferece ligá-lo. A do
- * Gemini não conta: ligar não a abriria, e o botão prometeria uma busca que não existe (revisão do T235).
- */
+/** A recusa foi de uma ferramenta de web que o "Pesquisar na web" liga (spec #104, T235 e L2): o balão oferece ligá-lo. */
 export const isWebRefusal = (tool: string): boolean => WEB_REFUSALS.has(tool);
 
 /**
@@ -93,7 +91,6 @@ export const isWebRefusal = (tool: string): boolean => WEB_REFUSALS.has(tool);
  */
 export function refusalText(tool: string, locale: Locale): string {
   if (isWebRefusal(tool)) return translate(locale, "hub.refused.web");
-  if (NO_WEB_REFUSALS.has(tool)) return translate(locale, "hub.refused.noWeb");
   if (tool === "Bash" || tool === "BashOutput" || tool === "KillShell" || tool === "run_shell_command") return translate(locale, "hub.refused.shell");
   if (FILE_REFUSALS.has(tool)) return translate(locale, "hub.refused.files");
   return translate(locale, "hub.refused.other");

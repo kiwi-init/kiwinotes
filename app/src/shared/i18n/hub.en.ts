@@ -314,7 +314,6 @@ export const enHub: { readonly [K in keyof typeof ptHub]: Entry } = {
   "hub.bubble.heard": "What Kiwi heard",
   // The refusal in the bubble (spec #104, T235): Kiwi Notes didn't let the agent use an outside tool.
   "hub.refused.web": "Web search is off.",
-  "hub.refused.noWeb": "This agent doesn't have web search in Kiwi Notes.",
   "hub.refused.shell": "I can't use the Terminal: Kiwi Notes doesn't allow it.",
   "hub.refused.files": "I can't touch files outside your notes.",
   "hub.refused.other": "I can't use that tool: Kiwi Notes doesn't allow it.",

@@ -876,16 +876,15 @@ describe("a recusa e a web desligada no balão (spec #104, T235)", () => {
     expect(f.view(later)).toMatchObject({ text: "Não consegui buscar.", webOff: true });
   });
 
-  test("a web do Gemini recusada diz que o agente não tem a busca, sem o botão: ligar não a abriria (revisão do T235)", () => {
+  test("a web do Gemini recusada também diz que está desligada e dá o botão: o interruptor a libera (L2, spec #104)", () => {
     for (const tool of ["google_web_search", "web_fetch"]) {
       const f = new BubbleFeed(fits(200));
       f.event(ev({ type: "started" }), 0);
       f.event(ev({ type: "permission", tool, decision: "denied" }), 0);
-      expect(f.view(0)!.text).toBe("Este agente não tem a pesquisa na web no Kiwi Notes.");
+      expect(f.view(0)!.text).toBe("A pesquisa na web está desligada.");
       f.event(ev({ type: "done", stopReason: "end_turn", text: "Não consegui buscar." }), 0);
-      const later = readingMs("Este agente não tem a pesquisa na web no Kiwi Notes.");
-      expect(f.view(later)).toMatchObject({ text: "Não consegui buscar." });
-      expect(f.view(later)!.webOff).toBeUndefined();
+      const later = readingMs("A pesquisa na web está desligada.");
+      expect(f.view(later)).toMatchObject({ text: "Não consegui buscar.", webOff: true });
     }
   });
 

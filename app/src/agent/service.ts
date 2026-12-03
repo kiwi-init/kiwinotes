@@ -393,6 +393,8 @@ export class AgentService {
   private prefixSent: { host: AgentHost; stable: string; requests: number } | null = null;
   /** "Pesquisar na web" (spec #11908) agora: o host consulta a cada pedido de permissão do agente. */
   private webNow = false;
+  /** Com que interruptor da web o programa do Gemini ou do `agy` abriu (a regra dele, L2); `null` sem um aberto. */
+  private geminiWeb: boolean | null = null;
   /** As propostas das reuniões (spec #8360): guardadas por 30 dias, nada escrito antes do [Aplicar]. */
   private readonly proposals: ProposalStore;
   private readonly proposalListeners = new Set<(list: AgentProposalSummary[]) => void>();
@@ -938,8 +940,6 @@ export class AgentService {
     const turn = this.turn;
     if (!turn || turn.cancelled) return undefined;
     return {
-      // Só o Claude busca na web dentro do Kiwi: no Gemini e no Antigravity, a regra do Kiwi fecha a busca (L2).
-      searches: () => this.kind === "claude",
       on: () => this.webNow,
       offer: () => {
         if (turn.webOffered) return;
@@ -2153,6 +2153,15 @@ export class AgentService {
     const wanted = this.wantedConfig(s);
     this.economyNow = s.economy;
     this.webNow = s.webSearch === true;
+    // O Gemini e o `agy` leem a regra e o agente (com a web ou sem ela) só ao abrir (L2, spec #104): o interruptor mudou,
+    // o programa fecha aqui, sem cancelar este pedido, e o `openProgram` abaixo o reabre com a regra nova.
+    const stale = this.host;
+    if (this.kind === "gemini" && stale?.running && this.geminiWeb !== null && this.geminiWeb !== this.webNow) {
+      this.host = null;
+      this.d.log?.("[agent] fechando o programa: o interruptor da web mudou, e o Gemini reabre com a regra nova");
+      await stale.stop();
+      this.stopTools(this.tools);
+    }
     let succeeded = false;
     /** O que foi ao agente (a conversa da janela cresce com isso, e com o que voltou), mesmo num pedido que falhou. */
     let asked: { host: AgentHost; prompt: string } | null = null;
@@ -2587,6 +2596,8 @@ export class AgentService {
         this.host = null;
         if (stale.running) await stale.stop();
       }
+      // A regra do Gemini sai com o interruptor de agora (L2): o pedido seguinte confere se ele mudou.
+      this.geminiWeb = kind === "gemini" ? this.webNow : null;
       const host = await this.d.openHost({
         kind,
         configOptions: wanted,

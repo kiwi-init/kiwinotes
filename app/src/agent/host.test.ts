@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import path from "node:path";
 
 import { FAKE_AGENT_COMMAND } from "./fake/index.ts";
-import { AgentHost, ISOLATION_META, LEAN_SESSION_OPTIONS, sessionFileOf, WEB_TOOLS, type AgentEvent } from "./host.ts";
+import { AGY_WEB_KINDS, AgentHost, GEMINI_WEB_KINDS, ISOLATION_META, LEAN_SESSION_OPTIONS, sessionFileOf, WEB_TOOLS, type AgentEvent } from "./host.ts";
 
 /** O `_meta` que toda sessão leva: o enxuto por baixo, o isolamento por cima. */
 const SESSION_META = { claudeCode: { options: { ...LEAN_SESSION_OPTIONS, ...ISOLATION_META.claudeCode.options } } };
@@ -541,7 +541,7 @@ describe("as ferramentas do Kiwi no host (spec #7496)", () => {
 describe("o Gemini no host (spec #24666)", () => {
   const server = { type: "http" as const, name: "kiwi", url: "http://127.0.0.1:1/mcp", headers: [{ name: "X-Kiwi-Token", value: "t" }] };
 
-  function geminiFake(dir: string, extra: Record<string, string> = {}) {
+  function geminiFake(dir: string, extra: Record<string, string> = {}, web?: { kinds: typeof GEMINI_WEB_KINDS; on: boolean }) {
     const log = path.join(dir, "fake-log.jsonl");
     const h = new AgentHost({
       name: "Gemini",
@@ -550,6 +550,7 @@ describe("o Gemini no host (spec #24666)", () => {
       dir: path.join(dir, "agent"),
       env: { ...process.env, KIWI_FAKE_AGENT_LOG: log, KIWI_FAKE_AGENT_FLAVOR: "gemini", ...extra },
       kiwiTools: { servers: () => [server], prefix: "mcp__kiwi__" },
+      ...(web ? { webKinds: web.kinds, webTools: () => web.on } : {}),
     });
     hosts.push(h);
     const lines = () => readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { method: string; params: Record<string, any> });
@@ -578,6 +579,32 @@ describe("o Gemini no host (spec #24666)", () => {
     const events: AgentEvent[] = [];
     expect((await h.ask("/permissao-kiwi", (e) => events.push(e))).text).toBe("permissão: proceed_once");
     expect(events.filter((e) => e.type === "permission")).toEqual([]);
+  });
+
+  test("com a web ligada, o Gemini só passa a busca e a página: o grep, o glob e o ls do tipo `search` seguem recusados (revisão do T557)", async () => {
+    const { h } = geminiFake(tmp(), {}, { kinds: GEMINI_WEB_KINDS, on: true });
+    await h.start();
+    const ask = async (kind: string, title: string) => (await h.ask(`/pedido-gemini ${kind} ${title}`, () => {})).text;
+    // Os títulos do Gemini CLI 0.72.0 (o `getDescription()` de cada uma).
+    expect(await ask("search", 'Searching the web for: "receita de bolo"')).toBe("pedido: proceed_once");
+    expect(await ask("fetch", "Fetching content from: https://exemplo.com")).toBe("pedido: proceed_once");
+    expect(await ask("search", "'senha' within ./")).toBe("pedido: cancel");
+    expect(await ask("search", "'**/*.env'")).toBe("pedido: cancel");
+    expect(await ask("search", "Documentos")).toBe("pedido: cancel");
+    // Com o título da web mas outro tipo, também não.
+    expect(await ask("read", 'Searching the web for: "receita"')).toBe("pedido: cancel");
+  });
+
+  test("com a web desligada, nem a busca do Gemini passa", async () => {
+    const { h } = geminiFake(tmp(), {}, { kinds: GEMINI_WEB_KINDS, on: false });
+    await h.start();
+    expect((await h.ask('/pedido-gemini search Searching the web for: "receita"', () => {})).text).toBe("pedido: cancel");
+    expect((await h.ask("/pedido-gemini fetch Fetching content from: https://exemplo.com", () => {})).text).toBe("pedido: cancel");
+  });
+
+  test("o agy: o tipo `search` é a `search_web` (o formato dele não está na doc; a primeira trava é o `tools` do agente)", () => {
+    expect(AGY_WEB_KINDS).toEqual([{ kind: "search", tool: "search_web" }]);
+    expect(GEMINI_WEB_KINDS.find((k) => k.kind === "search")?.title).toBe("Searching the web for: ");
   });
 
   test("a sessão do Gemini fica em session-gemini.json, e a session.json antiga não vale para ele", async () => {

@@ -140,11 +140,39 @@ decision = "allow"
 priority = 999
 `;
 
-/** Grava a regra na pasta `<dados>/agent/gemini-policy` e devolve a pasta (o `--admin-policy` recebe a pasta). */
-export function writeGeminiPolicy(agentDir: string): string {
+/**
+ * As ferramentas de web do Gemini (spec #104, L2), pelos nomes da doc dele (`docs/reference/tools.md`): a busca do Google
+ * e a leitura de uma página. Uma regra por ferramenta, que o schema de toda versão aceita.
+ */
+export const GEMINI_WEB_TOOLS = ["google_web_search", "web_fetch"] as const;
+
+/**
+ * Com o "Pesquisar na web" ligado (spec #104, L2, harry #529): as duas, acima do "nega tudo", em `ask_user`. O Gemini
+ * pede a permissão ao Kiwi a cada uso, e o host confere o interruptor de novo (a segunda trava, como no Claude).
+ * Desligado, elas seguem negadas e somem da lista do modelo: ele pede a web pelo `kiwi web`.
+ */
+export const GEMINI_WEB_RULES = GEMINI_WEB_TOOLS.map(
+  (tool) => `
+[[rule]]
+toolName = "${tool}"
+decision = "ask_user"
+priority = 950
+`,
+).join("");
+
+/** A regra do Kiwi, com a web liberada ou não pelo interruptor. */
+export function geminiPolicy(web: boolean): string {
+  return web ? GEMINI_POLICY + GEMINI_WEB_RULES : GEMINI_POLICY;
+}
+
+/**
+ * Grava a regra na pasta `<dados>/agent/gemini-policy` e devolve a pasta (o `--admin-policy` recebe a pasta). O Gemini a
+ * lê ao abrir: trocar o interruptor fecha o programa, e a próxima abertura grava a regra nova (`service.ts`).
+ */
+export function writeGeminiPolicy(agentDir: string, web = false): string {
   const dir = path.join(agentDir, "gemini-policy");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(path.join(dir, "kiwi.toml"), GEMINI_POLICY);
+  writeFileSync(path.join(dir, "kiwi.toml"), geminiPolicy(web));
   return dir;
 }
 

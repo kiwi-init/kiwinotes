@@ -935,8 +935,6 @@ export interface SpeechSink {
  * que ele está desligado, com o botão de ligar.
  */
 export interface WebSink {
-  /** O agente de agora busca na web dentro do Kiwi Notes (hoje, só o Claude; o Gemini e o Antigravity, não: L2). */
-  searches(): boolean;
   on(): boolean;
   offer(): void;
 }
@@ -2455,8 +2453,6 @@ function speak(sink: SpeechSink, raw: unknown): ToolResult {
 function webRequest(sink: WebSink, raw: unknown): ToolResult {
   const a = args(raw, ["busca"]);
   str(a, "busca", false, WEB_REQUEST_MAX_CHARS);
-  // Um agente sem a busca no Kiwi: nem o botão, que prometeria o que ligar não dá (revisão do T235).
-  if (!sink.searches()) return { value: { web: "indisponível", aviso: "Este agente não tem a pesquisa na web no Kiwi Notes, e ligar nos Ajustes não muda isso. Diga isso em uma frase curta, sem inventar o que viria da web." } };
   if (sink.on()) return { value: { web: "ligada", aviso: "A pesquisa na web está ligada: use a busca e a leitura de página que você tem. Se elas não estão na sua lista, diga à pessoa para pedir de novo." } };
   sink.offer();
   return { value: { web: "desligada", aviso: "A pesquisa na web está desligada nos Ajustes do Kiwi Notes, e o balão já mostra à pessoa o botão para ligá-la. Diga isso em uma frase curta, sem inventar o que viria da web." } };

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { AGY_AGENT, AGY_AGENT_FILE, AGY_SETTINGS, agyArgs, agyEnv, agyHelpHasAcp, findAgy, findGeminiAgent, programKind, writeAgyWorkspace } from "./agy.ts";
+import { AGY_AGENT, AGY_AGENT_FILE, AGY_SETTINGS, AGY_WEB_TOOL, agyAgentFile, agyArgs, agyEnv, agyHelpHasAcp, findAgy, findGeminiAgent, programKind, writeAgyWorkspace } from "./agy.ts";
 import { AgentError } from "./errors.ts";
 import { FAKE_AGY, FAKE_GEMINI, writeFakeAgyExecutable } from "./fake/index.ts";
 import { geminiStatus } from "./gemini.ts";
@@ -151,6 +151,29 @@ describe("o isolamento do agy (ADR 0012, seção O Antigravity)", () => {
       commandExecutionPolicy: "off",
     });
     expect(fields.description!.length).toBeGreaterThan(0);
+  });
+
+  test("com a web ligada (L2, spec #104), o agente ganha só a search_web; o resto e os ajustes não mudam", () => {
+    const fields = (file: string) => {
+      const front = /^---\n([\s\S]*?)\n---\n/.exec(file)![1]!;
+      return Object.fromEntries(front.split("\n").map((l) => [l.slice(0, l.indexOf(":")), l.slice(l.indexOf(":") + 1).trim()]));
+    };
+    const on = fields(agyAgentFile(true));
+    const off = fields(agyAgentFile(false));
+    expect(on.tools).toBe(`[${AGY_WEB_TOOL}]`);
+    expect(AGY_WEB_TOOL).toBe("search_web");
+    expect(off.tools).toBe("[]");
+    expect(agyAgentFile(false)).toBe(AGY_AGENT_FILE);
+    // Fora o `tools` e a descrição, o agente é o mesmo: sem MCP, skill, plugin nem shell.
+    const { tools: _a, description: _b, ...restOn } = on;
+    const { tools: _c, description: _d, ...restOff } = off;
+    expect(restOn).toEqual(restOff);
+    // A leitura de página segue negada nos ajustes (lead #618): a `search_web` não abre o `read_url`.
+    const work = path.join(tmp(), "agent", "work");
+    writeAgyWorkspace(work, true);
+    expect(readFileSync(path.join(work, ".agents", "agents", `${AGY_AGENT}.md`), "utf8")).toBe(agyAgentFile(true));
+    expect(JSON.parse(readFileSync(path.join(work, ".agents", "settings.json"), "utf8"))).toEqual(AGY_SETTINGS);
+    expect(AGY_SETTINGS.permissions.deny).toContain("read_url(*)");
   });
 
   test("os ajustes: strict, sandbox, e shell, escrita, leitura e web negados; o MCP do Kiwi não", () => {

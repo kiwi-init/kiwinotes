@@ -1391,17 +1391,17 @@ describe("a recusa e a web desligada no overlay (spec #104, T235)", () => {
     expect(bubbles(r.take())).toEqual([{ type: "catOverlay.bubble", text: "Não consegui buscar.", error: false, web: "off" }]);
   });
 
-  test("a web do Gemini recusada não dá o botão: ligar não a abriria (revisão do T235)", () => {
+  test("a web do Gemini recusada também dá o botão: o interruptor a libera (L2, spec #104)", () => {
     const r = rigWeb();
     talk(r);
     r.cat.turn({ type: "permission", id: "r1", tool: "google_web_search", decision: "denied" } as AgentTurnEvent);
-    const line = "Este agente não tem a pesquisa na web no Kiwi Notes.";
+    const line = "A pesquisa na web está desligada.";
     expect(bubbles(r.take())).toEqual([{ type: "catOverlay.bubble", text: line, error: false }]);
     r.cat.turn(doneWith("Não consegui buscar."));
     r.advance(readingMs(line));
-    expect(bubbles(r.take())).toEqual([{ type: "catOverlay.bubble", text: "Não consegui buscar.", error: false }]);
+    expect(bubbles(r.take())).toEqual([{ type: "catOverlay.bubble", text: "Não consegui buscar.", error: false, web: "off" }]);
     r.cat.turnOnWeb();
-    expect(r.calls).toHaveLength(0);
+    expect(r.calls).toHaveLength(1);
   });
 
   test("o pedido seguinte não herda o botão", () => {

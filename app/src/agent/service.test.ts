@@ -86,7 +86,7 @@ interface Made {
   store: SettingsStore;
 }
 
-function make(o: { data?: string; reg?: FakeRegistry; idleMs?: number; model?: string; host?: (dir: string) => AgentHost; reader?: VaultReader; writer?: VaultWriter; doubtTimeoutMs?: number; now?: () => number; limitProbe?: { delayMs?: number; retryMs?: number; everyMs?: number }; window?: { maxTokens?: number; idleMs?: number }; env?: Record<string, string>; agy?: boolean; appLog?: (line: string) => void } = {}): Made {
+function make(o: { data?: string; reg?: FakeRegistry; idleMs?: number; model?: string; host?: (dir: string) => AgentHost; reader?: VaultReader; writer?: VaultWriter; doubtTimeoutMs?: number; now?: () => number; limitProbe?: { delayMs?: number; retryMs?: number; everyMs?: number }; window?: { maxTokens?: number; idleMs?: number }; env?: Record<string, string>; agy?: boolean; geminiHost?: boolean; appLog?: (line: string) => void } = {}): Made {
   const data = o.data ?? tmp();
   const reg = o.reg ?? registry();
   const store = new SettingsStore(data);
@@ -113,12 +113,12 @@ function make(o: { data?: string; reg?: FakeRegistry; idleMs?: number; model?: s
     openHost: async ({ kind, configOptions, kiwiTools, webTools, onExit }) =>
       o.host?.(agentDir(data)) ??
       // O Antigravity (spec #25046): o `agy` falso pelo `geminiHost` de verdade, com os argumentos, o ambiente e o
-      // loginHelp que o app usa.
-      (o.agy && kind === "gemini"
+      // loginHelp que o app usa. O `gemini` falso também, com `geminiHost: true` (a regra do Kiwi, L2 do spec #104).
+      ((o.agy || o.geminiHost) && kind === "gemini"
         ? (
             await geminiHost({
               data,
-              program: FAKE_AGY,
+              program: o.agy ? FAKE_AGY : FAKE_GEMINI,
               env: { ...process.env, KIWI_FAKE_AGENT_LOG: logFile, ...(o.model ? { KIWI_FAKE_AGENT_MODEL: o.model } : {}), ...o.env },
               host: { configOptions, onExit, ...(kiwiTools ? { kiwiTools } : {}), ...(webTools ? { webTools } : {}) },
             })
@@ -1044,19 +1044,45 @@ describe("Pesquisar na web (spec #11908)", () => {
     expect((await askAndWait(m, "/web outra busca")).filter((e) => e.type === "webOff")).toHaveLength(1);
   });
 
-  // Revisão do T235: no Gemini e no Antigravity, a regra do Kiwi fecha a busca (L2), ligado ou não. O `kiwi web` diz isso,
-  // sem o botão de ligar, que prometeria uma busca que não existe.
+  // L2 (spec #104, harry #529): o Gemini e o Antigravity buscam pelo mesmo interruptor. Ligado, a regra do Gemini libera
+  // a busca do Google e a leitura de página, e o agente do `agy` ganha a `search_web` (harry #617); os dois pedem a
+  // permissão ao Kiwi, que confere o interruptor de novo. Desligado, elas somem, e o pedido de web vira o aviso com o
+  // botão. Trocar o interruptor reabre o programa, que só lê a regra ao abrir.
   for (const agy of [false, true]) {
-    test(`${agy ? "o Antigravity" : "o Gemini"} não busca na web no Kiwi: o kiwi web diz isso, sem o botão, ligado ou desligado`, async () => {
-      const m = make({ reader: memoryReader({ ...NOTES }), ...(agy ? { agy: true } : {}) });
+    const who = agy ? "o Antigravity" : "o Gemini";
+    test(`${who} busca na web pelo interruptor: ligado, pesquisa; desligado, o aviso com o botão; trocar reabre com a regra nova`, async () => {
+      const m = make({ reader: memoryReader({ ...NOTES }), ...(agy ? { agy: true } : { geminiHost: true }) });
       await readyNow(m);
       await m.svc.configure({ kind: "gemini" });
-      for (const webSearch of [true, false]) {
-        await m.svc.configure({ webSearch });
-        const events = await askAndWait(m, "/web documentação do ORBITweb");
-        expect(events.at(-1)).toMatchObject({ type: "done", text: "Este agente não tem a pesquisa na web no Kiwi Notes." });
-        expect(events.some((e) => e.type === "webOff")).toBe(false);
-      }
+      const rule = () =>
+        readFileSync(agy ? path.join(agentDir(m.data), "work", ".agents", "agents", "kiwi.md") : path.join(agentDir(m.data), "gemini-policy", "kiwi.toml"), "utf8");
+      const webTool = agy ? "search_web" : "google_web_search";
+      const opens = () => m.log().filter((l) => l.method === "argv").length;
+      // Ligado (o padrão): a regra tem a web, e a busca passa pelo pedido de permissão.
+      const on = await askAndWait(m, "/web documentação do ORBITweb");
+      expect(on.at(-1)).toMatchObject({ type: "done", text: "busquei na web: documentação do ORBITweb" });
+      expect(on).toContainEqual(expect.objectContaining({ type: "status", status: "running", tool: "web" }));
+      expect(on.some((e) => e.type === "permission" || e.type === "webOff")).toBe(false);
+      expect(rule()).toContain(webTool);
+      const opened = opens();
+      // Desligado: o pedido seguinte reabre o programa com a regra sem a web, e o agente pede a web ao Kiwi.
+      await m.svc.configure({ webSearch: false });
+      const off = await askAndWait(m, "/web documentação do ORBITweb");
+      expect(off.at(-1)).toMatchObject({ type: "done", text: "A pesquisa na web está desligada. Dá para ligar no botão do balão." });
+      expect(off.filter((e) => e.type === "webOff")).toHaveLength(1);
+      expect(opens()).toBe(opened + 1);
+      expect(rule()).not.toContain(webTool);
+      // A segunda trava: uma busca pedida mesmo sem a regra é recusada pelo Kiwi, e o balão a vê como web desligada.
+      const forced = await askAndWait(m, "/web! documentação do ORBITweb");
+      expect(forced.at(-1)).toMatchObject({ type: "done", text: "web negada: a busca não aconteceu." });
+      expect(forced).toContainEqual(expect.objectContaining({ type: "permission", tool: webTool, decision: "denied" }));
+      // Sem troca, o mesmo programa.
+      expect(opens()).toBe(opened + 1);
+      // Ligado de novo: reabre, e a busca passa.
+      await m.svc.configure({ webSearch: true });
+      const again = await askAndWait(m, "/web outra busca");
+      expect(again.at(-1)).toMatchObject({ type: "done", text: "busquei na web: outra busca" });
+      expect(opens()).toBe(opened + 2);
     });
   }
 

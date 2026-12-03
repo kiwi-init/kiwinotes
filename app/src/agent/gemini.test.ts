@@ -12,6 +12,7 @@ import {
   findGemini,
   GEMINI_MIN_VERSION,
   GEMINI_POLICY,
+  geminiPolicy,
   geminiArgs,
   geminiEnv,
   geminiSearchDirs,
@@ -150,8 +151,24 @@ describe("o isolamento", () => {
   // o `PolicyRuleSchema` e o `continue` depois do `schema_validation`): o `deny` cairia junto e as ferramentas
   // embutidas voltariam sem aviso. Toda regra precisa de `toolName` (texto ou lista), `decision` e `priority` inteira de
   // 0 a 999; os outros campos são os que o schema conhece.
-  test("toda regra cabe no schema do Gemini 0.70.0 (senão ele pula o arquivo e o isolamento cai)", () => {
-    const { rule: rules } = Bun.TOML.parse(GEMINI_POLICY) as { rule: Record<string, unknown>[] };
+  test("com a web ligada (L2, spec #104), só a busca e a leitura de página voltam, perguntando ao Kiwi, acima do nega-tudo", () => {
+    const dir = writeGeminiPolicy(path.join(tmp(), "agent"), true);
+    const toml = readFileSync(path.join(dir, "kiwi.toml"), "utf8");
+    expect(toml).toBe(geminiPolicy(true));
+    const { rule: rules } = Bun.TOML.parse(toml) as { rule: Record<string, unknown>[] };
+    expect(rules).toEqual([
+      { toolName: "*", decision: "deny", priority: 900, denyMessage: "O Kiwi Notes só libera as ferramentas dele." },
+      { toolName: "*", mcpName: "kiwi", decision: "allow", priority: 999 },
+      { toolName: "google_web_search", decision: "ask_user", priority: 950 },
+      { toolName: "web_fetch", decision: "ask_user", priority: 950 },
+    ]);
+    // Desligado, a regra é a de sempre: a web segue negada.
+    expect(geminiPolicy(false)).toBe(GEMINI_POLICY);
+    expect(readFileSync(path.join(writeGeminiPolicy(path.join(tmp(), "agent"), false), "kiwi.toml"), "utf8")).toBe(GEMINI_POLICY);
+  });
+
+  for (const web of [false, true]) test(`toda regra cabe no schema do Gemini 0.70.0, com a web ${web ? "ligada" : "desligada"} (senão ele pula o arquivo e o isolamento cai)`, () => {
+    const { rule: rules } = Bun.TOML.parse(geminiPolicy(web)) as { rule: Record<string, unknown>[] };
     expect(rules.length).toBeGreaterThan(0);
     const known = new Set(["toolName", "subagent", "mcpName", "toolAnnotations", "argsPattern", "commandPrefix", "commandRegex", "decision", "priority", "modes", "interactive", "denyMessage", "allowRedirection", "allowCommandSubstitution"]);
     for (const r of rules) {

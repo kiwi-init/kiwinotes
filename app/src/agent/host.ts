@@ -168,6 +168,14 @@ export interface AgentHostOptions {
    */
   webTools?: () => boolean;
   /**
+   * A web do Gemini e do `agy` (spec #104, L2), pelo tipo do ACP: eles não mandam o nome de uma ferramenta embutida no
+   * pedido de permissão, só o título e o tipo (`acpSession.ts` do Gemini CLI). O Kiwi tira deles toda embutida, menos a
+   * web com o interruptor ligado (`GEMINI_WEB_RULES`, `agyAgentFile`): um pedido sem o `_meta` do MCP e sem o `name`, de
+   * um tipo daqui (e, quando a regra pede, com o título da web), é a ferramenta de web dele. Só o `geminiHost` passa
+   * (`GEMINI_WEB_KINDS`, `AGY_WEB_KINDS`).
+   */
+  webKinds?: readonly WebKind[];
+  /**
    * O agente fechou sozinho (caiu), e não pelo `stop()`. O serviço fecha junto o servidor de ferramentas daquela
    * abertura (revisão do T8956).
    */
@@ -286,7 +294,7 @@ export class AgentHost {
     const app = client({ name: "kiwi-notes" })
       .onNotification("session/update", ({ params }) => this.onUpdate(params))
       .onRequest("session/request_permission", ({ params }) => {
-        const tool = toolName(params.toolCall as Record<string, unknown>);
+        const tool = toolName(params.toolCall as Record<string, unknown>, this.o.webKinds);
         const kiwi = this.o.kiwiTools;
         if ((kiwi && tool.startsWith(kiwi.prefix)) || (isWebTool(tool) && this.o.webTools?.() === true)) {
           const allow = params.options.find((o) => o.kind === "allow_once");
@@ -666,7 +674,7 @@ export class AgentHost {
         break;
       case "tool_call":
         (turn.runningTools ??= new Set()).add(u.toolCallId);
-        this.status(turn, { type: "status", status: "running", tool: toolName(u as unknown as Record<string, unknown>) });
+        this.status(turn, { type: "status", status: "running", tool: toolName(u as unknown as Record<string, unknown>, this.o.webKinds) });
         break;
       case "tool_call_update":
         if (u.status === "completed" || u.status === "failed") {
@@ -710,16 +718,43 @@ export class AgentHost {
   }
 }
 
-/** As ferramentas de web do Claude Code (spec #11908): buscar e ler uma página. */
+/** As ferramentas de web do Claude Code (spec #11908): buscar e ler uma página. Vão no `tools` da sessão dele. */
 export const WEB_TOOLS = ["WebSearch", "WebFetch"] as const;
-export const isWebTool = (tool: string) => (WEB_TOOLS as readonly string[]).includes(tool);
+/**
+ * Uma ferramenta de web reconhecida pelo pedido (spec #104, L2): o tipo do ACP e, quando o tipo é de outras ferramentas
+ * também, o começo do título.
+ */
+export interface WebKind {
+  kind: string;
+  tool: string;
+  title?: string;
+}
+/**
+ * As do Gemini (L2). No Gemini CLI 0.72.0, o tipo `search` é de 7 ferramentas (o ls, o grep, o glob, a lista do MCP, a
+ * das tarefas e a busca na web): só o tipo deixaria o interruptor liberar ler o disco (T557, revisão #745). A busca vai
+ * pelo título também, o `getDescription()` da `WebSearchTool`. Se uma versão nova trocar o título, a busca cai recusada
+ * e aparece no balão: falha fechada. O `fetch`, no 0.72.0, é só a `WebFetchTool`: o tipo basta.
+ */
+export const GEMINI_WEB_KINDS: readonly WebKind[] = [
+  { kind: "search", tool: "google_web_search", title: "Searching the web for: " },
+  { kind: "fetch", tool: "web_fetch" },
+];
+/**
+ * A do `agy` (L2): só a busca, `search_web` (harry #617); a leitura de página não existe na sessão dele. O formato do
+ * pedido dele não está na doc: o tipo sozinho se apoia no `tools: [search_web]` do agente (a primeira trava, que tira
+ * dele toda outra ferramenta embutida). É um risco que o teste do harry com o agy de verdade fecha.
+ */
+export const AGY_WEB_KINDS: readonly WebKind[] = [{ kind: "search", tool: "search_web" }];
+const ALL_WEB_TOOLS = new Set<string>([...WEB_TOOLS, ...[...GEMINI_WEB_KINDS, ...AGY_WEB_KINDS].map((k) => k.tool)]);
+/** Uma ferramenta de web de qualquer agente: o interruptor a libera, e o balão diz "web". */
+export const isWebTool = (tool: string) => ALL_WEB_TOOLS.has(tool);
 
 /**
  * O nome da ferramenta de um `tool_call` ou de um pedido de permissão: o do Claude Code (`_meta.claudeCode.toolName`),
  * o `name` do ACP, o do Gemini (spec #24666: `_meta["gemini-cli"].mcp`, o servidor e a ferramenta, que viram o mesmo
  * `mcp__<servidor>__<ferramenta>` do Claude Code), o título ou o tipo.
  */
-function toolName(call: Record<string, unknown>): string {
+function toolName(call: Record<string, unknown>, webKinds?: readonly WebKind[]): string {
   const meta = call._meta as { claudeCode?: { toolName?: unknown }; "gemini-cli"?: { mcp?: { server_name?: unknown; tool_name?: unknown } } } | undefined;
   const fromMeta = meta?.claudeCode?.toolName;
   if (typeof fromMeta === "string" && fromMeta) return fromMeta;
@@ -731,6 +766,10 @@ function toolName(call: Record<string, unknown>): string {
   // de permissão, sem o `_meta` (spec #104, T235). Sem ele, a `WebSearch` caía no título ("Search \"…\"") e era recusada.
   // Vem depois do bloco do Gemini: se ele passar a mandar o `name` cru, as ferramentas do Kiwi seguem `mcp__kiwi__…`.
   if (typeof call.name === "string" && call.name) return call.name;
+  // A web do Gemini e do `agy` (spec #104, L2): sem o nome, pelo tipo. O `_meta` do MCP já saiu acima (as do Kiwi).
+  const title = typeof call.title === "string" ? call.title : "";
+  const web = webKinds?.find((k) => k.kind === call.kind && (k.title === undefined || title.startsWith(k.title)));
+  if (web) return web.tool;
   if (typeof call.title === "string" && call.title) return call.title;
   if (typeof call.kind === "string" && call.kind) return call.kind;
   return "ferramenta";

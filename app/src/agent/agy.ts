@@ -33,18 +33,25 @@ export function programKind(program: ProgramArgv): "agy" | "gemini" {
 }
 
 /**
+ * A busca na web do `agy` (spec #104, L2): o nome confirmado pelo harry (#617). A leitura de página não existe na
+ * sessão dele, e a permissão `read_url` segue negada.
+ */
+export const AGY_WEB_TOOL = "search_web";
+
+/**
  * O agente do Kiwi, pelo `--agent` (o formato da doc "Subagents"):
- * - `tools: []`: nenhuma ferramenta embutida do `agy` (ler e escrever arquivo, grep, shell). As do Kiwi chegam pelo
- *   servidor MCP da sessão (`session/new`);
+ * - `tools`: nenhuma ferramenta embutida do `agy` (ler e escrever arquivo, grep, shell), menos a `search_web` com o
+ *   "Pesquisar na web" ligado (L2). As do Kiwi chegam pelo servidor MCP da sessão (`session/new`);
  * - `mcpServers`, `skills` e `plugins` vazios: nada além do servidor do Kiwi;
  * - `commandExecutionPolicy: off`: nenhum comando de shell roda sozinho;
  * - `subagent: false`: ele não é chamado por outro agente da pessoa.
- * Uma ferramenta com nome errado em `tools` pode travar o `agy` (a doc avisa), por isso a lista fica vazia.
+ * Uma ferramenta com nome errado em `tools` pode travar o `agy` (a doc avisa): só entra o nome confirmado.
  */
-export const AGY_AGENT_FILE = `---
+export function agyAgentFile(web: boolean): string {
+  return `---
 name: ${AGY_AGENT}
-description: O agente do Kiwi Notes. Só usa as ferramentas do Kiwi, pelo servidor MCP da sessão.
-tools: []
+description: O agente do Kiwi Notes. Só usa as ferramentas do Kiwi, pelo servidor MCP da sessão${web ? ", e a busca na web" : ""}.
+tools: ${web ? `[${AGY_WEB_TOOL}]` : "[]"}
 mcpServers: []
 skills: []
 plugins: []
@@ -54,9 +61,14 @@ model: inherit
 commandExecutionPolicy: off
 ---
 
-Você é o agente do Kiwi Notes. Use só as ferramentas do Kiwi. Não rode comandos, não leia nem escreva arquivos e não
-vá à web por conta própria.
+${web
+    ? "Você é o agente do Kiwi Notes. Use só as ferramentas do Kiwi e a busca na web. Não rode comandos e não leia nem\nescreva arquivos."
+    : "Você é o agente do Kiwi Notes. Use só as ferramentas do Kiwi. Não rode comandos, não leia nem escreva arquivos e não\nvá à web por conta própria."}
 `;
+}
+
+/** O agente do Kiwi de sempre, sem a web. */
+export const AGY_AGENT_FILE = agyAgentFile(false);
 
 /**
  * Os ajustes de workspace, na pasta de trabalho do Kiwi (o formato do `settings.json` da doc "Settings"):
@@ -77,11 +89,14 @@ export const AGY_SETTINGS = {
   },
 } as const;
 
-/** Grava o agente e os ajustes em `<pasta de trabalho>/.agents/`, a cada abertura. Devolve a pasta de trabalho. */
-export function writeAgyWorkspace(workDir: string): string {
+/**
+ * Grava o agente e os ajustes em `<pasta de trabalho>/.agents/`, a cada abertura. Devolve a pasta de trabalho. O `agy`
+ * os lê ao abrir: trocar o interruptor fecha o programa, e a próxima abertura grava o agente novo (`service.ts`).
+ */
+export function writeAgyWorkspace(workDir: string, web = false): string {
   const agents = path.join(workDir, ".agents");
   mkdirSync(path.join(agents, "agents"), { recursive: true, mode: 0o700 });
-  writeFileSync(path.join(agents, "agents", `${AGY_AGENT}.md`), AGY_AGENT_FILE);
+  writeFileSync(path.join(agents, "agents", `${AGY_AGENT}.md`), agyAgentFile(web));
   writeFileSync(path.join(agents, "settings.json"), JSON.stringify(AGY_SETTINGS, null, 2) + "\n");
   return workDir;
 }

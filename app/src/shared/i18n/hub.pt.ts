@@ -313,7 +313,6 @@ export const ptHub = {
   "hub.bubble.heard": "O que o Kiwi ouviu",
   // A recusa no balão (spec #104, T235): o Kiwi Notes não deixou o agente usar uma ferramenta de fora.
   "hub.refused.web": "A pesquisa na web está desligada.",
-  "hub.refused.noWeb": "Este agente não tem a pesquisa na web no Kiwi Notes.",
   "hub.refused.shell": "Não posso usar o Terminal: o Kiwi Notes não deixa.",
   "hub.refused.files": "Não posso mexer em arquivos fora das suas notas.",
   "hub.refused.other": "Não posso usar essa ferramenta: o Kiwi Notes não deixa.",
