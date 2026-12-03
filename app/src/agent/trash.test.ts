@@ -240,7 +240,10 @@ describe("a lixeira do Kiwi (spec #104, L8, T558)", () => {
     await t.caps["notes.create"]!({ folder: "", title: "Plano", content: "# Outro plano\n" });
     const r = await trash(t, "p2", "Plano.md");
     expect(r.change!.path).toBe(`${KIWI_TRASH_DIR}/Plano 2.md`);
-    expect((await t.caps["notes.kiwiTrashList"]!({})) as { items: { path: string }[] }).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ path: "Plano.md" }), expect.objectContaining({ path: "Plano 2.md" })]) });
+    // A lista diz de onde cada uma saiu (revisão #837): as duas vieram de "Plano.md", e não do "Plano 2" da lixeira.
+    const list = ((await t.caps["notes.kiwiTrashList"]!({})) as { items: { path: string; trashPath: string }[] }).items;
+    expect(list.map((i) => [i.trashPath, i.path]).sort()).toEqual([[`${KIWI_TRASH_DIR}/Plano 2.md`, "Plano.md"], [`${KIWI_TRASH_DIR}/Plano.md`, "Plano.md"]]);
+    expect((await t.run("p2", "notes_trash_list", {})).value).toMatchObject({ total: 2, notas: [{ de: "Plano.md" }, { de: "Plano.md" }] });
     expect((await t.undo("p2")).notes[0]).toMatchObject({ result: "untrashed", path: "Plano.md" });
     expect(t.read("Plano.md")).toBe("# Outro plano\n");
     expect((await t.undo("p1")).notes[0]).toMatchObject({ result: "untrashed", as: "Plano 2.md" });

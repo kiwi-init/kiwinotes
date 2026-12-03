@@ -1334,6 +1334,8 @@ export function uiCapabilities(deps: CapabilityDeps,
       if (!v.kiwiTrash) throw new CapabilityError("E_NO_TRASH", "this vault has no Kiwi trash");
       const r = await v.kiwiTrash(a.path, a.baseVersion);
       await deps.versions?.move((p) => (p === r.path ? r.trashPath : p));
+      // Sai dos fixados, como a nota que vai para a Lixeira; de propósito, a volta não a fixa de novo (revisão #837):
+      // ela pode voltar como "Plano 2", e o fixado de quem já reorganizou a lista não muda sozinho.
       await fixPinned(dropUnder(notePath(r.path)));
       return r;
     },

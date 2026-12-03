@@ -340,10 +340,25 @@ export function cardsFor(request: string): Acao[] {
     out.push("calendar_create", "calendar_update");
   // Apagar da agenda (T34753): o desmarcar, o cancelar, ou o apagar e o tirar de um item da agenda.
   if (has(/\b(desmarc\w*|cancel\w*)\b/) || (has(/\b(apag\w*|tir[ae]\w*|remov\w*|exclu\w*|delet\w*)\b/) && has(/\b(agenda|calendario|lembretes?|reuniao|reunioes|compromissos?|eventos?|calendar|reminders?|meetings?|events?|appointments?)\b/))) out.push("calendar_delete");
-  // Apagar uma nota (T558): o verbo de apagar sem ser da agenda, de uma planilha ou de um docx (esses têm o cartão deles).
-  // A lixeira, ou uma nota apagada que a pessoa quer ver, traz a lista.
-  if (has(/\b(apag\w*|exclu\w*|delet\w*|jog\w* fora|remov\w*)\b/) && !out.includes("calendar_delete") && !out.includes("sheets_edit") && !out.includes("docx_edit")) out.push("notes_trash");
-  if (has(/\b(lixeira|trash|apagad[ao]s?|deleted)\b/)) out.push("notes_trash_list");
+  // Apagar uma nota (T558, revisão #837): só quando o que se apaga é a nota inteira. Um pedaço dela (linha, trecho,
+  // link, seção…) é do escrever/trecho, e o cartão de apagar não vem. A agenda, a planilha e o docx têm o cartão deles.
+  // Uma pergunta sobre o que já foi apagado ("qual nota você apagou?") traz a lista, nunca o apagar.
+  const apagou = has(
+    /\b(apagou|apaguei|apagaram|apagamos|apagad[ao]s?|excluiu|excluiram|excluimos|excluid[ao]s?|deletou|deletad[ao]s?|deleted|removeu|removid[ao]s?|jogou fora|did you (delete|remove|trash)|you (deleted|removed|trashed))\b/,
+  );
+  const pedaco = has(
+    /\b(linhas?|trechos?|paragrafos?|itens?|item|frases?|palavras?|links?|secao|secoes|bullets?|topicos?|tarefas?|parte|lines?|paragraphs?|sections?|sentences?|words?|items?|tasks?)\b/,
+  );
+  if (
+    !apagou &&
+    !pedaco &&
+    has(/\b(apag\w*|exclu\w*|delet\w*|remov\w*|jog\w* fora|(jog|mand|mov|ponh|poe|coloc)\w* (na|para a|pra) lixeira|(move|send|put) (it )?to (the )?trash)\b/) &&
+    !out.includes("calendar_delete") &&
+    !out.includes("sheets_edit") &&
+    !out.includes("docx_edit")
+  )
+    out.push("notes_trash");
+  if (apagou || has(/\b(lixeira|trash)\b/)) out.push("notes_trash_list");
   if (has(/\brotina\b|\btodo dia\b|\btodos os dias\b|\btoda (semana|segunda|terca|quarta|quinta|sexta|manha|tarde|noite)\b|\bdiariamente\b|\bsemanalmente\b|\bdias uteis\b/)) out.push("routine_propose");
   return CARD_ACOES.filter((a) => out.includes(a.tool));
 }

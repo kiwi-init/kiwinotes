@@ -1660,6 +1660,7 @@ export class Vault {
     // Conferida de novo logo antes do rename, como o `stage`: uma escrita no meio não some na lixeira.
     if (baseVersion !== undefined && !(await this.atVersion(abs, baseVersion))) throw new VaultError("E_CONFLICT", `${p} changed; nothing was deleted`);
     await rename(abs, target);
+    await this.trashOrigins((o) => void (o[inTrash] = p));
     this.notes.delete(p);
     this.touch(p);
     this.searchDirty = true;
@@ -1695,15 +1696,20 @@ export class Vault {
       this.searchDirty = true;
       this.resolver = null;
       this.emit([q]);
+      await this.trashOrigins((o) => void delete o[inTrash]);
       await this.dropEmptyTrashDirs(parentOf(inTrash));
       return { path: q, version: entry.meta.version };
     }
     throw new VaultError("E_EXISTS", `too many notes called ${name}`);
   }
 
-  /** O que está na lixeira do Kiwi (T558): o caminho de dentro (o de onde a nota saiu, ou com um número) e quando entrou. */
+  /**
+   * O que está na lixeira do Kiwi (T558): o caminho de onde a nota saiu (pelo `.origem.json`; o "Plano 2" da lixeira
+   * diz "Plano") e quando entrou.
+   */
   async kiwiTrashList(): Promise<{ trashPath: string; path: string; at: string }[]> {
     const base = path.join(this.root, KIWI_TRASH_DIR);
+    const origins = await this.trashOrigins();
     const out: { trashPath: string; path: string; at: string }[] = [];
     const walk = async (rel: string) => {
       for (const d of await readdir(path.join(base, rel), { withFileTypes: true }).catch(() => [])) {
@@ -1712,12 +1718,37 @@ export class Vault {
         else if (d.isFile() && /\.md$/i.test(d.name)) {
           const st = await lstat(path.join(base, r)).catch(() => null);
           // O `ctime` muda no rename: é a hora em que a nota entrou na lixeira.
-          if (st) out.push({ trashPath: `${KIWI_TRASH_DIR}/${r}`, path: r, at: new Date(st.ctimeMs).toISOString() });
+          if (st) out.push({ trashPath: `${KIWI_TRASH_DIR}/${r}`, path: origins[r] ?? r, at: new Date(st.ctimeMs).toISOString() });
         }
       }
     };
     await walk("");
     return out.sort((a, b) => b.at.localeCompare(a.at));
+  }
+
+  /**
+   * De onde veio cada nota da lixeira do Kiwi (o caminho de dentro → o de antes), em `.kiwi-lixeira/.origem.json`. Com
+   * `change`, muda e grava, uma mudança por vez. Um arquivo que não abre vale vazio: a lista cai no caminho de dentro.
+   */
+  private trashQueue: Promise<unknown> = Promise.resolve();
+  private trashOrigins(change?: (o: Record<string, string>) => void): Promise<Record<string, string>> {
+    const file = path.join(this.root, KIWI_TRASH_DIR, ".origem.json");
+    const run = async () => {
+      let o: Record<string, string> = {};
+      try {
+        const parsed = JSON.parse(await readFile(file, "utf8")) as unknown;
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) o = parsed as Record<string, string>;
+      } catch {}
+      if (change) {
+        change(o);
+        await mkdir(path.dirname(file), { recursive: true });
+        await writeFile(file, JSON.stringify(o, null, 2));
+      }
+      return o;
+    };
+    const next = this.trashQueue.then(run, run);
+    this.trashQueue = next.catch(() => {});
+    return next;
   }
 
   /** Tira as pastas que a volta de uma nota deixou vazias dentro da lixeira do Kiwi. */

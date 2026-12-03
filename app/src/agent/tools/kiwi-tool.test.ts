@@ -140,6 +140,34 @@ describe("a ferramenta única (T14563)", () => {
     expect(of('[Pedido automático do Kiwi] A reunião gravada "Ana" terminou. Leia a transcrição, compare com os projetos e prepare a proposta.')).toEqual(["meeting_propose"]);
   });
 
+  test("o apagar (T558, revisão #837): só a nota inteira traz o cartão; um pedaço dela, não; o que já foi apagado traz a lista", () => {
+    const of = (t: string) => cardsFor(t).map((a) => a.tool);
+    // Um pedaço da nota é do escrever/trecho: o cartão que some com a nota não vem.
+    for (const t of [
+      "apaga a última linha da nota Compras",
+      "remove o parágrafo sobre o orçamento da nota Plano",
+      "apaga o trecho repetido no Diário",
+      "remova o link quebrado da nota Plano",
+      "exclua a seção Antigo da nota Plano",
+      "remove the second bullet from my Ideas note",
+      "delete the last line of the Draft note",
+    ])
+      expect(of(t)).not.toContain("notes_trash");
+    // A nota inteira.
+    for (const t of ["apaga a nota Rascunho", "exclua a nota Ideias antigas", "joga fora o Rascunho", "delete the Draft note", "jogue na lixeira a nota Plano"])
+      expect(of(t)).toContain("notes_trash");
+    // A pergunta sobre o que foi apagado: a lista, nunca o apagar.
+    for (const t of ["qual nota você apagou ontem?", "que notas você excluiu essa semana?", "o que tem na lixeira?", "what did you delete?", "show me the trash"]) {
+      expect(of(t)).toContain("notes_trash_list");
+      expect(of(t)).not.toContain("notes_trash");
+    }
+    // A agenda, a planilha e o docx têm o cartão deles.
+    expect(of("apague o evento de amanhã às 10h")).not.toContain("notes_trash");
+    expect(of("apague a coluna B da planilha Custos")).not.toContain("notes_trash");
+    // O cartão diz que um trecho é pelo escrever/trecho.
+    expect(instructionCard(ACOES.find((a) => a.tool === "notes_trash")!)).toContain("kiwi escrever/trecho");
+  });
+
   test("o vocabulário: os textos do Kiwi trocam o nome antigo pelo jeito de chamar de hoje", () => {
     expect(labelOf("notes_outline")).toBe("kiwi ler/sumario");
     expect(labelOf("notes_read")).toBe("kiwi ler/nota");

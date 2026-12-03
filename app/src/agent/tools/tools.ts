@@ -366,7 +366,7 @@ export const KIWI_TOOLS: readonly KiwiToolDef[] = [
     name: "notes_trash",
     title: "Apagar uma nota",
     description:
-      "Apaga uma nota: ela vai para a lixeira do Kiwi, sai da busca, das listas e dos links, e a pessoa a traz de volta pelo [Desfazer] da Atividade. Nada some de vez. Mande a versao do notes_read: se a nota mudou depois, nada é apagado. Só notas (.md); uma reunião não se apaga.",
+      "Apaga uma nota: ela vai para a lixeira do Kiwi, sai da busca, das listas e dos links, e a pessoa a traz de volta pelo [Desfazer] da Atividade. Nada some de vez. Mande a versao do notes_read: se a nota mudou depois, nada é apagado. Só notas (.md); uma reunião não se apaga. Só a nota inteira, quando a pessoa pede a nota; para tirar uma linha ou um trecho, use notes_edit.",
     inputSchema: {
       type: "object",
       properties: {
