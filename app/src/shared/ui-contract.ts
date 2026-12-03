@@ -389,7 +389,10 @@ export type { NoteModel };
 //   o `app.openLoginItemsSettings` abre o painel dos Ajustes do Sistema, os dois só no clique da pessoa. E "Abrir sem
 //   janela", o `startWithoutWindow` nas settings (desligado por padrão): ligado, o app sobe só na barra, sem o hub,
 //   menos na primeira abertura. Só acréscimo.
-export const UI_CONTRACT_VERSION = "1.121.0";
+// 1.122.0 (T543, spec #33): o vidro dos balões do hub. O `app.glass` novo diz se o helper usa o vidro (`on`: macOS 26
+//   e o "Reduzir transparência" desligado; sem o helper, `false`), e o evento `app.glassChanged` avisa a troca. Com ele,
+//   o hub põe o vidro de CSS nos balões; sem ele, o balão de hoje. Só acréscimo.
+export const UI_CONTRACT_VERSION = "1.122.0";
 
 /** A voz do Kiwi pelo ElevenLabs nos Ajustes (T31628): só se há chave, nunca ela. */
 export interface ElevenLabsStatus {
@@ -507,6 +510,8 @@ export interface UiCapabilities {
    * ajuste da pessoa ganha; sem ele, vale a região. Lido uma vez por processo, só com `defaults read`.
    */
   "app.clock": { args: Record<string, never>; result: SystemClock };
+  /** O vidro (1.122.0, spec #33): o do helper; sem ele, `false`. */
+  "app.glass": { args: Record<string, never>; result: { on: boolean } };
   /**
    * "Abrir ao iniciar a sessão" (1.121.0, T36876): o estado do item de início do macOS agora, lido do sistema a cada vez
    * (a pessoa pode tirar em Ajustes do Sistema). Fora do app de verdade, `unavailable`.
@@ -1496,6 +1501,7 @@ export const UI_CAPABILITIES = [
   "app.about",
   "app.locale",
   "app.clock",
+  "app.glass",
   "app.loginItem",
   "app.setLoginItem",
   "app.openLoginItemsSettings",
@@ -1723,6 +1729,8 @@ export interface UiEvents {
    * esconde o gato do canto. Nunca dois gatos.
    */
   "kiwicat.where": { overlay: boolean };
+  /** O vidro dos balões ligou ou desligou (1.122.0, spec #33): o "Reduzir transparência" mudou. */
+  "app.glassChanged": { on: boolean };
   /** O medidor mudou (1.54.0). */
   "agent.usageChanged": AgentUsageView;
   /**

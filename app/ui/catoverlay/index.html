@@ -99,6 +99,29 @@
       #bubble[data-progress="true"] #bubble-stop { display: inline; }
       #bubble-stop:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
       @media (prefers-reduced-motion: reduce) { #cat-mark { transition: none; } #bubble, body[data-balao="abaixo"] #bubble { transition: none; transform: none; } }
+      /* O vidro (spec #33, T543): com `set({glass: true})`, o helper desenha o vidro nativo atrás da página, na forma que
+         ela manda (`glass` no `kiwiCat`), com o contorno na cor do Kiwi. O balão perde o fundo, a borda, a sombra e o
+         rabicho de CSS, e as cores seguem o tema do Mac. Sem o vidro, o balão de sempre. */
+      body[data-glass="true"] #bubble.kn-bubble-shell {
+        background: transparent; border-color: transparent; box-shadow: none;
+        color-scheme: light; --kn-bubble-ink: #111114; --text: #111114; --ink: #111114; --text-2: #45454c; --ink-2: #45454c; --text-3: #6b6b73;
+        --accent: #1a56db; --accent-text: #1a56db; --on-accent: #fff; --accent-soft: rgb(0 0 0 / 0.08);
+        --float: rgb(255 255 255 / 0.55); --float-2: rgb(255 255 255 / 0.75); --line: rgb(0 0 0 / 0.08); --line-2: rgb(0 0 0 / 0.1);
+        --border: rgb(0 0 0 / 0.12); --danger: #d1342a;
+        --shadow-float: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 1px 2px rgb(0 0 0 / 0.08);
+      }
+      @media (prefers-color-scheme: dark) {
+        body[data-glass="true"] #bubble.kn-bubble-shell {
+          color-scheme: dark; --kn-bubble-ink: #fff; --text: #fff; --ink: #fff; --text-2: #c7c7ce; --ink-2: #c7c7ce; --text-3: #a3a3ab;
+          --accent: #8ab4ff; --accent-text: #9cc0ff; --on-accent: #0b1a33; --accent-soft: rgb(255 255 255 / 0.14);
+          --float: rgb(255 255 255 / 0.12); --float-2: rgb(255 255 255 / 0.2); --line: rgb(255 255 255 / 0.1); --line-2: rgb(255 255 255 / 0.14);
+          --border: rgb(255 255 255 / 0.16); --danger: #ff6961;
+          --shadow-float: 0 0 0 0.5px rgb(255 255 255 / 0.14);
+        }
+      }
+      body[data-glass="true"] #bubble .kn-bubble-tail { display: none; }
+      /* O "Ver mais" com o vidro (harry #514): o main.ts anima a altura e a largura; o conteúdo fica dentro dela. */
+      body[data-glass="true"] #bubble[data-sizing="true"] { overflow: hidden; }
       html, body { background: transparent; }
       /* O overlay fica por cima de qualquer app, e o tema do Mac não diz o que está atrás: os símbolos levam um contorno
          da cor oposta à tinta, para ler sobre fundo claro e escuro (revisão do T10830). O desenho é o mesmo. */

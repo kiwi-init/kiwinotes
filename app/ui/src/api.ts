@@ -156,6 +156,9 @@ export const api = {
     setLoginItem: (on: boolean) => invoke("app.setLoginItem", { on }),
     openLoginItemsSettings: () => invoke("app.openLoginItemsSettings", {}),
     onLocaleChanged: (fn: (e: UiEvents["app.localeChanged"]) => void) => on("app.localeChanged", fn),
+    /** O vidro dos balões (1.122.0, spec #33): o do helper, e a troca. */
+    glass: () => invoke("app.glass", {}),
+    onGlassChanged: (fn: (e: UiEvents["app.glassChanged"]) => void) => on("app.glassChanged", fn),
   },
   /** "Salvar diagnóstico" (T5350): o .txt sem texto nem áudio; no app, em ~/Downloads e no Finder. */
   diagnostics: {

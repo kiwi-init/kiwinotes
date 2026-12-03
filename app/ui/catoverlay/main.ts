@@ -21,6 +21,7 @@ import { plainMarkdown, renderMarkdown } from "../src/bubbleMarkdown";
 import { bubblePlain, summaryOf } from "../hub/bubble-state";
 import { BubblePeek } from "../hub/bubble-peek";
 import { EXIT_MS, exitStyle, HIDDEN_STYLE, shownStyle, type CatTransitionStyle } from "./transition";
+import { GLASS_SPRING_EASE, GLASS_SPRING_MS, glassShape, sameShape, type GlassShape } from "./glass";
 import type { FogState } from "../kiwicat/visual";
 import { ptCatOverlay } from "../../src/shared/i18n/catoverlay.pt";
 import { enCatOverlay } from "../../src/shared/i18n/catoverlay.en";
@@ -62,6 +63,12 @@ interface OverlayStats {
   fala: number | null;
   /** A língua dos textos da página (T29351): a do helper, na URL (`lang=`) e depois por `set({lang})`. */
   lang: Lang;
+  /** O vidro nativo atrás do balão (spec #33, T543): o helper manda `set({glass})` no macOS 26, sem "Reduzir transparência". */
+  glass: boolean;
+  /** A última forma que a página mandou ao helper (`null`: sem vidro na tela). */
+  glassShape: GlassShape | null;
+  /** Quantas formas a página mandou: a animação do "Ver mais" manda uma por quadro. */
+  glassSent: number;
 }
 
 /**
@@ -77,6 +84,7 @@ const stats: OverlayStats = {
   ready: false, backend: null, firstFrameMs: null, shows: 0, visible: false, estado: "repouso", cor: "", bubble: null,
   bubbleMore: false, bubbleOpen: false, sala: 112, largura: 280, bubbleAsk: false, catHover: false, bubbleHover: false, peek: false, unseen: false, fala: null,
   lang: langOf(new URLSearchParams(location.search).get("lang")),
+  glass: false, glassShape: null, glassSent: 0,
 };
 const bubbleEl = document.getElementById("bubble")!;
 const bubbleText = document.getElementById("bubble-text")!;
@@ -99,7 +107,9 @@ function paintTexts() {
   bubbleHeard.title = t("catOverlay.heard");
 }
 paintTexts();
-type KiwiCatMessage = { bubble?: unknown; open?: boolean; close?: unknown; touch?: true; closed?: true; link?: string; openPath?: string };
+type KiwiCatMessage = {
+  bubble?: unknown; open?: boolean; close?: unknown; touch?: true; closed?: true; link?: string; openPath?: string; glass?: GlassShape | null;
+};
 const post = (m: KiwiCatMessage) =>
   (window as { webkit?: { messageHandlers?: { kiwiCat?: { postMessage(m: unknown): void } } } }).webkit?.messageHandlers?.kiwiCat?.postMessage(m);
 const rectOf = (el: Element) => {
@@ -115,7 +125,41 @@ function report() {
   // Escondido (spec #32534), o balão não pega o clique: o lugar dele vai como nenhum, e o clique passa ao app de trás.
   const on = stats.bubble !== null && stats.peek;
   // O × da cabeça (spec #13380) também pega o clique, quando aparece.
-  post({ bubble: on ? rectOf(bubbleEl) : null, open: on && stats.bubbleOpen, close: stats.catHover ? rectOf(catClose) : null });
+  const m: KiwiCatMessage = { bubble: on ? rectOf(bubbleEl) : null, open: on && stats.bubbleOpen, close: stats.catHover ? rectOf(catClose) : null };
+  // A forma do vidro (spec #33, T543), só quando mudou: a casca de verdade, com o deslize da entrada e a altura da mola.
+  if (stats.glass) {
+    const shape = on ? shellShape() : null;
+    if (glassStale || !sameShape(shape, stats.glassShape)) {
+      glassStale = false;
+      stats.glassShape = m.glass = shape;
+      stats.glassSent++;
+    }
+  }
+  post(m);
+}
+
+/** O helper perdeu a forma (o vidro ligou, o gato entrou de novo): a próxima vai mesmo igual. */
+let glassStale = false;
+function shellShape(): GlassShape | null {
+  const r = bubbleEl.getBoundingClientRect();
+  return glassShape({ x: r.left, y: r.top, w: r.width, h: r.height }, place.tail, catPalette(colour).accentColor, stats.bubble?.error === true);
+}
+
+/**
+ * Durante uma passagem do balão (a entrada, a saída, a mola do "Ver mais"), a forma vai a cada quadro: o vidro anda
+ * junto com a página, e não só no fim.
+ */
+let followUntil = 0;
+let followFrame = 0;
+function followFrames(ms: number) {
+  if (!stats.glass) return;
+  followUntil = Math.max(followUntil, performance.now() + ms);
+  if (followFrame) return;
+  const tick = () => {
+    report();
+    followFrame = performance.now() < followUntil ? requestAnimationFrame(tick) : 0;
+  };
+  followFrame = requestAnimationFrame(tick);
 }
 
 /** Clicar ou rolar no balão conta como interação (spec #13380): a espera do gato recomeça. No máximo duas por segundo. */
@@ -154,6 +198,8 @@ for (const x of [bubbleClose, catClose, stopButton]) {
 new ResizeObserver(report).observe(bubbleEl);
 // A entrada desliza 4 px: no fim dela, o lugar de verdade (o clique conta só em cima do balão).
 bubbleEl.addEventListener("transitionend", report);
+// Com o vidro, cada passagem do próprio balão é seguida quadro a quadro.
+bubbleEl.addEventListener("transitionrun", (e) => { if (e.target === bubbleEl) followFrames(GLASS_SPRING_MS + 80); });
 
 /** A marca no gato (spec #32534): um balão que ainda não apareceu para a pessoa. */
 function setUnseen(on: boolean) {
@@ -202,10 +248,33 @@ function fades() {
 }
 bubbleText.addEventListener("scroll", fades, { passive: true });
 
-function setOpen(open: boolean) {
+/**
+ * Abre ou fecha o "Ver mais". `animate`: a pessoa clicou (o botão, o Esc, o clique fora). Com o vidro, o balão anda até
+ * o tamanho novo pela mola (harry #514), e o vidro vai junto; no "Ver menos", o resumo só entra quando a altura chegou.
+ * Sem o vidro, ou com "Reduzir movimento", troca na hora, como sempre.
+ */
+function setOpen(open: boolean, animate = false) {
+  const from = animate && open !== stats.bubbleOpen && canResize() ? bubbleEl.getBoundingClientRect() : null;
+  endResize();
   stats.bubbleOpen = open;
   // O "Ver mais" aberto fica até o ×, o Esc ou um clique fora (spec #32534).
   peek.pin(open);
+  if (from && !open) {
+    // O tamanho do resumo, medido sem pintar; o aberto volta onde a pessoa estava, e encolhe até lá.
+    const top = bubbleText.scrollTop;
+    paintOpen(false);
+    const to = bubbleEl.getBoundingClientRect();
+    paintOpen(true);
+    bubbleText.scrollTop = top;
+    resize(from, to, () => paintOpen(false));
+  } else {
+    paintOpen(open);
+    if (from) resize(from, bubbleEl.getBoundingClientRect());
+  }
+  report();
+}
+
+function paintOpen(open: boolean) {
   bubbleEl.dataset.open = String(open);
   moreButton.textContent = t(open ? "catOverlay.less" : "catOverlay.more");
   moreButton.setAttribute("aria-expanded", String(open));
@@ -215,7 +284,40 @@ function setOpen(open: boolean) {
   }
   bubbleText.scrollTop = 0;
   fades();
-  report();
+}
+
+const reducedMotionNow = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const canResize = () => stats.glass && stats.bubble !== null && stats.peek && !reducedMotionNow();
+
+/** A mola em andamento: o que falta fazer no fim (o resumo do "Ver menos"). */
+let resizing: { timer: number; done?: () => void } | null = null;
+
+/** Do tamanho `from` ao `to`, pela mola; o conteúdo novo já está no lugar (o "Ver mais") ou entra no fim (`done`). */
+function resize(from: DOMRect, to: DOMRect, done?: () => void) {
+  const s = bubbleEl.style;
+  bubbleEl.dataset.sizing = "true";
+  s.minWidth = "0";
+  s.width = `${from.width}px`;
+  s.height = `${from.height}px`;
+  void bubbleEl.offsetWidth;
+  s.transition = `width ${GLASS_SPRING_MS}ms ${GLASS_SPRING_EASE}, height ${GLASS_SPRING_MS}ms ${GLASS_SPRING_EASE}`;
+  s.width = `${to.width}px`;
+  s.height = `${to.height}px`;
+  resizing = { timer: window.setTimeout(() => { endResize(); report(); }, GLASS_SPRING_MS + 30), done };
+  followFrames(GLASS_SPRING_MS + 80);
+}
+
+/** O fim da mola (ou um clique no meio dela): o balão volta ao tamanho do CSS, e o que faltava entra. */
+function endResize() {
+  if (!resizing) return;
+  const { timer, done } = resizing;
+  resizing = null;
+  clearTimeout(timer);
+  const s = bubbleEl.style;
+  s.transition = s.width = s.height = s.minWidth = "";
+  bubbleEl.dataset.sizing = "false";
+  done?.();
+  fades();
 }
 
 /** O texto passa das três linhas: só aí o "Ver mais" aparece. */
@@ -228,7 +330,7 @@ function measureMore() {
 
 moreButton.addEventListener("click", (e) => {
   e.stopPropagation();
-  setOpen(!stats.bubbleOpen);
+  setOpen(!stats.bubbleOpen, true);
 });
 
 /** A pergunta antes de sair (spec #13380): entra e sai sem mexer na resposta, aberta ou não. */
@@ -365,7 +467,7 @@ function measureFirstFrame(start: number) {
 const api = {
   set(input: {
     estado?: string; visible?: boolean; voz?: number | null; fala?: number | null; cor?: string; sala?: number; largura?: number; catHover?: boolean;
-    lang?: string; bubbleHover?: boolean;
+    lang?: string; bubbleHover?: boolean; glass?: boolean;
     bubble?: { text?: unknown; error?: unknown; ask?: unknown; links?: unknown; summary?: unknown } | null;
   }) {
     // A língua do app (T29351): o helper manda a de agora ao carregar e a cada troca. Muda os textos, não o balão.
@@ -402,12 +504,27 @@ const api = {
       css.setProperty("--win-w", `${open.winW}px`);
       css.setProperty("--cat-x", `${open.catX}px`);
     }
+    // O vidro (spec #33, T543): o helper diz se ele está atrás do balão. Ligado, o balão perde o fundo e o rabicho e
+    // manda a forma; desligado, o balão de sempre, e o helper tira o vidro.
+    if (typeof input.glass === "boolean" && input.glass !== stats.glass) {
+      stats.glass = input.glass;
+      document.body.dataset.glass = String(input.glass);
+      if (input.glass) glassStale = true;
+      else {
+        endResize();
+        stats.glassShape = null;
+        post({ glass: null });
+      }
+      requestAnimationFrame(report);
+    }
     // O balão da resposta (spec #12938): `null` tira.
     if (input.bubble !== undefined) setBubble(input.bubble);
     // A paleta (spec #14963): troca no próximo quadro, sem reiniciar o gato.
     if (isCatColorChoice(input.cor) && input.cor !== colour) {
       colour = stats.cor = input.cor;
       paintAccent();
+      // O contorno do vidro vai na cor nova.
+      report();
       cat.update({ cor: colour });
     }
     // A fala pelo Control (spec #9876): o nível do mic, que o helper manda direto; null tira as ondas.
@@ -425,6 +542,8 @@ const api = {
       const start = performance.now();
       stats.visible = true;
       stats.shows++;
+      // O helper tirou o vidro quando o gato saiu: a forma vai de novo, mesmo igual.
+      glassStale = stats.glass;
       if (exitTimer) { clearTimeout(exitTimer); exitTimer = 0; }
       cat.visibility(false);
       // A entrada parte da névoa: o estilo de antes, um quadro, e a passagem.
@@ -452,11 +571,11 @@ const api = {
   },
   /** O clique fora com o "Ver mais" aberto (spec #32534): o helper o vê pelo botão do mouse; o balão volta ao resumo. */
   collapse() {
-    if (stats.bubbleOpen) setOpen(false);
+    if (stats.bubbleOpen) setOpen(false, true);
   },
   /** O Esc com o mouse no gato ou no balão (spec #32534, #32777): fecha o "Ver mais"; fechado, o balão, como o × dele. */
   escape() {
-    if (stats.bubbleOpen) setOpen(false);
+    if (stats.bubbleOpen) setOpen(false, true);
     else if (stats.bubble && stats.peek) post({ closed: true });
   },
   async dispose() {

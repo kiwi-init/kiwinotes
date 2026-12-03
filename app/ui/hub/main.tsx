@@ -299,6 +299,27 @@ function Hub() {
     return api.hub.onNavigate((e) => follow(e.section, e.path));
   }, []);
 
+  // O vidro dos balões (spec #33, T543): o do helper (macOS 26, sem "Reduzir transparência"). Sem ele, ou antes de ele
+  // chegar, o balão de hoje. A troca vale na hora.
+  const [glass, setGlass] = useState(false);
+  useEffect(() => {
+    if (!has("app.glass")) return;
+    let alive = true;
+    let changed = false;
+    const off = api.app.onGlassChanged((e) => {
+      changed = true;
+      if (alive) setGlass(e.on === true);
+    });
+    api.app.glass().then(
+      (r) => alive && !changed && setGlass(r.on === true),
+      () => {},
+    );
+    return () => {
+      alive = false;
+      off();
+    };
+  }, []);
+
   // O quadro travado depois de um clique ou tecla vai para o log local (spec #12918), com a tela: a seção, ou o
   // onboarding quando ele está por cima.
   const sectionNow = useRef(section);
@@ -354,7 +375,7 @@ function Hub() {
 
   return (
     <HubNavContext.Provider value={{ openSettings }}>
-      <div className="kn-hub" data-entering="true" ref={ref}>
+      <div className="kn-hub" data-entering="true" data-glass={glass ? "true" : undefined} ref={ref}>
         <header className="kn-hub-top electrobun-webkit-app-region-drag" ref={setBar}>
           {/* A gota (spec #17725): os botões de cada lado brotam da pílula de abas e voltam para ela. */}
           <GooLayer bar={bar} start={start} end={end} />

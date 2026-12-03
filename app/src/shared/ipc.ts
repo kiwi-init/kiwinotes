@@ -411,6 +411,11 @@ export type Event =
        * funcionam, mas o outro app também vê a tecla. Ausente num helper de antes do T5349.
        */
       hotkeyPriority?: boolean;
+      /**
+       * O vidro das superfícies do helper (spec #33, T543): o `KiwiGlass.on` (macOS 26, sem "Reduzir transparência").
+       * O app passa ao hub, que põe o vidro de CSS nos balões. Ausente num helper de antes: sem vidro.
+       */
+      glass?: boolean;
       permissions: Permissions;
       /** Texto para explicar cada permissão na UI. */
       permissionHelp?: Partial<Record<Permission, string>>;
@@ -501,6 +506,8 @@ export type Event =
    * app duas vezes seguidas.
    */
   | { type: "app.active"; bundleId: string; name: string; pid: number }
+  /** O vidro mudou (spec #33, T543): a pessoa ligou ou desligou o "Reduzir transparência". Só na mudança. */
+  | { type: "glass"; on: boolean }
   /** L23: a pessoa mudou o trecho colado logo depois da colagem: o que o Kiwi colou e como ele está agora. */
   | { type: "paste.edited"; pasted: string; edited: string; app?: string }
   /**
@@ -656,6 +663,7 @@ const EVENT_TYPES: ReadonlySet<string> = new Set<EventType>([
   "record.error",
   "audio.level",
   "app.active",
+  "glass",
   "paste.edited",
   "record.site",
   "transcript.partial",
