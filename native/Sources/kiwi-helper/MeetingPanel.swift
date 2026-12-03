@@ -170,6 +170,8 @@ final class MeetingViewState: ObservableObject {
     @Published var elapsed = "0:00"
     /// Snapshots: the dot doesn't breathe, so the PNG shows it at full color.
     var still = false
+    /// Snapshots: today's look even on macOS 26. The `ImageRenderer` doesn't draw the glass, and the PNG came out empty.
+    var noGlass = false
     /// Snapshots: tint the part that takes the click and outline the whole panel (spec #12845).
     var showClicks = false
     /// Where the card or the pill is inside the panel (top-left based), for `MeetingPanel.updateMouse`. Not published:
@@ -241,7 +243,7 @@ struct MeetingView: View {
             .overlay(state.showClicks ? Color.green.opacity(0.45) : Color.clear)
     }
 
-    private var glass: Bool { kiwiGlass.on }
+    private var glass: Bool { kiwiGlass.on && !state.noGlass }
     private var text: Color { glass ? .primary : MeetingStyle.text(scheme) }
     private var text2: Color { glass ? .secondary : MeetingStyle.text2(scheme) }
     private var quiet: Color { glass ? Color.primary.opacity(0.1) : MeetingStyle.quiet(scheme) }
@@ -458,6 +460,7 @@ enum MeetingSnapshots {
                 state.panel = panel
                 state.elapsed = "12:05"
                 state.still = true
+                state.noGlass = true
                 state.showClicks = clicks
                 let background = scheme == .dark
                     ? [Color(white: 0.28), Color(white: 0.08)]
