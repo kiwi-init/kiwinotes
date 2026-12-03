@@ -156,6 +156,18 @@ describe("a ferramenta única (T14563)", () => {
     // A nota inteira.
     for (const t of ["apaga a nota Rascunho", "exclua a nota Ideias antigas", "joga fora o Rascunho", "delete the Draft note", "jogue na lixeira a nota Plano"])
       expect(of(t)).toContain("notes_trash");
+    // As notas da revisão #945: o verbo longe da lixeira, e o nome da nota com uma palavra de pedaço.
+    for (const t of [
+      "joga a nota Rascunho na lixeira",
+      "manda o Rascunho pra lixeira",
+      "move the Draft note to the trash",
+      "put the Draft note in the trash",
+      "apaga a nota Links úteis",
+      "apaga a nota Tarefas antigas",
+      "exclua o arquivo Linhas de ônibus",
+      "delete my Links note",
+    ])
+      expect(of(t)).toContain("notes_trash");
     // A pergunta sobre o que foi apagado: a lista, nunca o apagar.
     for (const t of ["qual nota você apagou ontem?", "que notas você excluiu essa semana?", "o que tem na lixeira?", "what did you delete?", "show me the trash"]) {
       expect(of(t)).toContain("notes_trash_list");

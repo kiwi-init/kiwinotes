@@ -349,10 +349,17 @@ export function cardsFor(request: string): Acao[] {
   const pedaco = has(
     /\b(linhas?|trechos?|paragrafos?|itens?|item|frases?|palavras?|links?|secao|secoes|bullets?|topicos?|tarefas?|parte|lines?|paragraphs?|sections?|sentences?|words?|items?|tasks?)\b/,
   );
+  // Mandar para a lixeira, com a nota no meio (revisão #945): "joga a nota X na lixeira", "move the Draft note to the trash".
+  const paraLixeira =
+    has(/\b(jog|mand|mov|ponh|poe|coloc|bot)\w* .{0,40}?\b(na|pra|para a|para) lixeira\b/) || has(/\b(move|send|put|throw)\b.{0,40}?\b(to|in|into) (the )?trash\b/);
+  // A nota dita logo depois do verbo (revisão #945): "apaga a nota Links úteis" é a nota inteira, mesmo com uma palavra de
+  // pedaço no nome. "Apaga a linha da nota" não é: o verbo vai para a linha.
+  const notaInteira =
+    has(/\b(apag|exclu|delet|remov)\w* (a |o |as |os )?(nota|notas|arquivo)\b/) || has(/\b(delete|remove|trash) (the |my )?((?!from\b|of\b|in\b)\w+ ){0,3}notes?\b/);
+  const apagar = has(/\b(apag\w*|exclu\w*|delet\w*|remov\w*|jog\w* fora)\b/);
   if (
     !apagou &&
-    !pedaco &&
-    has(/\b(apag\w*|exclu\w*|delet\w*|remov\w*|jog\w* fora|(jog|mand|mov|ponh|poe|coloc)\w* (na|para a|pra) lixeira|(move|send|put) (it )?to (the )?trash)\b/) &&
+    (paraLixeira || (apagar && (notaInteira || !pedaco))) &&
     !out.includes("calendar_delete") &&
     !out.includes("sheets_edit") &&
     !out.includes("docx_edit")
