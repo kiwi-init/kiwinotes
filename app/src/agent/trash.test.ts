@@ -21,6 +21,7 @@ import { NoteVersions } from "../notes/versions.ts";
 import { DEFAULT_SETTINGS } from "../store/settings.ts";
 import { AgentActivity } from "./activity.ts";
 import { viewChange } from "./change-view.ts";
+import { LiveWrites, liveWriter } from "./live-write.ts";
 import { readerFromCapabilities } from "./tools/reader.ts";
 import { runKiwiCall } from "./tools/kiwi-tool.ts";
 import { runKiwiTool, ToolError } from "./tools/tools.ts";
@@ -59,7 +60,8 @@ async function boot(base: string) {
   await caps["notes.list"]!({});
   const activity = new AgentActivity({ dir: path.join(base, "agent", "activity") });
   const reader = readerFromCapabilities(caps as never);
-  const writer = writerFromCapabilities(caps as never);
+  // O escritor como o serviço do agente o usa: embrulhado pelo Kiwi ao vivo (o app real perdia o apagar aí).
+  const writer = liveWriter(writerFromCapabilities(caps as never), new LiveWrites(), () => null);
   const notes = undoNotesFromCapabilities(caps as never);
   const journal = (id: string) => ({ keep: (_p: string, before: string) => activity.keep(id, before), drop: (c: string) => activity.drop(c) });
   return {
