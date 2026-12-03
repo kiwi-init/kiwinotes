@@ -20,6 +20,8 @@
 //   … --ad-hoc          # o requisito só do identificador (uma versão nova assinada ad hoc, num Mac)
 //   … --apply           # só no CI: o --apply-update, e o app trocado tem de ser a versão nova
 //   … --record <json>   # grava a árvore preparada de verdade (a fixture do updates.test.ts)
+//   … --orphan          # o canal com um registro preparado órfão (#559): o AppUpdates o tira, e o ensaio passa
+//   … --orphan-no-fix   # o mesmo, sem o conserto: o helper tem de sair com FileNotFound (e o ensaio diz "tudo certo")
 //   bun scripts/update-rehearsal.ts version 2026.11.17           # a versão do build de ensaio: 2026.11.18-ensaio
 //   bun scripts/update-rehearsal.ts stamp 2026.11.18-ensaio package.json  # a mesma versão no package.json do build
 
@@ -255,6 +257,21 @@ function openApp(source: string, dir: string): string {
   return app;
 }
 
+/**
+ * Uma versão de ensaio no feed: a árvore de `source` com outra versão e outro hash, assinada ad hoc e empacotada como o
+ * release (`release.ts` → `signing.ts`: ustar, sem os atributos do macOS).
+ */
+function deriveVersion(source: string, stage: string, installed: LocalInfo, feed: string): Manifest {
+  const appB = openApp(source, stage);
+  const version = rehearsalVersion(installed.version);
+  const hash = rehearsalHash();
+  writeFileSync(path.join(appB, "Contents", "Resources", "version.json"), JSON.stringify({ ...installed, version, hash }));
+  must("codesign", ["--force", "--deep", "--sign", "-", appB], "assinar ad hoc a versão de ensaio");
+  const manifest: Manifest = { schemaVersion: 1, identifier: installed.identifier, channel: installed.channel, version, hash, platform: PLATFORM, arch: ARCH, artifact: { file: `${CHANNEL}-${PLATFORM}-${ARCH}-KiwiNotes.app.tar.zst` } };
+  pack(stage, [APP], path.join(feed, manifest.artifact.file));
+  return manifest;
+}
+
 /** A última versão publicada (o `latest`), o tar.zst que o app instalado de verdade tem. */
 function downloadLatest(dir: string, repo: string): string {
   mkdirSync(dir, { recursive: true });
@@ -273,10 +290,12 @@ interface Args {
   apply: boolean;
   record: string;
   repo: string;
+  /** O caso do registro órfão (#559): com o conserto (`fix`) ou sem (`no-fix`). */
+  orphan: "" | "fix" | "no-fix";
 }
 
 function parseArgs(argv: string[]): Args {
-  const a: Args = { from: "", to: "", adHoc: false, apply: false, record: "", repo: process.env.GITHUB_REPOSITORY ?? "kiwi-init/kiwinotes" };
+  const a: Args = { from: "", to: "", adHoc: false, apply: false, record: "", repo: process.env.GITHUB_REPOSITORY ?? "kiwi-init/kiwinotes", orphan: "" };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
     if (k === "--from") a.from = argv[++i] ?? "";
@@ -285,9 +304,11 @@ function parseArgs(argv: string[]): Args {
     else if (k === "--apply") a.apply = true;
     else if (k === "--record") a.record = argv[++i] ?? "";
     else if (k === "--repo") a.repo = argv[++i] ?? "";
+    else if (k === "--orphan") a.orphan = "fix";
+    else if (k === "--orphan-no-fix") a.orphan = "no-fix";
     else throw new Error(`ensaio: argumento desconhecido ${k}`);
   }
-  if (!a.from || !a.to) throw new Error("uso: bun scripts/update-rehearsal.ts --from <latest|.app|.tar.zst> --to <derive|out/> [--ad-hoc] [--apply] [--record <json>]");
+  if (!a.from || !a.to) throw new Error("uso: bun scripts/update-rehearsal.ts --from <latest|.app|.tar.zst> --to <derive|out/> [--ad-hoc] [--apply] [--record <json>] [--orphan | --orphan-no-fix]");
   if (a.to === "derive") a.adHoc = true;
   return a;
 }
@@ -343,18 +364,24 @@ async function main(): Promise<void> {
     writeFileSync(versionFile, JSON.stringify({ ...vA, baseUrl }));
     say(`instalada: ${vA.version} (${vA.hash}), de ${args.from === "latest" ? `latest de ${args.repo}` : args.from}`);
 
+    // 1b. O registro órfão (#559), o estado do Mac do harry: uma versão anterior preparada de verdade pelo helper, e a
+    // pasta preparada dela apagada à mão. Ficam o registro e a receita, que apontam para a pasta que sumiu.
+    if (args.orphan) {
+      const prev = deriveVersion(fromSource, path.join(work, "orphan"), vA, feed);
+      writeFileSync(path.join(feed, `${CHANNEL}-${PLATFORM}-${ARCH}-update.json`), JSON.stringify(prev));
+      const earlier = new RehearsalUpdater({ installed: { ...vA, baseUrl }, channelRoot, appBundle: appA, helper, home, log: say });
+      await earlier.checkForUpdate();
+      await earlier.downloadUpdate();
+      const staged = preparedUpdate(channelRoot, prev.hash);
+      if (!earlier.updateInfo().updateReady || !staged) throw new Error("ensaio: a preparação anterior, a do registro órfão, falhou");
+      rmSync(staged, { recursive: true, force: true });
+      say(`canal com um registro preparado órfão (${prev.hash}): a receita no lugar, a pasta preparada apagada${args.orphan === "no-fix" ? "; sem o conserto" : ""}`);
+    }
+
     // 2. A versão nova no feed: o out/ do release.ts, ou a mesma árvore com outra versão, assinada ad hoc.
     let manifest: Manifest;
     if (args.to === "derive") {
-      const stage = path.join(work, "derive");
-      const appB = openApp(fromSource, stage);
-      const version = rehearsalVersion(vA.version);
-      const hash = rehearsalHash();
-      writeFileSync(path.join(appB, "Contents", "Resources", "version.json"), JSON.stringify({ ...vA, version, hash }));
-      must("codesign", ["--force", "--deep", "--sign", "-", appB], "assinar ad hoc a versão de ensaio");
-      manifest = { schemaVersion: 1, identifier: vA.identifier, channel: vA.channel, version, hash, platform: PLATFORM, arch: ARCH, artifact: { file: `${CHANNEL}-${PLATFORM}-${ARCH}-KiwiNotes.app.tar.zst` } };
-      // O mesmo empacotamento do release (`release.ts` → `signing.ts`): ustar, sem os atributos do macOS.
-      pack(stage, [APP], path.join(feed, manifest.artifact.file));
+      manifest = deriveVersion(fromSource, path.join(work, "derive"), vA, feed);
     } else {
       const out = path.resolve(args.to);
       const json = readdirSync(out).find((f) => f.endsWith("-update.json"));
@@ -366,39 +393,49 @@ async function main(): Promise<void> {
     writeFileSync(path.join(feed, `${CHANNEL}-${PLATFORM}-${ARCH}-update.json`), JSON.stringify(manifest));
     say(`nova: ${manifest.version} (${manifest.hash}), no feed ${baseUrl}`);
 
-    // 3. O AppUpdates de verdade: checa, baixa (o helper prepara) e confere com o verifyPrepared de verdade.
-    const run = args.adHoc ? adHocRun : runTool;
-    const updates = new AppUpdates({
-      updater: new RehearsalUpdater({ installed: { ...vA, baseUrl }, channelRoot, appBundle: appA, helper, home, log: say }),
-      env: {},
-      verify: (prepared, expected) => verifyPrepared(prepared, expected, run),
-      log: (m) => say(`AppUpdates: ${m}`),
-      enabled: () => true,
-    });
-    const state = await updates.check();
-    check(state.kind === "ready" && state.version === manifest.version, `o AppUpdates oferece a ${manifest.version} (${state.kind}), conferida com o requisito ${args.adHoc ? "ad hoc (só o identificador)" : "do Developer ID da Kiwi Init"}`);
-
-    // 4. A árvore de verdade e o verificador antigo.
-    const stage = preparedUpdate(channelRoot, manifest.hash);
-    check(stage === `${appA}.prepared-${manifest.hash}`, `o registro 2 aponta para ${APP}.prepared-${manifest.hash}`);
-    if (stage) {
-      const tree = preparedTree(stage);
-      check(tree.stage.length === 1 && tree.stage[0] === APP, `a pasta preparada tem um item só, o ${APP} (${JSON.stringify(tree.stage)})`);
-      check(tree.resources.includes("version.json"), "o version.json está um nível abaixo, no app");
-      const old = verifyUpdateApp(stage, { hash: manifest.hash }, run);
-      check(old === OLD_VERIFIER_ERROR, `o verificador da 11.16 e da 11.17 recusa esta pasta: "${old}"`);
-      if (args.adHoc) {
-        const real = verifyPrepared(stage, { hash: manifest.hash });
-        check(real?.startsWith("the update isn't signed by the Kiwi Init Developer ID") ?? false, "com o requisito real, a versão ad hoc cai só na assinatura");
+    // O caso sem o conserto para depois do passo 3: o `break steps` pula a árvore, e o finally e o veredito seguem.
+    steps: {
+      // 3. O AppUpdates de verdade: checa, baixa (o helper prepara) e confere com o verifyPrepared de verdade.
+      const run = args.adHoc ? adHocRun : runTool;
+      const updates = new AppUpdates({
+        updater: new RehearsalUpdater({ installed: { ...vA, baseUrl }, channelRoot, appBundle: appA, helper, home, log: say }),
+        env: {},
+        verify: (prepared, expected) => verifyPrepared(prepared, expected, run),
+        log: (m) => say(`AppUpdates: ${m}`),
+        enabled: () => true,
+        ...(args.orphan === "no-fix" ? { discardOrphans: () => null } : {}),
+      });
+      const state = await updates.check();
+      if (args.orphan === "no-fix") {
+        // Sem o conserto, o helper tem de dar o erro da #559, e o resto do ensaio não se aplica.
+        check(state.kind !== "ready" && lines.some((l) => l.includes("AppUpdates: download failed") && l.includes("FileNotFound")), "sem o conserto, o helper sai com FileNotFound diante do registro órfão (#559)");
+        break steps;
       }
-      if (args.record) {
-        const pin = readJson<{ electrobun: string }>(path.join(import.meta.dirname, "..", "hutch-pin.json"));
-        writeFileSync(args.record, `${JSON.stringify({ electrobun: pin.electrobun, recordedFrom: `o helper da ${vA.version}, pelo scripts/update-rehearsal.ts (T36714)`, ...tree }, null, 2)}\n`);
-        say(`árvore gravada em ${args.record}`);
-      }
+      if (args.orphan) check(lines.some((l) => l.includes("AppUpdates: discarded an orphaned prepared update record")), "o AppUpdates tirou o registro órfão antes de baixar (#559)");
+      check(state.kind === "ready" && state.version === manifest.version, `o AppUpdates oferece a ${manifest.version} (${state.kind}), conferida com o requisito ${args.adHoc ? "ad hoc (só o identificador)" : "do Developer ID da Kiwi Init"}`);
 
-      // 5. Só no CI: o --apply-update, como o applyUpdate do Electrobun, e o app trocado tem de ser a versão nova.
-      if (args.apply && state.kind === "ready") launched = await apply({ home, channelRoot, appA, manifest, helper, check, say });
+      // 4. A árvore de verdade e o verificador antigo.
+      const stage = preparedUpdate(channelRoot, manifest.hash);
+      check(stage === `${appA}.prepared-${manifest.hash}`, `o registro 2 aponta para ${APP}.prepared-${manifest.hash}`);
+      if (stage) {
+        const tree = preparedTree(stage);
+        check(tree.stage.length === 1 && tree.stage[0] === APP, `a pasta preparada tem um item só, o ${APP} (${JSON.stringify(tree.stage)})`);
+        check(tree.resources.includes("version.json"), "o version.json está um nível abaixo, no app");
+        const old = verifyUpdateApp(stage, { hash: manifest.hash }, run);
+        check(old === OLD_VERIFIER_ERROR, `o verificador da 11.16 e da 11.17 recusa esta pasta: "${old}"`);
+        if (args.adHoc) {
+          const real = verifyPrepared(stage, { hash: manifest.hash });
+          check(real?.startsWith("the update isn't signed by the Kiwi Init Developer ID") ?? false, "com o requisito real, a versão ad hoc cai só na assinatura");
+        }
+        if (args.record) {
+          const pin = readJson<{ electrobun: string }>(path.join(import.meta.dirname, "..", "hutch-pin.json"));
+          writeFileSync(args.record, `${JSON.stringify({ electrobun: pin.electrobun, recordedFrom: `o helper da ${vA.version}, pelo scripts/update-rehearsal.ts (T36714)`, ...tree }, null, 2)}\n`);
+          say(`árvore gravada em ${args.record}`);
+        }
+
+        // 5. Só no CI: o --apply-update, como o applyUpdate do Electrobun, e o app trocado tem de ser a versão nova.
+        if (args.apply && state.kind === "ready") launched = await apply({ home, channelRoot, appA, manifest, helper, check, say });
+      }
     }
   } finally {
     server.stop(true);
