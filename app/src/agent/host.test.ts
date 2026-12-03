@@ -285,6 +285,23 @@ describe("o isolamento", () => {
     expect(h.sessionWeb).toBe(false);
   });
 
+  test("o pedido de permissão do adaptador 0.106.0 (o nome no `name`, sem o `_meta`): a web ligada passa, e desligada é recusada pelo nome (spec #104, T235)", async () => {
+    const dir = tmp();
+    let web = true;
+    const { h } = fakeHost(dir, { webTools: () => web });
+    await h.start();
+    const events: AgentEvent[] = [];
+    // Ligada: o falso manda o pedido como o adaptador real, só com o `name` e o título `Search "…"`, e o host aceita.
+    expect((await h.ask("/web previsão do tempo", (e) => events.push(e))).text).toBe("busquei na web: previsão do tempo");
+    expect(events.filter((e) => e.type === "permission")).toEqual([]);
+    expect(events).toContainEqual({ type: "status", status: "running", tool: "WebSearch" });
+    // Desligada: a recusa diz a ferramenta pelo nome, e não pelo título.
+    web = false;
+    events.length = 0;
+    expect((await h.ask("/web! previsão do tempo", (e) => events.push(e))).text).toBe("web negada: a busca não aconteceu.");
+    expect(events).toContainEqual({ type: "permission", tool: "WebSearch", decision: "denied" });
+  });
+
   test("opções a mais vão junto, mas nunca trocam o isolamento (T8540)", async () => {
     const dir = tmp();
     const { h, opened } = fakeHost(dir, { sessionOptions: { persistSession: false, tools: ["Bash"], settingSources: ["user"] } });
@@ -524,14 +541,14 @@ describe("as ferramentas do Kiwi no host (spec #7496)", () => {
 describe("o Gemini no host (spec #24666)", () => {
   const server = { type: "http" as const, name: "kiwi", url: "http://127.0.0.1:1/mcp", headers: [{ name: "X-Kiwi-Token", value: "t" }] };
 
-  function geminiFake(dir: string) {
+  function geminiFake(dir: string, extra: Record<string, string> = {}) {
     const log = path.join(dir, "fake-log.jsonl");
     const h = new AgentHost({
       name: "Gemini",
       kind: "gemini",
       command: FAKE_AGENT_COMMAND,
       dir: path.join(dir, "agent"),
-      env: { ...process.env, KIWI_FAKE_AGENT_LOG: log, KIWI_FAKE_AGENT_FLAVOR: "gemini" },
+      env: { ...process.env, KIWI_FAKE_AGENT_LOG: log, KIWI_FAKE_AGENT_FLAVOR: "gemini", ...extra },
       kiwiTools: { servers: () => [server], prefix: "mcp__kiwi__" },
     });
     hosts.push(h);
@@ -549,6 +566,14 @@ describe("o Gemini no host (spec #24666)", () => {
 
   test("a ferramenta do Kiwi pelo nome do Gemini (_meta[\"gemini-cli\"].mcp): aceita, com o proceed_once dele", async () => {
     const { h } = geminiFake(tmp());
+    await h.start();
+    const events: AgentEvent[] = [];
+    expect((await h.ask("/permissao-kiwi", (e) => events.push(e))).text).toBe("permissão: proceed_once");
+    expect(events.filter((e) => e.type === "permission")).toEqual([]);
+  });
+
+  test("o Gemini com o `name` cru do ACP e o `_meta` dele: o nome do `_meta` vale, e a ferramenta do Kiwi passa (revisão do T235)", async () => {
+    const { h } = geminiFake(tmp(), { KIWI_FAKE_AGENT_RAW_NAME: "1" });
     await h.start();
     const events: AgentEvent[] = [];
     expect((await h.ask("/permissao-kiwi", (e) => events.push(e))).text).toBe("permissão: proceed_once");

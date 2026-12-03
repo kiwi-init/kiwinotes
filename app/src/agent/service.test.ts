@@ -1013,29 +1013,52 @@ function memoryWriter(notes: Record<string, string>): VaultWriter {
 }
 
 describe("Pesquisar na web (spec #11908)", () => {
-  test("ligado por padrão (spec #19273); desligado, o Kiwi nega a busca do agente; ligado de novo, libera já no próximo pedido, e o status diz web", async () => {
-    const m = make();
+  test("ligado por padrão (spec #19273); desligado, o agente pede a web ao Kiwi e o balão oferece ligar (spec #104); ligado de novo, a busca passa já no próximo pedido, e o status diz web", async () => {
+    // Com as ferramentas do Kiwi (o leitor): é por elas que o agente pede a web.
+    const m = make({ reader: memoryReader({ ...NOTES }) });
     await readyNow(m);
     expect((await m.svc.status()).webSearch).toBe(true);
     // A escolha fica gravada com a marca: desligar continua desligado depois de reler as configurações.
     expect((await m.svc.configure({ webSearch: false })).webSearch).toBe(false);
     expect((await m.svc.status()).webSearch).toBe(false);
+    // Desligado, a sessão não tem a busca: o agente pede a web ao Kiwi (`kiwi web`), e o balão ganha o aviso, uma vez.
     const off = await askAndWait(m, "/web documentação do ORBITweb");
-    expect(off.at(-1)).toMatchObject({ type: "done", text: "web negada: a busca não aconteceu." });
-    expect(off).toContainEqual(expect.objectContaining({ type: "permission", tool: "WebSearch", decision: "denied" }));
+    expect(off.at(-1)).toMatchObject({ type: "done", text: "A pesquisa na web está desligada. Dá para ligar no botão do balão." });
+    expect(off.filter((e) => e.type === "webOff")).toHaveLength(1);
+    expect(off.some((e) => e.type === "permission")).toBe(false);
     expect(off.some((e) => e.type === "status" && (e as { tool?: string }).tool === "web")).toBe(false);
-    // Ligado: sem reabrir o agente, o próximo pedido de permissão já vale.
+    // A segunda trava: um agente que pede a busca mesmo sem ela na sessão é recusado no pedido de permissão.
+    const forced = await askAndWait(m, "/web! documentação do ORBITweb");
+    expect(forced.at(-1)).toMatchObject({ type: "done", text: "web negada: a busca não aconteceu." });
+    expect(forced).toContainEqual(expect.objectContaining({ type: "permission", tool: "WebSearch", decision: "denied" }));
+    // Ligado: o próximo pedido abre a sessão com a busca, e o pedido de permissão do formato do adaptador passa.
     expect((await m.svc.configure({ webSearch: true })).webSearch).toBe(true);
     const on = await askAndWait(m, "/web documentação do ORBITweb");
     expect(on.at(-1)).toMatchObject({ type: "done", text: "busquei na web: documentação do ORBITweb" });
     expect(on).toContainEqual(expect.objectContaining({ type: "status", status: "running", tool: "web" }));
-    expect(on.some((e) => e.type === "permission")).toBe(false);
+    expect(on.some((e) => e.type === "permission" || e.type === "webOff")).toBe(false);
     // O nome cru da ferramenta do agente nunca chega à tela.
     expect(on.some((e) => e.type === "status" && (e as { tool?: string }).tool === "WebSearch")).toBe(false);
-    // Desligado de novo: negado de novo.
+    // Desligado de novo: o aviso de novo.
     await m.svc.configure({ webSearch: false });
-    expect((await askAndWait(m, "/web outra busca")).at(-1)).toMatchObject({ text: "web negada: a busca não aconteceu." });
+    expect((await askAndWait(m, "/web outra busca")).filter((e) => e.type === "webOff")).toHaveLength(1);
   });
+
+  // Revisão do T235: no Gemini e no Antigravity, a regra do Kiwi fecha a busca (L2), ligado ou não. O `kiwi web` diz isso,
+  // sem o botão de ligar, que prometeria uma busca que não existe.
+  for (const agy of [false, true]) {
+    test(`${agy ? "o Antigravity" : "o Gemini"} não busca na web no Kiwi: o kiwi web diz isso, sem o botão, ligado ou desligado`, async () => {
+      const m = make({ reader: memoryReader({ ...NOTES }), ...(agy ? { agy: true } : {}) });
+      await readyNow(m);
+      await m.svc.configure({ kind: "gemini" });
+      for (const webSearch of [true, false]) {
+        await m.svc.configure({ webSearch });
+        const events = await askAndWait(m, "/web documentação do ORBITweb");
+        expect(events.at(-1)).toMatchObject({ type: "done", text: "Este agente não tem a pesquisa na web no Kiwi Notes." });
+        expect(events.some((e) => e.type === "webOff")).toBe(false);
+      }
+    });
+  }
 
   test("desligado por construção (revisão do T19300): a sessão abre sem as ferramentas de web, e trocar o interruptor reabre a sessão no pedido seguinte", async () => {
     const m = make();

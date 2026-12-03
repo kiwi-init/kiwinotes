@@ -23,7 +23,7 @@ import { readCalendarAsk } from "../../shared/calendar-pedido.ts";
 /** O nome da ferramenta para o agente: no Claude Code, `mcp__kiwi__kiwi`. */
 export const KIWI_TOOL = "kiwi";
 
-export const FAZER = ["achar", "ler", "escrever", "propor", "lembrar", "falar"] as const;
+export const FAZER = ["achar", "ler", "escrever", "propor", "lembrar", "falar", "web"] as const;
 export type Fazer = (typeof FAZER)[number];
 
 /** Uma ação: o `fazer` e o `como` que levam a uma das ações de dentro, e onde o alvo e o texto entram nela. */
@@ -85,6 +85,8 @@ export const ACOES: readonly Acao[] = [
   { fazer: "lembrar", como: "esquecer", tool: "memory_forget", texto: "fato" },
   // A fala do gato (T26709): só num pedido por voz, com "O gato fala" ligado.
   { fazer: "falar", como: "frase", tool: "cat_speak", texto: "texto", padrao: true },
+  // A web desligada (spec #104, T235): o agente sem a busca pede ao Kiwi, que oferece à pessoa ligar.
+  { fazer: "web", como: "buscar", tool: "web_request", texto: "busca", padrao: true },
 ];
 
 /** Uma ação escrita como nos textos do Kiwi: `kiwi ler/sumario`. */
@@ -136,6 +138,7 @@ const FAZER_SINONIMOS: Record<string, Fazer> = {
   propor: "propor", propose: "propor",
   lembrar: "lembrar", remember: "lembrar", esquecer: "lembrar", forget: "lembrar", memoria: "lembrar",
   falar: "falar", speak: "falar", say: "falar", dizer: "falar",
+  web: "web", internet: "web",
   agendar: "escrever", schedule: "escrever", remarcar: "escrever", reschedule: "escrever", desmarcar: "escrever", unschedule: "escrever",
 };
 
@@ -348,6 +351,8 @@ export interface KiwiAllowed {
   memory: boolean;
   /** A fala do gato (T26709, spec #27881): só dentro de um pedido em andamento. */
   speech?: boolean;
+  /** O pedido da web (spec #104, T235): só dentro de um pedido em andamento. */
+  web?: boolean;
 }
 
 /** A definição da ferramenta única, como vai na lista: a mesma em toda sessão. */
@@ -359,6 +364,7 @@ export const KIWI_TOOL_DEF = {
     'fazer "achar" (opcoes.como: nome, o padrão, acha pelo nome falado e devolve o cartão; texto, busca no texto; pasta; reunioes; projetos).',
     'fazer "ler" (nota, o padrão, com opcoes.secao; sumario; reuniao; arquivo, com opcoes.parte; celulas, de uma planilha; projeto). A leitura devolve a versao.',
     'fazer "escrever" (acrescentar, o padrão; trecho, troca opcoes.de pelo texto; trocar; mover; renomear; juntar; criar, alvo Pasta/Título; diario). Só a diferença, com a versao do cartão. Nada apaga uma nota; o antes fica nas Versões.',
+    'fazer "web": se o pedido precisa da internet e você não tem a busca na web.',
     'fazer "propor" e as ações organizar, arquivo, planilha (xlsx, csv), agendar, remarcar, desmarcar (o calendário; achar/agenda dá o id) trazem as instruções no pedido, quando ele precisa. fazer "lembrar": um fato sobre a pessoa (opcoes.como esquecer, para tirar).',
     "O alvo aceita o caminho ou o nome como a pessoa fala. Nos textos do Kiwi, kiwi ler/sumario quer dizer fazer ler, opcoes.como sumario.",
   ].join(" "),
@@ -392,7 +398,7 @@ export async function runKiwiCall(ctx: KiwiToolContext, raw: unknown, allowed: K
   }
   const { acao } = call;
   const def = KIWI_TOOLS.find((t) => t.name === acao.tool)!;
-  if (def.speech && !allowed.speech) {
+  if ((def.speech && !allowed.speech) || (def.web && !allowed.web)) {
     throw Object.assign(new ToolError("E_NOT_ALLOWED", `${acaoLabel(acao)} só vale dentro de um pedido: responda só no texto`), { tool: acao.tool });
   }
   if ((def.writes && !allowed.writes) || (def.proposes && !allowed.proposes) || (def.memory && !allowed.memory)) {

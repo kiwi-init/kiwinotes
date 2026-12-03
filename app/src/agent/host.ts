@@ -715,9 +715,9 @@ export const WEB_TOOLS = ["WebSearch", "WebFetch"] as const;
 export const isWebTool = (tool: string) => (WEB_TOOLS as readonly string[]).includes(tool);
 
 /**
- * O nome da ferramenta de um `tool_call`: o do Claude Code (`_meta.claudeCode.toolName`), o do Gemini (spec #24666:
- * `_meta["gemini-cli"].mcp`, o servidor e a ferramenta, que viram o mesmo `mcp__<servidor>__<ferramenta>` do Claude
- * Code), o título ou o tipo.
+ * O nome da ferramenta de um `tool_call` ou de um pedido de permissão: o do Claude Code (`_meta.claudeCode.toolName`),
+ * o `name` do ACP, o do Gemini (spec #24666: `_meta["gemini-cli"].mcp`, o servidor e a ferramenta, que viram o mesmo
+ * `mcp__<servidor>__<ferramenta>` do Claude Code), o título ou o tipo.
  */
 function toolName(call: Record<string, unknown>): string {
   const meta = call._meta as { claudeCode?: { toolName?: unknown }; "gemini-cli"?: { mcp?: { server_name?: unknown; tool_name?: unknown } } } | undefined;
@@ -727,6 +727,10 @@ function toolName(call: Record<string, unknown>): string {
   if (typeof mcp?.server_name === "string" && mcp.server_name && typeof mcp.tool_name === "string" && mcp.tool_name) {
     return `mcp__${mcp.server_name}__${mcp.tool_name}`;
   }
+  // O `name` do ACP (`ToolCallUpdate.name`): é onde o adaptador 0.106.0 põe o nome de uma ferramenta embutida no pedido
+  // de permissão, sem o `_meta` (spec #104, T235). Sem ele, a `WebSearch` caía no título ("Search \"…\"") e era recusada.
+  // Vem depois do bloco do Gemini: se ele passar a mandar o `name` cru, as ferramentas do Kiwi seguem `mcp__kiwi__…`.
+  if (typeof call.name === "string" && call.name) return call.name;
   if (typeof call.title === "string" && call.title) return call.title;
   if (typeof call.kind === "string" && call.kind) return call.kind;
   return "ferramenta";

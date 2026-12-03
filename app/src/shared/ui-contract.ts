@@ -389,7 +389,10 @@ export type { NoteModel };
 //   o `app.openLoginItemsSettings` abre o painel dos Ajustes do Sistema, os dois só no clique da pessoa. E "Abrir sem
 //   janela", o `startWithoutWindow` nas settings (desligado por padrão): ligado, o app sobe só na barra, sem o hub,
 //   menos na primeira abertura. Só acréscimo.
-export const UI_CONTRACT_VERSION = "1.121.0";
+// 1.122.0 (T235, spec #104): a web desligada no balão. O evento `webOff` no `agent.turn`: o agente pediu a web ao Kiwi
+//   (`kiwi web/buscar`) com o "Pesquisar na web" desligado, e o balão mostra o aviso com o botão de ligar (o
+//   `agent.configure {webSearch: true}` de sempre). Só acréscimo.
+export const UI_CONTRACT_VERSION = "1.122.0";
 
 /** A voz do Kiwi pelo ElevenLabs nos Ajustes (T31628): só se há chave, nunca ela. */
 export interface ElevenLabsStatus {
@@ -1458,6 +1461,8 @@ export type AgentTurnEvent = { id: string; origin?: AgentAskOrigin } & (
    */
   | { type: "speech"; text: string }
   | { type: "permission"; tool: string; decision: "denied" }
+  /** A web desligada (1.122.0, spec #104): o agente pediu a web, e o balão oferece ligar o "Pesquisar na web". */
+  | { type: "webOff" }
   /** `links` (spec #17683): as notas e os arquivos da pasta que a resposta cita, conferidos no main (ver `BubbleLink`). */
   | { type: "done"; stopReason: string; text: string; links?: BubbleLink[] }
   | { type: "error"; code: string; message: string }

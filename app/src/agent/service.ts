@@ -145,7 +145,7 @@ import {
   type ProposalMeeting,
   type ProposalProject,
 } from "./proposals.ts";
-import { ToolError, type MemorySink, type ProposalDraft, type ProposalSink, type SpeechSink, type SummaryDraft } from "./tools/tools.ts";
+import { ToolError, type MemorySink, type ProposalDraft, type ProposalSink, type SpeechSink, type SummaryDraft, type WebSink } from "./tools/tools.ts";
 import { DEFAULT_AGENT_MEETING_SETTINGS, DEFAULT_AGENT_SETTINGS, effortOf, isAgentChoice, sanitizeAgentMeetingSettings, sanitizeEffortByModel, type AgentMeetingSettings, type AgentSettings } from "../store/settings.ts";
 import type { Notices } from "../bun/notices.ts";
 import type { Locale } from "../shared/i18n/index.ts";
@@ -169,6 +169,8 @@ interface AskTurn {
   cancelled: boolean;
   fala?: boolean;
   falou?: boolean;
+  /** O aviso da web desligada já foi ao balão neste pedido (spec #104, T235). */
+  webOffered?: boolean;
 }
 
 /** Uma fala do gato (T26709): as frases de um `kiwi falar`, já por extenso, na ordem em que a voz lê. */
@@ -924,6 +926,25 @@ export class AgentService {
             this.d.log?.(`[agent] fala: ${String((err as Error)?.message ?? err)}`);
           }
         }
+      },
+    };
+  }
+
+  /**
+   * Quem recebe o `kiwi web` agora (spec #104, T235): o pedido em andamento. Com o "Pesquisar na web" desligado, o balão
+   * ganha o aviso com o botão de ligar (o evento `webOff`), uma vez por pedido.
+   */
+  private webSink(): WebSink | undefined {
+    const turn = this.turn;
+    if (!turn || turn.cancelled) return undefined;
+    return {
+      // Só o Claude busca na web dentro do Kiwi: no Gemini e no Antigravity, a regra do Kiwi fecha a busca (L2).
+      searches: () => this.kind === "claude",
+      on: () => this.webNow,
+      offer: () => {
+        if (turn.webOffered) return;
+        turn.webOffered = true;
+        this.emitTurn({ id: turn.id, type: "webOff" });
       },
     };
   }
@@ -2544,6 +2565,7 @@ export class AgentService {
             ...(writer ? { proposals: this.proposalSink } : {}),
             ...(this.vaultRoot ? { memory: this.memorySink } : {}),
             speech: () => this.speechSink(),
+            web: () => this.webSink(),
             version: this.d.version,
             registro: this.registro,
             ...(this.calendar ? { calendar: this.calendar } : {}),

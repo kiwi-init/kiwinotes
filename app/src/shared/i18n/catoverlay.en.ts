@@ -15,4 +15,6 @@ export const enCatOverlay: { readonly [K in keyof typeof ptCatOverlay]: string }
   "catOverlay.unknownError": "unknown error",
   "catOverlay.didIt": "Done.",
   "catOverlay.ready": "All set.",
+  "catOverlay.webOn": "Turn on web search",
+  "catOverlay.webTurnedOn": "Web search is on. Ask again.",
 };

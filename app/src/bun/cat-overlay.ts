@@ -27,7 +27,7 @@ import { CAT_LIMIT_CODE, CatActivity, type CatState } from "../../ui/hub/cat-sta
 import { limitBubble } from "../../ui/settings/usageText.ts";
 import { type Locale, translate } from "../shared/i18n/index.ts";
 import { mainLocale } from "./locale.ts";
-import { AgentProgress } from "../shared/agent-progress.ts";
+import { AgentProgress, isWebRefusal, refusalText } from "../shared/agent-progress.ts";
 import { shortcutLabel } from "../shared/shortcuts.ts";
 import { ptCatOverlay } from "../shared/i18n/catoverlay.pt.ts";
 import type { Command } from "../shared/ipc.ts";
@@ -111,7 +111,8 @@ export type CatOverlayCommand =
   /** `links` (spec #17683): as notas e os arquivos citados, nas posições de `text` (não da resposta inteira). */
   // `summary` (spec #27881, T28010): de onde a página tira o resumo do fechado (a fala do `cat_speak` ou a resposta
   // final), quando não é o `text` inteiro do aberto. `progress` (T33177): o andamento, com o [Parar]; `heard`, a fala.
-  | { type: "catOverlay.bubble"; text: string | null; error?: boolean; ask?: boolean; links?: BubbleLink[]; summary?: string; progress?: boolean; heard?: string }
+  // `web` (spec #104, T235): "off", a resposta leva o [Ligar a pesquisa na web]; "on", ela foi ligada no botão.
+  | { type: "catOverlay.bubble"; text: string | null; error?: boolean; ask?: boolean; links?: BubbleLink[]; summary?: string; progress?: boolean; heard?: string; web?: "off" | "on" }
   /** A voz do gato (T26829): o nível do que ela tocou, de 0 a 1; `null` quando para. */
   | { type: "catOverlay.fala"; nivel: number | null };
 
@@ -122,6 +123,8 @@ export interface CatOverlayHost {
   where(overlay: boolean): void;
   /** Cancela o pedido em andamento (o `agent.cancel`): o [Parar] e o × durante o trabalho (spec #32534, T33177). */
   cancel?(): void;
+  /** Liga o "Pesquisar na web" (o `agent.configure {webSearch: true}`): o botão do balão (spec #104, T235). */
+  webOn?(): Promise<unknown>;
 }
 
 export interface CatOverlayClock {
@@ -165,7 +168,7 @@ export class CatOverlay {
   /** O balão está no overlay (spec #12938). */
   private bubbleShown = false;
   /** O texto que está no balão agora: volta a ele depois de uma recarga (revisão do #522). */
-  private bubbleNow: { text: string; error: boolean; links?: BubbleLink[]; summary?: string; progress?: true; heard?: string } | null = null;
+  private bubbleNow: { text: string; error: boolean; links?: BubbleLink[]; summary?: string; progress?: true; heard?: string; web?: "off" | "on" } | null = null;
   /** A pessoa está com o balão (spec #13378): aberto ou com o mouse em cima. */
   private held = false;
   /** Quando o gato sai, depois do balão: o tempo de `exit` do roteiro. */
@@ -189,6 +192,8 @@ export class CatOverlay {
   private usedTool = false;
   /** A fala do `cat_speak` neste pedido (spec #27881): o resumo do balão fechado. */
   private speechText = "";
+  /** A web estava desligada neste pedido (spec #104, T235): o agente a pediu, ou ela foi recusada. */
+  private webOff = false;
   /** O pedido acabou (o `done` ou o `error` dele): o andamento não volta, e o × volta a fechar. */
   private turnEnded = true;
   /**
@@ -279,6 +284,7 @@ export class CatOverlay {
       return;
     }
     if (e.type === "limit") return this.limit(e);
+    if (e.type === "permission") return this.refused(e, voice);
     if (e.type === "speech") return this.spoke(voice);
     if (e.type === "started" && state === "acordou") {
       this.cancelTimer();
@@ -306,7 +312,8 @@ export class CatOverlay {
     this.host.send({ type: "catOverlay.state", estado: state });
     if (voice && e.type === "done" && state === "pronto") {
       const a = this.answerOf(e.text, e.links);
-      const answer = () => this.speak(a.text, false, OVERLAY_TIMES.pronto, OVERLAY_TIMES.prontoExit, a.links, a.summary);
+      const web = this.webOff;
+      const answer = () => this.speak(a.text, false, OVERLAY_TIMES.pronto, OVERLAY_TIMES.prontoExit, a.links, a.summary, web);
       // O aviso de limite ainda no tempo de leitura: a resposta entra quando ele acaba.
       if (this.warnTimer !== null) this.afterWarning = answer;
       else answer();
@@ -350,6 +357,20 @@ export class CatOverlay {
       return;
     }
     if (this.phase !== "shown") return;
+    this.warnLine(line);
+  }
+
+  /**
+   * A recusa de uma ferramenta (spec #104, L15): no pedido por voz, uma linha curta no balão, sem o nome cru, que fica o
+   * tempo de leitura como o aviso de limite. A da web também põe o botão de ligar na resposta (o `webOff`, no `track`).
+   */
+  private refused(e: Extract<AgentTurnEvent, { type: "permission" }>, voice: boolean): void {
+    if (e.id !== this.turnId || !voice || this.phase !== "shown" || this.speechText) return;
+    this.warnLine(refusalText(e.tool, mainLocale.get()));
+  }
+
+  /** Uma linha que fica o tempo de leitura (o aviso de limite, a recusa): o que vem depois espera por ela. */
+  private warnLine(line: string): void {
     this.bubbleShown = true;
     this.asking = false;
     this.bubbleNow = { text: line, error: false };
@@ -422,6 +443,7 @@ export class CatOverlay {
       this.closedLen = 0;
       this.usedTool = false;
       this.speechText = "";
+      this.webOff = false;
       this.outLine = null;
       this.turnEnded = false;
       if (this.heard?.id !== e.id) this.heard = null;
@@ -431,6 +453,7 @@ export class CatOverlay {
     }
     if (e.id !== this.turnId) return false;
     if (e.type === "done" || e.type === "error") this.turnEnded = true;
+    if (e.type === "webOff" || (e.type === "permission" && isWebRefusal(e.tool))) this.webOff = true;
     const stepped = this.progress.event(e);
     this.trackSaid(e);
     return stepped;
@@ -482,14 +505,14 @@ export class CatOverlay {
    * espera (`idleAsk`, a pergunta e `askLeave`) começa agora, e a pessoa com o balão (`hold`) a segura. Um pedido novo, o
    * hub à vista, o × ou o overlay desligado tiram o balão.
    */
-  private speak(text: string, error: boolean, stay: number, exit: number, links?: BubbleLink[], summary?: string): void {
+  private speak(text: string, error: boolean, stay: number, exit: number, links?: BubbleLink[], summary?: string, webOff = false): void {
     this.notice = null;
     if (!text) return this.linger(stay, exit);
     this.phase = "lingering";
     this.cancelTimer();
     this.bubbleShown = true;
     this.asking = false;
-    this.bubbleNow = { text, error, ...(links?.length ? { links } : {}), ...(summary ? { summary } : {}) };
+    this.bubbleNow = { text, error, ...(links?.length ? { links } : {}), ...(summary ? { summary } : {}), ...(webOff ? { web: "off" as const } : {}) };
     this.bubbleExit = exit;
     this.host.send({ type: "catOverlay.bubble", ...this.bubbleNow });
     this.waitIdle();
@@ -542,6 +565,24 @@ export class CatOverlay {
     if (this.phase !== "lingering" || !this.bubbleShown) return;
     this.setAsking(false);
     this.waitIdle();
+  }
+
+  /**
+   * O [Ligar a pesquisa na web] do balão (spec #104, T235, o `catOverlay.webOn` do helper): só no balão que mostra o
+   * botão. Liga o "Pesquisar na web" e troca o botão pela frase "ligada, peça de novo", no mesmo balão.
+   */
+  turnOnWeb(): void {
+    if (this.phase !== "lingering" || !this.bubbleShown || this.bubbleNow?.web !== "off" || !this.host.webOn) return;
+    const shown = this.bubbleNow;
+    this.touch();
+    void this.host.webOn().then(
+      () => {
+        if (this.bubbleNow !== shown || !this.bubbleShown) return;
+        this.bubbleNow = { ...shown, web: "on" };
+        this.host.send({ type: "catOverlay.bubble", ...this.bubbleNow, ...(this.asking ? { ask: true } : {}) });
+      },
+      () => {},
+    );
   }
 
   /**
@@ -771,6 +812,8 @@ export interface CatOverlayWiring {
     onTurn(fn: (e: AgentTurnEvent) => void): () => void;
     /** O [Parar] e o × durante o pedido (T33177). */
     cancel?(): Promise<unknown>;
+    /** O [Ligar a pesquisa na web] do balão (spec #104, T235). */
+    configure?(o: { webSearch: boolean }): Promise<unknown>;
   };
   settings: { load(): Promise<AppSettings> };
   /** O helper; sem ele (`--no-helper`), o controlador roda e nada sai. */
@@ -784,6 +827,8 @@ export interface CatOverlayWiring {
     onClose?(fn: () => void): () => void;
     /** Clicou num caminho do balão (spec #17683, o evento `catOverlay.openPath`). */
     onOpenPath?(fn: (path: string) => void): () => void;
+    /** Clicou no [Ligar a pesquisa na web] do balão (spec #104, T235, o evento `catOverlay.webOn`). */
+    onWebOn?(fn: () => void): () => void;
   };
   /** Abre um caminho da pasta (spec #17683, o `notes.openPath`, que confere de novo). */
   openPath?(path: string): Promise<unknown>;
@@ -823,6 +868,15 @@ export function attachCatOverlay(w: CatOverlayWiring): AttachedCatOverlay {
       cancel: () => {
         void w.agent.cancel?.().catch((e) => w.log?.(`[cat-overlay] cancel: ${String((e as Error)?.message ?? e)}`));
       },
+      ...(w.agent.configure
+        ? {
+            webOn: () =>
+              w.agent.configure!({ webSearch: true }).catch((e) => {
+                w.log?.(`[cat-overlay] webOn: ${String((e as { code?: string })?.code ?? (e as Error)?.message ?? e)}`);
+                throw e;
+              }),
+          }
+        : {}),
     },
     w.clock,
   );
@@ -844,6 +898,7 @@ export function attachCatOverlay(w: CatOverlayWiring): AttachedCatOverlay {
       overlay.touch();
       void w.openPath?.(path).catch((e) => w.log?.(`[cat-overlay] openPath: ${String((e as { code?: string })?.code ?? (e as Error)?.message ?? e)}`));
     }) ?? (() => {}),
+    w.helper?.onWebOn?.(() => overlay.turnOnWeb()) ?? (() => {}),
   ];
   // A primeira leitura não passa por cima de um evento que chegou antes dela.
   void w.agent.status().then((s) => {

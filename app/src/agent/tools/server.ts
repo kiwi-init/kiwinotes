@@ -17,7 +17,7 @@ import type { CalendarSink } from "./calendar-tools.ts";
 import type { RegistroEntrega } from "../entrega.ts";
 import { timingSafeEqual } from "node:crypto";
 
-import { ToolError, type KiwiToolName, type MemorySink, type ProposalSink, type SpeechSink, type ToolChange, type WriteJournal } from "./tools.ts";
+import { ToolError, type KiwiToolName, type MemorySink, type ProposalSink, type SpeechSink, type ToolChange, type WebSink, type WriteJournal } from "./tools.ts";
 import { KIWI_TOOL, KIWI_TOOL_DEF, runKiwiCall, toolOfError } from "./kiwi-tool.ts";
 import { servedSchemaOf } from "./served-schema.ts";
 import type { VaultReader } from "./reader.ts";
@@ -82,6 +82,11 @@ export interface KiwiToolServerOptions {
    * ligado. Sem ele (ou `undefined` agora), o `kiwi falar` volta como não ligado.
    */
   speech?: () => SpeechSink | undefined;
+  /**
+   * Quem mostra o botão de ligar a web (spec #104, T235): lido a cada chamada, porque vale só dentro de um pedido. Sem
+   * ele (ou `undefined` agora), o `kiwi web` volta como não ligado.
+   */
+  web?: () => WebSink | undefined;
   version?: string;
   /** O registro de entrega da janela (ADR 0013 peça 4, T14682). */
   registro?: RegistroEntrega;
@@ -230,10 +235,12 @@ export class KiwiToolServer {
           const calendar = this.o.calendar ? { calendar: this.o.calendar } : {};
           const sink = this.o.speech?.();
           const speech = sink ? { speech: sink } : {};
+          const webSink = this.o.web?.();
+          const web = webSink ? { web: webSink } : {};
           const ctx = this.writes
-            ? { reader: this.o.reader, writer: this.o.writer, journal: this.o.journal, ...guard, ...economy, ...proposals, ...memory, ...registro, ...speech, ...calendar }
-            : { reader: this.o.reader, ...guard, ...economy, ...proposals, ...memory, ...registro, ...speech, ...calendar };
-          const r = await runKiwiCall(ctx, m.params?.arguments, { writes: this.writes, proposes: !!this.o.proposals, memory: !!this.o.memory, speech: !!sink });
+            ? { reader: this.o.reader, writer: this.o.writer, journal: this.o.journal, ...guard, ...economy, ...proposals, ...memory, ...registro, ...speech, ...web, ...calendar }
+            : { reader: this.o.reader, ...guard, ...economy, ...proposals, ...memory, ...registro, ...speech, ...web, ...calendar };
+          const r = await runKiwiCall(ctx, m.params?.arguments, { writes: this.writes, proposes: !!this.o.proposals, memory: !!this.o.memory, speech: !!sink, web: !!webSink });
           const text = JSON.stringify(r.value);
           const read = r.tool === "notes_read" ? (r.value as { path?: unknown } | null)?.path : undefined;
           const notePath = typeof read === "string" ? { notePath: read } : {};

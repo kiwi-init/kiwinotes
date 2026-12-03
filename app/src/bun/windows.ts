@@ -783,6 +783,7 @@ export function startCatOverlay(sidecar: Sidecar): void {
       onTouch: (fn) => sidecar.on("catOverlay.touch", () => fn()),
       onClose: (fn) => sidecar.on("catOverlay.close", () => fn()),
       onOpenPath: (fn) => sidecar.on("catOverlay.openPath", (e) => fn(e.path)),
+      onWebOn: (fn) => sidecar.on("catOverlay.webOn", () => fn()),
     },
     openPath: async (p) => capabilities["notes.openPath"]({ path: p }),
     pageDir: path.join(PATHS.VIEWS_FOLDER, "ui", "catoverlay"),

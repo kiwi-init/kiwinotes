@@ -830,3 +830,77 @@ describe("o \"Não ouvi\" (spec #32534, Cena 4)", () => {
     expect(f.view(200 + NOT_HEARD_MS)?.text).toBe("Feito.");
   });
 });
+
+describe("a recusa e a web desligada no balão (spec #104, T235)", () => {
+  test("a recusa de uma ferramenta é uma linha curta, sem o nome cru, que fica o tempo de leitura antes da resposta", () => {
+    const f = new BubbleFeed(fits(200));
+    f.event(ev({ type: "started" }), 0);
+    f.event(ev({ type: "status", status: "thinking" }), 0);
+    f.event(ev({ type: "permission", tool: "Bash", decision: "denied" }), 10);
+    const line = "Não posso usar o Terminal: o Kiwi Notes não deixa.";
+    expect(f.view(10)).toMatchObject({ text: line, error: false });
+    expect(f.view(10)!.text).not.toContain("Bash");
+    f.event(ev({ type: "text", text: "Não consegui rodar o comando." }), 20);
+    f.event(ev({ type: "done", stopReason: "end_turn", text: "Não consegui rodar o comando." }), 30);
+    // A resposta espera a linha ser lida.
+    expect(f.view(30)!.text).toBe(line);
+    expect(f.view(10 + readingMs(line))!.text).toBe("Não consegui rodar o comando.");
+    expect(f.view(10 + readingMs(line))!.webOff).toBeUndefined();
+  });
+
+  test("os arquivos e uma ferramenta qualquer têm a frase deles", () => {
+    const files = run(new BubbleFeed(fits(200)), [{ type: "started" }, { type: "permission", tool: "Read", decision: "denied" }]);
+    expect(files.view(0)!.text).toBe("Não posso mexer em arquivos fora das suas notas.");
+    const other = run(new BubbleFeed(fits(200)), [{ type: "started" }, { type: "permission", tool: "Search \"algo\"", decision: "denied" }]);
+    expect(other.view(0)!.text).toBe("Não posso usar essa ferramenta: o Kiwi Notes não deixa.");
+  });
+
+  test("o agente pediu a web desligada (o webOff): o andamento segue, e a resposta leva o botão de ligar", () => {
+    const f = run(new BubbleFeed(fits(200)), [
+      { type: "started" },
+      { type: "status", status: "running", tool: "web_request" },
+      { type: "webOff" },
+      { type: "text", text: "A pesquisa na web está desligada. Dá para ligar no botão do balão." },
+      { type: "done", stopReason: "end_turn", text: "A pesquisa na web está desligada. Dá para ligar no botão do balão." },
+    ]);
+    expect(f.view(0)).toMatchObject({ text: "A pesquisa na web está desligada. Dá para ligar no botão do balão.", webOff: true });
+  });
+
+  test("a web recusada no pedido de permissão (a segunda trava) diz que está desligada e também dá o botão", () => {
+    const f = new BubbleFeed(fits(200));
+    f.event(ev({ type: "started" }), 0);
+    f.event(ev({ type: "permission", tool: "WebSearch", decision: "denied" }), 0);
+    expect(f.view(0)!.text).toBe("A pesquisa na web está desligada.");
+    f.event(ev({ type: "done", stopReason: "end_turn", text: "Não consegui buscar." }), 0);
+    const later = readingMs("A pesquisa na web está desligada.");
+    expect(f.view(later)).toMatchObject({ text: "Não consegui buscar.", webOff: true });
+  });
+
+  test("a web do Gemini recusada diz que o agente não tem a busca, sem o botão: ligar não a abriria (revisão do T235)", () => {
+    for (const tool of ["google_web_search", "web_fetch"]) {
+      const f = new BubbleFeed(fits(200));
+      f.event(ev({ type: "started" }), 0);
+      f.event(ev({ type: "permission", tool, decision: "denied" }), 0);
+      expect(f.view(0)!.text).toBe("Este agente não tem a pesquisa na web no Kiwi Notes.");
+      f.event(ev({ type: "done", stopReason: "end_turn", text: "Não consegui buscar." }), 0);
+      const later = readingMs("Este agente não tem a pesquisa na web no Kiwi Notes.");
+      expect(f.view(later)).toMatchObject({ text: "Não consegui buscar." });
+      expect(f.view(later)!.webOff).toBeUndefined();
+    }
+  });
+
+  test("o pedido seguinte não herda o botão", () => {
+    const f = run(new BubbleFeed(fits(200)), [{ type: "started" }, { type: "webOff" }, { type: "done", stopReason: "end_turn", text: "Desligada." }]);
+    expect(f.view(0)!.webOff).toBe(true);
+    run(f, [{ type: "started" }, { type: "done", stopReason: "end_turn", text: "Outra resposta." }], "p2");
+    expect(f.view(ANSWER_HOLD_MS)).toMatchObject({ text: "Outra resposta." });
+    expect(f.view(ANSWER_HOLD_MS)!.webOff).toBeUndefined();
+  });
+
+  test("com o app em English, a recusa sai em inglês", () => {
+    const f = new BubbleFeed(fits(200), false, Date.now, () => "en");
+    f.event(ev({ type: "started" }), 0);
+    f.event(ev({ type: "permission", tool: "WebFetch", decision: "denied" }), 0);
+    expect(f.view(0)!.text).toBe("Web search is off.");
+  });
+});

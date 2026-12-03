@@ -124,12 +124,20 @@ export const KIWI_SPEECH_TOOL_NAMES = ["cat_speak"] as const;
 export const SPEAK_MAX_CHARS = 300;
 /** Quantas frases o `cat_speak` aceita, depois do texto para a fala. */
 export const SPEAK_MAX_FRASES = 2;
+/**
+ * Pedir a web ao Kiwi (spec #104, T235): o agente sem a busca na web (o "Pesquisar na web" desligado) chama esta ação
+ * quando o pedido precisa da internet, e o balão oferece à pessoa o botão de ligar. Nada vai à rede.
+ */
+export const KIWI_WEB_TOOL_NAMES = ["web_request"] as const;
+/** O maior texto da busca que o agente faria: só para conferir o campo; ela não vai a lugar nenhum. */
+export const WEB_REQUEST_MAX_CHARS = 500;
 export const KIWI_TOOL_NAMES = [
   ...KIWI_READ_TOOL_NAMES,
   ...KIWI_WRITE_TOOL_NAMES,
   ...KIWI_PROPOSE_TOOL_NAMES,
   ...KIWI_MEMORY_TOOL_NAMES,
   ...KIWI_SPEECH_TOOL_NAMES,
+  ...KIWI_WEB_TOOL_NAMES,
   ...KIWI_CALENDAR_TOOL_NAMES,
 ] as const;
 export type KiwiToolName = (typeof KIWI_TOOL_NAMES)[number];
@@ -149,6 +157,8 @@ export interface KiwiToolDef {
   memory?: true;
   /** Fala pelo gato (T26709): só vale com quem toca a fala, num pedido por voz. */
   speech?: true;
+  /** Pede a web ao Kiwi (spec #104, T235): só vale dentro de um pedido, com quem mostra o balão. */
+  web?: true;
 }
 
 const offsetProp = {
@@ -813,13 +823,24 @@ export const KIWI_TOOLS: readonly KiwiToolDef[] = [
     },
     speech: true,
   },
+  {
+    name: "web_request",
+    title: "Pedir a web",
+    description: `Só quando o pedido precisa da internet (buscar ou ler uma página) e você não tem a busca na web: ela está desligada nos Ajustes do Kiwi Notes. O Kiwi mostra à pessoa um botão para ligá-la. Não invente o que viria da web.`,
+    inputSchema: {
+      type: "object",
+      properties: { busca: { type: "string", maxLength: WEB_REQUEST_MAX_CHARS, description: "O que você buscaria." } },
+      additionalProperties: false,
+    },
+    web: true,
+  },
   // O Calendário (spec #32129, T32156): em `calendar-tools.ts`.
   ...CALENDAR_TOOL_DEFS,
 ];
 
 /** As ferramentas que o servidor oferece: as de escrita só com um `writer`, e a proposta só com quem a guarda. */
-export function kiwiTools(writes: boolean, proposes = false, memory = false, speech = false): readonly KiwiToolDef[] {
-  return KIWI_TOOLS.filter((t) => (writes || !t.writes) && (proposes || !t.proposes) && (memory || !t.memory) && (speech || !t.speech));
+export function kiwiTools(writes: boolean, proposes = false, memory = false, speech = false, web = false): readonly KiwiToolDef[] {
+  return KIWI_TOOLS.filter((t) => (writes || !t.writes) && (proposes || !t.proposes) && (memory || !t.memory) && (speech || !t.speech) && (web || !t.web));
 }
 
 /** Um erro que o agente lê: o código do Kiwi e o motivo. A ferramenta responde com `isError`. */
@@ -890,6 +911,8 @@ export interface KiwiToolContext {
   memory?: MemorySink;
   /** Quem recebe a fala do gato (T26709, spec #27881): o pedido em andamento. Sem ele, o `cat_speak` não existe. */
   speech?: SpeechSink;
+  /** Quem mostra o botão de ligar a web (spec #104, T235): o pedido em andamento. Sem ele, o `web_request` não existe. */
+  web?: WebSink;
   /** O relógio do diário do projeto (T11670), para os testes. Sem ele, a hora do Mac. */
   now?: () => Date;
   /** O registro de entrega da janela (ADR 0013 peça 4, T14682): a nota que o agente já tem não vai de novo. */
@@ -905,6 +928,17 @@ export interface KiwiToolContext {
  */
 export interface SpeechSink {
   falar(frases: string[], texto: string): void;
+}
+
+/**
+ * O pedido da web (spec #104, T235): `on` diz se o "Pesquisar na web" está ligado agora; `offer` põe no balão o aviso de
+ * que ele está desligado, com o botão de ligar.
+ */
+export interface WebSink {
+  /** O agente de agora busca na web dentro do Kiwi Notes (hoje, só o Claude; o Gemini e o Antigravity, não: L2). */
+  searches(): boolean;
+  on(): boolean;
+  offer(): void;
 }
 
 export interface MemorySink {
@@ -1237,6 +1271,10 @@ export async function runKiwiTool(ctx: KiwiToolContext, name: string, raw: unkno
     if ((KIWI_SPEECH_TOOL_NAMES as readonly string[]).includes(name)) {
       if (!ctx.speech) throw new ToolError("E_UNKNOWN_TOOL", `o Kiwi não tem a ferramenta \`${name}\``);
       return speak(ctx.speech, raw);
+    }
+    if ((KIWI_WEB_TOOL_NAMES as readonly string[]).includes(name)) {
+      if (!ctx.web) throw new ToolError("E_UNKNOWN_TOOL", `o Kiwi não tem a ferramenta \`${name}\``);
+      return webRequest(ctx.web, raw);
     }
     if ((KIWI_PROPOSE_TOOL_NAMES as readonly string[]).includes(name)) {
       if (!ctx.proposals) throw new ToolError("E_UNKNOWN_TOOL", `o Kiwi não tem a ferramenta \`${name}\``);
@@ -2408,6 +2446,20 @@ function speak(sink: SpeechSink, raw: unknown): ToolResult {
   if (frases.length > SPEAK_MAX_FRASES) throw new ToolError("E_BAD_ARGS", `a fala tem ${frases.length} frases: mande 1 ou 2 frases curtas; o resto vai na resposta`);
   sink.falar(frases, texto);
   return { value: { falado: frases.join(" "), aviso: "Isto é o resumo do balão (e o que a voz diz, se estiver ligada). Escreva a resposta completa no texto, como sempre." } };
+}
+
+/**
+ * O pedido da web (spec #104, T235). Desligada, o balão ganha o aviso com o botão de ligar, e o agente só diz isso; ligada,
+ * o agente já tem a busca na sessão (ou terá no próximo pedido, que abre a sessão com ela). A busca não vai a lugar nenhum.
+ */
+function webRequest(sink: WebSink, raw: unknown): ToolResult {
+  const a = args(raw, ["busca"]);
+  str(a, "busca", false, WEB_REQUEST_MAX_CHARS);
+  // Um agente sem a busca no Kiwi: nem o botão, que prometeria o que ligar não dá (revisão do T235).
+  if (!sink.searches()) return { value: { web: "indisponível", aviso: "Este agente não tem a pesquisa na web no Kiwi Notes, e ligar nos Ajustes não muda isso. Diga isso em uma frase curta, sem inventar o que viria da web." } };
+  if (sink.on()) return { value: { web: "ligada", aviso: "A pesquisa na web está ligada: use a busca e a leitura de página que você tem. Se elas não estão na sua lista, diga à pessoa para pedir de novo." } };
+  sink.offer();
+  return { value: { web: "desligada", aviso: "A pesquisa na web está desligada nos Ajustes do Kiwi Notes, e o balão já mostra à pessoa o botão para ligá-la. Diga isso em uma frase curta, sem inventar o que viria da web." } };
 }
 
 /**
