@@ -265,3 +265,18 @@ test("a casa atrás de um link (o /var do macOS) também vira ~", () => {
   symlinkSync(real, path.join(base, "casa"));
   expect(tildePath(path.join(real, "Documentos"), path.join(base, "casa"))).toBe("~/Documentos");
 });
+
+test("dentro do cofre, só vira nota o que o cofre abre como nota; o .markdown e a pasta oculta viram avulso", async () => {
+  const { vault } = world();
+  const { notePath } = await import("./paths.ts");
+  mkdirSync(path.join(vault, ".rascunhos"), { recursive: true });
+  writeFileSync(path.join(vault, ".rascunhos", "Ideia.md"), "# Ideia\n");
+  writeFileSync(path.join(vault, "Trabalho", "Ata.markdown"), "# Ata\n");
+  writeFileSync(path.join(vault, "Trabalho", ".oculta.md"), "# Oculta\n");
+  for (const rel of [".rascunhos/Ideia.md", "Trabalho/Ata.markdown", "Trabalho/.oculta.md"]) {
+    expect(await classifyOpened(path.join(vault, ...rel.split("/")), vault)).toMatchObject({ kind: "loose" });
+  }
+  const note = await classifyOpened(path.join(vault, "Trabalho", "Plano.md"), vault);
+  expect(note).toMatchObject({ kind: "note", rel: "Trabalho/Plano.md" });
+  expect(notePath((note as { rel: string }).rel)).toBe("Trabalho/Plano.md");
+});

@@ -93,7 +93,10 @@ export async function classifyOpened(file: string, root: string | null): Promise
   if (st.size > LOOSE_MAX_BYTES) return { kind: "problem", abs, reason: "tooLarge" };
   const realRoot = root ? await realpath(root).catch(() => null) : null;
   if (realRoot && within(abs, realRoot) && abs.toLowerCase() !== realRoot.toLowerCase()) {
-    return { kind: "note", abs, rel: path.relative(realRoot, abs).split(path.sep).join("/") };
+    const rel = path.relative(realRoot, abs).split(path.sep).join("/");
+    // Só o que o cofre abre como nota vira nota: `.md` e fora de pasta oculta (`notePath`). Um `.markdown` ou um
+    // arquivo numa pasta oculta do cofre abre como avulso, senão a nota pedida não abria (revisão do T1337).
+    if (/\.md$/i.test(rel) && !rel.split("/").some((s) => s.startsWith("."))) return { kind: "note", abs, rel };
   }
   return { kind: "loose", abs };
 }
