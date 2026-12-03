@@ -3,9 +3,10 @@
 // confere a regra: com um balão não visto, a marca acende sem emote e apaga com ele.
 //
 // - o overlay: a página de verdade (dist/catoverlay), com os comandos como o helper manda (`set`), nos 7 estados que o
-//   helper usa, nas 5 paletas, nas escalas 0,6, 1 e 1,6 e nos dois temas;
-// - o Hub: o de verdade, no headless com o agente falso (`/diga`, `/lento`, `/sem-rede`), no repouso, agindo, pronto e
-//   erro, nas 5 paletas, nas escalas 1 e 2 da janela e nos dois temas.
+//   helper usa e no dormindo (o repouso longo, pelo relógio do Playwright), nas 5 paletas, nas escalas 0,6, 1 e 1,6 e
+//   nos dois temas;
+// - o Hub: o de verdade, no headless com o agente falso (`/diga`, `/lento`, `/sem-rede`), no repouso, dormindo, agindo,
+//   pronto e erro, nas 5 paletas, nas escalas 1 e 2 da janela e nos dois temas.
 //
 // O emote visível é o grupo dos emotes com desenho (não o `data-emote-shown`): rodado na base, o roteiro mede o de hoje
 // e lista os cruzamentos. Nada nativo na tela, nenhum agente de verdade, nenhum microfone. Tudo inventado.
@@ -60,6 +61,15 @@ async function measure(p: Page, o: { mark: string; cat: string; unseen: () => Pr
   return { ...m, unseen: await o.unseen(), crosses };
 }
 
+/** O repouso até o Kiwi dormir (240–360 s, no `CatVisual`), pelo relógio do Playwright, em passos de 10 s. */
+async function fallAsleep(p: Page, cat: string) {
+  for (let i = 0; i < 50; i++) {
+    await p.clock.runFor(10_000);
+    if (await p.evaluate((c) => document.querySelector<HTMLElement>(c)?.dataset.emote === "dormindo", cat)) return;
+  }
+  assert.fail(`${cat}: o Kiwi não dormiu em 500 s de repouso`);
+}
+
 function record(s: Sample) {
   samples.push(s);
   const at = `${s.where} ${s.theme} ${s.cor} ${s.size} ${s.estado}/${s.emote}`;
@@ -96,6 +106,8 @@ try {
           await ctx.addInitScript(() => {
             (window as any).webkit = { messageHandlers: { kiwiCat: { postMessage: () => {} } } };
           });
+          // O relógio do Playwright (o tempo corre normal): o dormindo chega pulando os 240–360 s de repouso.
+          await ctx.clock.install();
           const p = await ctx.newPage();
           const errors: string[] = [];
           p.on("pageerror", (e) => errors.push(e.message));
@@ -114,6 +126,16 @@ try {
                 await p.locator("#cat").screenshot({ path: join(out, file) });
                 shots.push(file);
               }
+            }
+            // Dormindo (#550, o caso do harry): a resposta fica não vista no repouso, e o Kiwi pega no sono; o zZ vence.
+            await set({ estado: "repouso", bubble: { text: `Exemplo ${++n}: a lista da Ana está pronta.`, error: false } });
+            await fallAsleep(p, "#root");
+            const m = await measure(p, { mark: "#cat-mark", cat: "#root", unseen: () => p.evaluate(() => (window as any).kiwiOverlayStats.unseen) });
+            record({ where: "overlay", theme, cor: pal.id, size: `escala ${escala}`, ...m, estado: `dormindo:${m.estado}` });
+            if (escala === "1.00" && pal.id === "prisma-original") {
+              const file = `overlay-${theme}-dormindo.png`;
+              await p.locator("#cat").screenshot({ path: join(out, file) });
+              shots.push(file);
             }
           }
           assert.deepEqual(errors, [], `overlay ${theme} ${escala}: erros na página`);
@@ -170,7 +192,7 @@ try {
       let n = 0;
       for (const theme of ["dark", "light"] as const) {
         for (const scale of [1, 2] as const) {
-          const w = await openWindow(browser, ctx, { window: "hub", scale, theme, width: 1000, height: 700, motion: false, browser: "webkit", query: {} });
+          const w = await openWindow(browser, ctx, { window: "hub", scale, theme, width: 1000, height: 700, motion: false, browser: "webkit", query: {}, clock: true });
           const p = w.page;
           try {
             await p.waitForSelector('.kn-kiwicat[data-ready="true"]');
@@ -198,6 +220,9 @@ try {
               await take(pal.id, "pronto");
               await p.waitForSelector('.kn-kiwicat[data-emote="repouso"]', { timeout: 10_000 });
               await take(pal.id, "repouso");
+              // Dormindo: a resposta segue não vista, e o Kiwi pega no sono no repouso; o zZ vence (#550).
+              await fallAsleep(p, ".kn-kiwicat");
+              await take(pal.id, "dormindo");
               // Fazendo algo, com o balão de antes ainda não visto.
               await invoke("agent.ask", { text: "/lento" });
               await p.waitForSelector('.kn-kiwicat[data-state="agindo"]', { timeout: 30_000 });
@@ -241,5 +266,11 @@ console.log(`kiwicat-mark: o relatório em ${join(out, "relatorio.json")}`);
 for (const p of problems.slice(0, 20)) console.log(`  ${p}`);
 if (only !== "hub") assert.ok(by((s) => s.where === "overlay" && s.unseen && s.emoteShown) > 0 && by((s) => s.where === "overlay" && s.unseen && !s.emoteShown) > 0, "overlay: faltou estado com e sem emote");
 if (only !== "overlay") assert.ok(by((s) => s.where === "hub" && s.unseen && s.emoteShown) > 0 && by((s) => s.where === "hub" && s.unseen && !s.emoteShown) > 0, "hub: faltou estado com e sem emote");
+// O dormindo de verdade: em cada medida dele, o balão segue não visto e o zZ está desenhado.
+for (const where of [only !== "hub" && "overlay", only !== "overlay" && "hub"].filter(Boolean)) {
+  const asleep = samples.filter((s) => s.where === where && s.estado.startsWith("dormindo:"));
+  assert.equal(asleep.length, where === "overlay" ? 30 : 20, `${where}: as medidas do dormindo`);
+  assert.ok(asleep.every((s) => s.emote === "dormindo" && s.unseen && s.emoteShown), `${where}: o dormindo com o balão não visto e o zZ`);
+}
 assert.deepEqual(problems, [], `${problems.length} problemas`);
 console.log("kiwicat-mark: ok");
