@@ -1,0 +1,84 @@
+# O que o Kiwi não consegue fazer (inventário, spec #104, T138)
+
+O inventário dos limites do Kiwi (o agente do Kiwi Notes), feito pelo código e pelo agente falso, sem ligar o agente de
+verdade. Para cada limite: o que a pessoa vê, de onde vem, se é uma escolha de privacidade (ADR 0011), o que mudaria se
+fosse liberado e o risco. **O harry decide, item por item, o que passa a valer (D3).**
+
+Código lido: `app/src/agent/host.ts`, `service.ts`, `gemini.ts`, `agy.ts`, `tools/`, `store/settings.ts` e o adaptador
+fixado, `@agentclientprotocol/claude-agent-acp` 0.106.0 (`adapter/pinned.ts`).
+
+## 1. A pesquisa na web não funciona: a causa provável
+
+**É um defeito, não o ajuste.** O "Pesquisar na web" vem **ligado** desde o spec #19273 (`DEFAULT_AGENT_SETTINGS.webSearch:
+true`, `store/settings.ts`). O spec #104 diz que ele começa desligado: isso era antes do #19273. Quem nunca mexeu no
+interruptor tem a web ligada.
+
+Com ela ligada, a sessão abre com as ferramentas `WebSearch` e `WebFetch` (`tools`, `sessionBase` do `host.ts`), mas
+**o Kiwi recusa todo pedido de permissão delas:**
+
+1. O `allowedTools` só pré-aprova as ferramentas do Kiwi (`mcp__kiwi__*`). A `WebSearch` e a `WebFetch` passam pelo
+   pedido de permissão (`session/request_permission`).
+2. O host decide pelo nome da ferramenta (`toolName()` no `host.ts`): primeiro o `_meta.claudeCode.toolName`, depois o
+   título.
+3. O adaptador 0.106.0 **só põe o `_meta.claudeCode.toolName` no pedido de permissão de uma ferramenta MCP** (ou de um
+   subagente): `permissionToolCallMeta`, em `dist/permissions/presentation.js`. Numa ferramenta embutida, o pedido vem
+   só com o título: `Search "<a busca>"` (`WebSearch`) ou `Fetch <url>` (`WebFetch`), de `dist/tool-calls/reporters/web.js`.
+4. O host recebe o título, `isWebTool('Search "…"')` dá `false`, e a resposta é o `reject_once`. O agente ouve "User
+   refused permission" e diz à pessoa que não consegue pesquisar.
+
+**Por que os testes não pegaram:** o agente falso (`fake/agent.ts`, `webSearchFake`) manda o pedido de permissão
+**com** o `_meta.claudeCode.toolName: "WebSearch"`. O real não manda. O falso não imita o real nesse ponto.
+
+**A prova, sem o agente de verdade:** um agente ACP mínimo que pede a permissão nos dois formatos, contra o `AgentHost`
+com `webTools: () => true` (um roteiro local, fora do repo):
+
+| Formato do pedido | O que o host respondeu |
+|---|---|
+| o do falso (`_meta.claudeCode.toolName: "WebSearch"`) | permitiu |
+| o do adaptador 0.106.0 (título `Search "…"`, sem `_meta`) | **recusou** (`permission Search "…" denied`) |
+
+O adaptador manda antes, no `tool_call`, o `_meta.claudeCode.toolName` certo (`tool-calls/renderer.js`), com o mesmo
+`toolCallId` do pedido de permissão. **A correção da task 2:** o host guarda o nome de cada `toolCallId` que chega no
+`tool_call` e decide a permissão por ele; e o falso passa a mandar o pedido como o real (só o título), para o teste
+pegar a volta do defeito.
+
+**O que falta confirmar:** o teste com o agente de verdade, que é do harry (Done when do spec). A leitura do adaptador e
+a prova acima não dependem da conta dele.
+
+**Outro ponto que a pessoa vê:** a recusa não aparece no balão. O evento `permission` só vira texto no "Testar" de
+Ajustes › Agente (`agent.turn.refused`: "Recusei o {tool}: o agente só usa as suas notas e reuniões…"); no balão, fica só
+o que o agente disser.
+
+## 2. A tabela dos limites
+
+| # | Limite | O que a pessoa vê | De onde vem | Privacidade (ADR 0011) | Se fosse liberado | Risco |
+|---|---|---|---|---|---|---|
+| L1 | **Pesquisar na web e ler páginas** (Claude Code) | "Não consigo pesquisar na internet", mesmo com o interruptor ligado | **Defeito** (seção 1). O ajuste `webSearch` liga o `tools: ["WebSearch","WebFetch"]` | Sim, é o que o ADR já aceita: quem busca é o agente, com o login dele; vai só o texto da busca | Corrigido, a pessoa pesquisa com o interruptor ligado, como o spec #11908 prometia | Baixo: o pedido vira uma busca na conta do agente; nada do Kiwi chama a rede. Uma página pode trazer texto que tenta mandar no agente (prompt injection), mas ele não tem shell nem arquivos |
+| L2 | **Web no Gemini e no Antigravity** | Não pesquisa, ligado ou não | A regra `GEMINI_POLICY` nega toda ferramenta embutida (`gemini.ts`), e o `AGY_SETTINGS` nega `read_url` e `execute_url` (`agy.ts`). O interruptor não muda isso | Mesma do L1 | O interruptor passaria a liberar a `google_web_search` (Gemini) e a `read_url` (agy) | Baixo, como o L1. Cada agente tem o formato dele: um teste falso por agente |
+| L3 | **Rodar comandos (shell)** | Recusa "rodar um script", "ver o que está no Downloads" etc. | `tools: []` (Claude), a regra do Gemini, o `command(*)` negado (agy); o host recusa todo pedido que não é do Kiwi | Sim: "sem as ferramentas que mexem no Mac" (host.ts) | O agente rodaria qualquer comando no Mac | **Alto:** apaga e lê qualquer arquivo, rede livre, sai do filtro de segredos. Só com permissão por comando na tela, e ainda assim arriscado |
+| L4 | **Ler e editar arquivos fora das notas** | "Não tenho acesso a essa pasta" | `tools: []`; `clientCapabilities.fs` desligado; as ferramentas do Kiwi só veem o cofre (`tools/reader.ts`) | Sim: vai ao agente só o que ele lê **pelo Kiwi**, pelo filtro de segredos | Leria e mudaria qualquer arquivo do Mac | **Alto:** os arquivos fora do cofre não passam pelo filtro de segredos nem pelas Versões (sem desfazer). Uma pasta a mais no cofre resolve a maior parte, sem abrir o Mac |
+| L5 | **Outros servidores MCP** (os da pessoa) | O agente não vê o MCP que a pessoa usa no terminal | `strictMcpConfig: true` e `settingSources: []` (Claude); `--allowed-mcp-server-names kiwi` (Gemini); `mcpServers: []` (agy) | Sim: só o servidor do Kiwi | O agente usaria os MCP do terminal (Slack, banco, nuvem…) | **Médio a alto:** cada servidor tem os próprios dados e ações, fora do filtro e do desfazer do Kiwi. Melhor uma lista escolhida na tela que "todos" |
+| L6 | **As configurações e os hooks do `~/.claude`** | As regras, os hooks, as skills e o modo de permissão do terminal não valem no Kiwi | `settingSources: []`; `allowDangerouslySkipPermissions: false` | Sim: o agente do Kiwi é isolado do terminal da pessoa | Valeriam as regras e os hooks do terminal | **Alto:** um `bypassPermissions` no `settings.json` liberaria tudo (o motivo do `allowDangerouslySkipPermissions: false`, spec #8368); hooks rodam comandos. O adaptador ainda lê o modelo, o `apiKeyHelper` e o modo padrão dali |
+| L7 | **Subagentes, skills, plano e perguntas de múltipla escolha** (`Task`, `Skill`, `ExitPlanMode`, `AskUserQuestion`) | Não aparecem | `tools: []`; o `AskUserQuestion` sai porque o Kiwi não anuncia o `elicitation` | Não é de privacidade: é o isolamento | O agente faria tarefas mais longas e perguntaria por botões | Médio: gasto maior e mais idas; a pergunta por botões pede tela nova |
+| L8 | **Apagar notas** | "Não posso apagar notas" | Não há ação de apagar (`tools/tools.ts`: "Nada apaga uma nota; o antes fica nas Versões") | Não: é segurança do conteúdo | Apagaria notas pelo agente | Médio: um erro do agente some com uma nota. Mover para uma pasta "Lixeira" dá o mesmo sem perder |
+| L9 | **Escrever sem o escritor** | "O Kiwi só lê" | `writes` só com o escritor e o registro (`tools/server.ts`) | Não | — | Nenhum: é o modo de só leitura, de propósito |
+| L10 | **Propostas e memória fora da sessão do app** | "Sem propostas" / "sem a memória" | `proposes` e `memory` ligados só com o app (`server.ts`); a memória pede o cofre | Não | — | Nenhum: é a CLI/headless |
+| L11 | **Falar (o `cat_speak`) fora de um pedido** | "Só vale dentro de um pedido" | `speech` só num pedido em andamento (`kiwi-tool.ts`) | Não | — | Nenhum |
+| L12 | **Calendário** | Lista, cria, muda e desmarca os itens do calendário do Kiwi (as linhas das notas), com desfazer pela Atividade; não convida ninguém nem manda e-mail | `calendar-tools.ts`, só com o calendário ligado (`this.calendar`) | Não | Convidar pessoas mandaria e-mail em nome da pessoa | Médio: ação para fora do Mac, sem desfazer |
+| L13 | **Rotinas** | Propõe a rotina, que entra desligada; a pessoa cria, ajusta ou descarta | `routine_propose` (`tools.ts`) | Não | Criaria e ligaria rotinas sem aprovação | Baixo a médio: rotinas rodam sozinhas e gastam o plano |
+| L14 | **Ler imagens, áudio e vídeo** | "Não consigo ver essa imagem" | O `files_read` só lê texto (pdf, planilha, docx, pptx, html, json, xml, canvas, drawio, zip); o áudio nunca vai (ADR 0011) | Sim, o áudio: "o áudio nunca vai" | A imagem iria ao agente | Imagem: médio (um print pode ter dado sensível que o filtro de texto não pega). Áudio: vetado pelo ADR |
+| L15 | **O que o Kiwi diz quando não pode** | No balão, só o que o agente disser; o "Testar" mostra "Recusei o {tool}…" | O evento `permission` não vai ao balão (`ui/settings/agentText.ts` é o único que o trata) | Não | O balão diria o que foi recusado e por quê, e (spec #104, D1) ofereceria ligar a web | Nenhum |
+
+## 3. Recomendação (para o cartão D3)
+
+| # | Recomendação |
+|---|---|
+| L1 | **Corrigir** (task 2): nome pelo `tool_call`, falso igual ao real, aviso e botão no balão (D1) |
+| L2 | Liberar com o interruptor, depois do L1, se o harry usa o Gemini ou o Antigravity |
+| L15 | Corrigir junto com o L1: a recusa da web no balão, com o botão de ligar |
+| L8 | Talvez: "apagar" como mover para uma pasta de lixeira, com desfazer |
+| L5 | Talvez: uma lista de servidores MCP escolhidos em Ajustes, um por um, desligados de fábrica |
+| L7 | Manter fechado por ora; o `AskUserQuestion` com botões pode virar um spec de tela |
+| L12, L13 | Manter como estão (a pessoa aprova o que sai do Mac) |
+| L3, L4, L6 | **Manter fechados:** são o isolamento do ADR 0011 e do spec #8368 |
+| L9, L10, L11, L14 | Manter (o áudio é vetado pelo ADR 0011; a imagem pede um spec próprio, com o filtro) |
