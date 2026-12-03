@@ -61,6 +61,8 @@ describe("a seção Atividade do agente: os textos", () => {
     expect(changeLine({ kind: "created", path: "Projetos/Resumo.md" })).toBe("Criou Projetos/Resumo");
     expect(changeLine({ kind: "appended", path: "Ideias.md" })).toBe("Acrescentou em Ideias");
     expect(changeLine({ kind: "replaced", path: "Projetos/Kiwi.md", section: "Prazo" })).toBe("Trocou Projetos/Kiwi › Prazo");
+    // A nota apagada (T558): o nome de onde ela saiu, nunca o caminho na lixeira do Kiwi.
+    expect(changeLine({ kind: "trashed", path: ".kiwi-lixeira/Ideias 2.md", from: "Ideias.md" })).toBe("Apagou Ideias (está na lixeira do Kiwi)");
     const c = { at: at(13, 10, 0), kind: "appended" as const, path: "a.md", before: 1, after: 2, version: "v" };
     expect(openChanges({ id: "p", at: c.at, request: "", reads: [], changes: [c, { ...c, undone: c.at }] })).toBe(1);
   });
@@ -69,6 +71,7 @@ describe("a seção Atividade do agente: os textos", () => {
     const base: AgentChangeView = { request: "p", change: 1, path: "Kiwi.md", kind: "replaced", at: at(13, 10, 0), before: "a", state: "exact", after: "b" };
     expect(viewNotice(base)).toBeNull();
     expect(viewNotice({ ...base, kind: "created", before: "" })).toBe("A nota que o agente criou.");
+    expect(viewNotice({ ...base, kind: "trashed", after: "" })).toContain("A nota que o agente apagou. Ela está na lixeira do Kiwi");
     expect(viewNotice({ ...base, state: "changed" })).toContain("mudou depois do agente");
     expect(viewNotice({ ...base, state: "gone", after: undefined })).toContain("renomeada, movida ou apagada");
     expect(viewNotice({ ...base, state: "otherFolder", after: undefined })).toContain("outra pasta de notas");
@@ -83,6 +86,9 @@ describe("a seção Atividade do agente: os textos", () => {
     const n = (o: Partial<AgentUndoNote>): AgentUndoNote => ({ path: "Projetos/Kiwi.md", result: "refused", changes: [1], ...o });
     expect(undoLine(n({ result: "restored" }), "p", NOW)).toBe("Projetos/Kiwi voltou ao texto de antes.");
     expect(undoLine(n({ result: "trashed", path: "Resumo.md" }), "p", NOW)).toContain("Resumo foi para a Lixeira");
+    // A nota apagada que voltou (T558): no mesmo lugar, ou com outro nome quando o dela já estava ocupado.
+    expect(undoLine(n({ result: "untrashed", path: "Ideias.md" }), "p", NOW)).toBe("Ideias voltou da lixeira do Kiwi, no mesmo lugar.");
+    expect(undoLine(n({ result: "untrashed", path: "Ideias.md", as: "Ideias 2.md" }), "p", NOW)).toBe("Ideias voltou da lixeira do Kiwi como Ideias 2, porque já havia outra nota com esse nome.");
     const lines = [
       undoLine(n({ reason: "E_CHANGED" }), "p", NOW),
       undoLine(n({ reason: "E_GONE" }), "p", NOW),
