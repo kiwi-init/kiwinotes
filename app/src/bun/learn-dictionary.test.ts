@@ -134,4 +134,24 @@ describe("CorrectionOffers", () => {
     expect(await offers.answered({ from: "clio", to: "Klio", answer: "add" })).toBe("learned");
     expect(await store.load()).toEqual([{ term: "Klio", aliases: ["cleo", "clio"] }]);
   });
+  test("spec #71: a palavra pela metade, de uma pausa no meio da correção, é recusada; a inteira, que vem depois, vira o cartão", async () => {
+    const { sent, offers } = setup();
+    // O caso do teste da 2026.12.1: o helper relata cada versão que assenta, e a 1ª pode ser o meio da palavra.
+    expect(await offers.edited({ ...notes, edited: " o relatório foi para o Kl." })).toBe(false);
+    expect(offers.lastRefusal).toBe("different");
+    expect(await offers.edited({ ...notes, edited: " o relatório foi para o ." })).toBe(false);
+    expect(offers.lastRefusal).toBe("words");
+    expect(await offers.edited(notes)).toBe(true);
+    expect(sent).toEqual([{ from: "clio", to: "Klio" }]);
+  });
+
+  test("spec #71: uma segunda correção da mesma palavra troca o cartão, e só a resposta dela vale", async () => {
+    const { store, sent, offers } = setup();
+    expect(await offers.edited(notes)).toBe(true);
+    expect(await offers.edited({ ...notes, edited: " o relatório foi para o KLIO." })).toBe(true);
+    expect(sent).toEqual([{ from: "clio", to: "Klio" }, { from: "clio", to: "KLIO" }]);
+    expect(await offers.answered({ from: "clio", to: "Klio", answer: "add" })).toBeNull();
+    expect(await offers.answered({ from: "clio", to: "KLIO", answer: "add" })).toBe("learned");
+    expect(await store.load()).toEqual([{ term: "KLIO", aliases: ["clio"] }]);
+  });
 });
