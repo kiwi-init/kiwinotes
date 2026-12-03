@@ -14,6 +14,8 @@ import path from "node:path";
 
 import { uiCapabilities } from "../bun/ui-capabilities.ts";
 import { calendarService } from "../bun/calendar.ts";
+import { homeToday } from "../bun/home.ts";
+import { homePending } from "../bun/home-pending.ts";
 import { KIWI_TRASH_DIR, Vault } from "../notes/vault.ts";
 import { NoteVersions } from "../notes/versions.ts";
 import { DEFAULT_SETTINGS } from "../store/settings.ts";
@@ -86,7 +88,9 @@ async function boot(base: string) {
   };
 }
 
-async function setup(files: Record<string, string> = { "Projetos/Rascunho.md": RASCUNHO, "Índice.md": INDICE, "Plano.md": PLANO, "Reuniões/Orçamento.md": MEETING }) {
+const FILES = { "Projetos/Rascunho.md": RASCUNHO, "Índice.md": INDICE, "Plano.md": PLANO, "Reuniões/Orçamento.md": MEETING };
+
+async function setup(files: Record<string, string> = FILES) {
   const base = tempDir("kiwi-lixeira-");
   for (const [rel, content] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(base, "KiwiNotes", rel)), { recursive: true });
@@ -136,6 +140,10 @@ describe("a lixeira do Kiwi (spec #104, L8, T558)", () => {
     // A busca das Notas e a lista.
     expect(JSON.stringify(await t.caps["notes.search"]!({ query: "ideia velha" }))).not.toContain("Rascunho");
     expect(JSON.stringify(await t.caps["notes.list"]!({}))).not.toContain("Rascunho");
+    // A busca pelo sentido: mesmo com o modelo apontando para ela (um vetor velho, ou o caminho na lixeira), não vem.
+    const near = [{ path: "Projetos/Rascunho.md", chunk: 0, score: 0.9, near: true }, { path: `${KIWI_TRASH_DIR}/Projetos/Rascunho.md`, chunk: 0, score: 0.8, near: true }];
+    expect(t.v.search("ideia velha", 20, near).map((h) => h.path)).toEqual([]);
+    expect(t.v.semanticDocuments().map((d) => d.path)).not.toContain("Projetos/Rascunho.md");
     // O agente: o achar pelo nome, a busca no texto, a pasta e o ler.
     const kiwi = (raw: unknown) => runKiwiCall({ reader: t.reader }, raw, { writes: false, proposes: false, memory: false }).then((r) => JSON.stringify(r.value), (e: ToolError) => e.code);
     expect(await kiwi({ fazer: "achar", alvo: "Rascunho" })).not.toContain(KIWI_TRASH_DIR);
@@ -152,6 +160,28 @@ describe("a lixeira do Kiwi (spec #104, L8, T558)", () => {
     await t.undo("p1");
     expect(await titles()).toEqual(["Revisar a proposta"]);
     expect(await t.caps["notes.resolve"]!({ link: "Rascunho" })).toBe("Projetos/Rascunho.md");
+  });
+
+  test("na lixeira, as rotinas e as sugestões da aba Início não a veem: nem o projeto, nem as pendências, nem as recentes", async () => {
+    // A pasta Projetos é um projeto, com o Rascunho como nota principal.
+    const t = await setup({ ...FILES, ".kiwi/projects.json": JSON.stringify({ version: 1, projects: [{ folder: "Projetos", main: "Projetos/Rascunho.md" }] }) });
+    const src = { notes: t.v, meetings: t.v, history: { search: async () => ({ entries: [] }) }, liveSession: null, now: Date.now() } as never;
+    const projeto = () => runKiwiCall({ reader: t.reader }, { fazer: "ler", alvo: "Projetos", opcoes: { como: "projeto" } }, { writes: false, proposes: false, memory: false }).then((r) => JSON.stringify(r.value), (e: ToolError) => e.code);
+    const pendentes = async () => (await homePending(src)).groups.map((g) => g.path);
+    const recentes = async () => {
+      const h = await homeToday(src);
+      return [h.continue?.path, ...h.editedToday.map((n) => n.path)];
+    };
+    expect(await projeto()).toContain("Rascunho");
+    expect(await pendentes()).toContain("Projetos/Rascunho.md");
+    expect(await recentes()).toContain("Projetos/Rascunho.md");
+
+    await trash(t, "p1", "Projetos/Rascunho.md");
+    // A rotina lê pelas ferramentas do Kiwi: o ler/projeto (e o achar/pasta, no teste de cima) não a mostram.
+    expect(await projeto()).not.toContain("Rascunho");
+    // A aba Início: as pendências (o "- [ ]" dela) e o "continuar"/editadas hoje.
+    expect(await pendentes()).not.toContain("Projetos/Rascunho.md");
+    expect(JSON.stringify(await recentes())).not.toContain("Rascunho");
   });
 
   test("o caminho reaproveitado: a nota nova começa sem histórico, e a apagada volta como \"Plano 2\" com o dela", async () => {
@@ -172,6 +202,34 @@ describe("a lixeira do Kiwi (spec #104, L8, T558)", () => {
     // As Versões do apagado voltaram com ele.
     expect(await t.versionTexts("Plano 2.md")).toContain(PLANO);
     expect(await t.versionTexts("Plano.md")).toEqual([]);
+  });
+
+  test("a nota aberta no editor: a janela fica sabendo, o salvar dela não recria a nota, e na volta ele grava", async () => {
+    const t = await setup();
+    // A janela das Notas abriu o Plano e ouve as mudanças do cofre.
+    const opened = (await t.caps["notes.get"]!({ path: "Plano.md" })) as { version: string };
+    const heard: string[][] = [];
+    const off = t.v.onChanged((paths) => heard.push(paths));
+    cleanups.push(off);
+
+    await trash(t, "p1", "Plano.md");
+    expect(heard.flat()).toContain("Plano.md");
+    // O salvar da janela com a versão que ela tinha (a pessoa digitou depois): a nota não existe mais, e nada é criado
+    // no caminho dela. A janela mostra o aviso de nota apagada e guarda o texto (NotesApp, "notes.gone").
+    const save = await Promise.resolve(t.caps["notes.save"]!({ path: "Plano.md", content: `${PLANO}digitado\n`, baseVersion: opened.version })).then(
+      () => "ok",
+      (e: { code?: string }) => e.code,
+    );
+    expect(save).toBe("E_NOT_FOUND");
+    expect(t.has("Plano.md")).toBe(false);
+
+    // O desfazer: a nota volta na mesma versão que a janela tinha, e o salvar dela passa.
+    heard.length = 0;
+    await t.undo("p1");
+    expect(heard.flat()).toContain("Plano.md");
+    expect(((await t.caps["notes.get"]!({ path: "Plano.md" })) as { version: string }).version).toBe(opened.version);
+    expect(await t.caps["notes.save"]!({ path: "Plano.md", content: `${PLANO}digitado\n`, baseVersion: opened.version })).toMatchObject({ saved: true });
+    expect(t.read("Plano.md")).toBe(`${PLANO}digitado\n`);
   });
 
   test("dois apagados com o mesmo nome: o segundo ganha um número na lixeira, e cada um volta ao seu", async () => {
