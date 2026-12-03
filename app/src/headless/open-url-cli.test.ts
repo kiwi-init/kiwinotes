@@ -3,7 +3,7 @@
 // nomes e textos inventados.
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -42,11 +42,20 @@ describe("o .md aberto pelo Finder, pelo headless (spec #1141 A)", () => {
   test(
     "dentro do cofre, fora dele, o que não existe e vários de uma vez; o avulso salvo no lugar e fora da busca",
     async () => {
+      // Uma cópia de antes de 40 dias, que sobrou de uma gravação que caiu: a abertura do app a apaga (lead #1603).
+      const stale = path.join(data, "avulsos-antes", "0123456789abcdef-00000000.antes");
+      mkdirSync(path.dirname(stale), { recursive: true });
+      writeFileSync(stale, "# de antes\n");
+      const old = (Date.now() - 40 * 24 * 60 * 60 * 1000) / 1000;
+      utimesSync(stale, old, old);
       expect((await cli(["start", "--no-helper"])).code).toBe(0);
       expect(await cli(["invoke", "notes.create", JSON.stringify({ title: "Plano", content: "# Plano\n\nmarço\n" })])).toMatchObject({ code: 0 });
       const vaultNote = path.join(data, "vault", "Plano.md");
       const loose = path.join(outside, "Leia-me.md");
       writeFileSync(loose, "# Leia-me\n\nexemplo de fora com xilofonequadrado\n");
+
+      for (let i = 0; i < 50 && existsSync(stale); i++) await Bun.sleep(20);
+      expect(existsSync(stale)).toBe(false);
 
       // Uso errado: sem arquivo.
       expect((await cli(["open-url"])).code).toBe(2);

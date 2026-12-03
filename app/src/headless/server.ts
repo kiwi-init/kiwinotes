@@ -215,6 +215,7 @@ export async function startHeadless(o: HeadlessOptions): Promise<{ stop(): Promi
   const { OpenedFiles } = await import("../notes/opened.ts");
   const opened = new OpenedFiles({ root: async () => (await stores.folders.current()).ref.path });
   opened.onChange((items) => event("opened.changed", { items }));
+  void opened.pruneBackups().then((n) => n && console.log(`[headless] opened: ${n} cópia(s) de antes apagada(s)`));
   const capabilities = uiCapabilities({
     about,
     loginItem,

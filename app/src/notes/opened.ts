@@ -15,7 +15,7 @@
 import { isUtf8 } from "node:buffer";
 import { createHash, randomBytes } from "node:crypto";
 import { constants, realpathSync } from "node:fs";
-import { access, chmod, mkdir, open as openFile, readFile, realpath, rename, rm, stat } from "node:fs/promises";
+import { access, chmod, mkdir, open as openFile, readdir, readFile, realpath, rename, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,6 +32,8 @@ export { LOOSE_PREFIX };
 export const OPENED_EXTENSIONS = ["md", "markdown"] as const;
 /** O teto de um avulso, o mesmo da nota (`Vault.save`). */
 export const LOOSE_MAX_BYTES = 5_000_000;
+/** Quanto uma cópia de antes que sobrou fica em `avulsos-antes/` (lead #1603). */
+export const BACKUP_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 export type OpenedProblem = "missing" | "unreadable" | "notMarkdown" | "tooLarge" | "notFile";
 
@@ -290,6 +292,25 @@ export class OpenedFiles {
     const { content: _c, outside: _o, inVault: _v, readOnly: _r, ...meta } = await this.get(p);
     return { saved: true, meta };
   }
+  /**
+   * Apaga as cópias de antes com mais de `maxAgeMs` (30 dias), ao abrir o app (lead #1603). Uma cópia só sobra se a
+   * gravação caiu no meio: nesse prazo, dá para recuperá-la à mão. Só os arquivos `.antes` da pasta; o resto fica.
+   * Devolve quantas apagou; um erro de leitura da pasta não quebra a abertura.
+   */
+  async pruneBackups(maxAgeMs = BACKUP_MAX_AGE_MS, now = Date.now()): Promise<number> {
+    const dir = this.backupDir();
+    const names = await readdir(dir).catch(() => [] as string[]);
+    let removed = 0;
+    for (const name of names) {
+      if (!name.endsWith(".antes")) continue;
+      const file = path.join(dir, name);
+      const st = await stat(file).catch(() => null);
+      if (!st?.isFile() || now - st.mtimeMs <= maxAgeMs) continue;
+      if (await rm(file).then(() => true, () => false)) removed++;
+    }
+    return removed;
+  }
+
   /** A pasta das cópias de antes: dentro da pasta de dados do Kiwi, só da pessoa (0700). */
   private backupDir(): string {
     return this.options.backupDir ?? path.join(process.env.KIWI_DATA_DIR || dataDir(), "avulsos-antes");

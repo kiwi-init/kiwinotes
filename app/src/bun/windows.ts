@@ -152,6 +152,8 @@ export function provideOpenInHub(fn: (path: string) => void): void {
  * memória. O cofre é a pasta de notas aberta agora. A lista nova vai a todas as janelas.
  */
 const opened = new OpenedFiles({ root: async () => (await stores.folders.current()).ref.path });
+// As cópias de antes que sobraram de uma gravação que caiu no meio saem depois de 30 dias (lead #1603).
+void opened.pruneBackups().then((n) => n && console.log(`[opened] ${n} cópia(s) de antes com mais de 30 dias apagada(s)`));
 opened.onChange((items) => {
   for (const rpc of rpcs.values()) rpc.send.event({ name: "opened.changed", payload: { items } });
 });

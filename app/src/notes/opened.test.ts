@@ -282,3 +282,27 @@ test("dentro do cofre, só vira nota o que o cofre abre como nota; o .markdown e
   expect(notePath((note as { rel: string }).rel)).toBe("Trabalho/Plano.md");  // O de fora não leva o inVault: o aviso da tela é outro.
   expect(await classifyOpened(path.join(path.dirname(vault), "Documentos", "Projeto X", "Leia-me.md"), vault)).toEqual({ kind: "loose", abs: expect.any(String) });
 });
+
+test("ao abrir o app, as cópias de antes com mais de 30 dias saem; as novas e o resto ficam (lead #1603)", async () => {
+  const { utimesSync, readdirSync } = await import("node:fs");
+  const { BACKUP_MAX_AGE_MS } = await import("./opened.ts");
+  const backupDir = path.join(tempDir("kiwi-opened-prune-"), "avulsos-antes");
+  mkdirSync(backupDir, { recursive: true });
+  const now = Date.now();
+  const day = 24 * 60 * 60 * 1000;
+  const at = (name: string, ageMs: number) => {
+    const f = path.join(backupDir, name);
+    writeFileSync(f, "# de antes\n");
+    const t = (now - ageMs) / 1000;
+    utimesSync(f, t, t);
+  };
+  at("aaaa-01.antes", 31 * day);
+  at("bbbb-02.antes", 29 * day);
+  at("cccc-03.antes", BACKUP_MAX_AGE_MS - 1000);
+  at("outro.txt", 90 * day);
+  const opened = new OpenedFiles({ root: async () => null, backupDir });
+  expect(await opened.pruneBackups(undefined, now)).toBe(1);
+  expect(readdirSync(backupDir).sort()).toEqual(["bbbb-02.antes", "cccc-03.antes", "outro.txt"]);
+  // Sem a pasta (nenhuma gravação ainda), nada quebra.
+  expect(await new OpenedFiles({ root: async () => null, backupDir: path.join(backupDir, "nao-existe") }).pruneBackups()).toBe(0);
+});
