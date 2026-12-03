@@ -1,0 +1,151 @@
+import XCTest
+@testable import KiwiHelperCore
+
+/// Spec #70 (T996): the meeting panel drags, minimizes and remembers where it was (D3), never outside the visible area.
+final class MeetingPlacementTests: XCTestCase {
+    /// A 1440×900 screen with the menu bar (25) and a 70-point Dock at the bottom.
+    let main = MeetingScreen(id: "1", frame: CGRect(x: 0, y: 0, width: 1440, height: 900), visible: CGRect(x: 0, y: 70, width: 1440, height: 805))
+    /// A second screen to the right, 1920×1080, without a Dock.
+    let side = MeetingScreen(id: "2", frame: CGRect(x: 1440, y: 0, width: 1920, height: 1080), visible: CGRect(x: 1440, y: 0, width: 1920, height: 1055))
+    /// The window: 612×92, with 66 transparent on the right (the band's room) and 14 under the card (its shadow).
+    let size = CGSize(width: 612, height: 92)
+    let insets = MeetingPlacement.Insets(right: 66, bottom: 14)
+
+    func standard(_ s: MeetingScreen) -> CGRect {
+        CGRect(x: (s.frame.midX - 240 - 66).rounded(), y: s.visible.minY + 12 - 14, width: 612, height: 92)
+    }
+
+    func inside(_ frame: CGRect, _ visible: CGRect, file: StaticString = #filePath, line: UInt = #line) {
+        let box = MeetingPlacement.box(frame, insets)
+        XCTAssertGreaterThanOrEqual(box.minX, visible.minX, file: file, line: line)
+        XCTAssertLessThanOrEqual(box.maxX, visible.maxX, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(box.minY, visible.minY, file: file, line: line)
+        XCTAssertLessThanOrEqual(box.maxY, visible.maxY, file: file, line: line)
+    }
+
+    // MARK: Without a spot: today's place
+
+    func testFirstMeetingGoesToTodaysPlace() {
+        let f = MeetingPlacement.frame(spot: nil, screens: [main, side], current: main, size: size, insets: insets, standard: standard)
+        XCTAssertEqual(f, standard(main))
+        inside(f, main.visible)
+    }
+
+    // MARK: The drag
+
+    func testDragMovesByTheMouse() {
+        let start = standard(main)
+        let f = MeetingPlacement.dragged(from: start, mouseStart: CGPoint(x: 700, y: 100), mouse: CGPoint(x: 500, y: 400), visible: main.visible, insets: insets)
+        XCTAssertEqual(f.origin, CGPoint(x: start.minX - 200, y: start.minY + 300))
+    }
+
+    func testDragNeverLeavesTheVisibleArea() {
+        let start = standard(main)
+        let far: [CGPoint] = [CGPoint(x: -5_000, y: 100), CGPoint(x: 9_000, y: 100), CGPoint(x: 700, y: -3_000), CGPoint(x: 700, y: 8_000), CGPoint(x: -9_000, y: 9_000)]
+        for mouse in far {
+            let f = MeetingPlacement.dragged(from: start, mouseStart: CGPoint(x: 700, y: 100), mouse: mouse, visible: main.visible, insets: insets)
+            inside(f, main.visible)
+        }
+        // Down into the Dock: it stops on the visible area's edge, the card's shadow may go over it.
+        let low = MeetingPlacement.dragged(from: start, mouseStart: CGPoint(x: 700, y: 100), mouse: CGPoint(x: 700, y: 0), visible: main.visible, insets: insets)
+        XCTAssertEqual(low.minY, main.visible.minY - 14)
+        // To the right: the band's transparent room may go off the screen, the card may not.
+        let right = MeetingPlacement.dragged(from: start, mouseStart: CGPoint(x: 700, y: 100), mouse: CGPoint(x: 9_000, y: 100), visible: main.visible, insets: insets)
+        XCTAssertEqual(right.maxX, main.visible.maxX + 66)
+    }
+
+    func testClampKeepsAFrameAlreadyInside() {
+        let f = CGRect(x: 300, y: 300, width: 612, height: 92)
+        XCTAssertEqual(MeetingPlacement.clamp(f, visible: main.visible, insets: insets), f)
+    }
+
+    // MARK: The remembered spot (D3)
+
+    func testSpotComesBackInTheSamePlace() {
+        let dragged = CGRect(x: 120, y: 600, width: 612, height: 92)
+        let spot = MeetingPlacement.spot(of: dragged, on: main, insets: insets, minimized: true)
+        XCTAssertEqual(spot.screen, "1")
+        XCTAssertTrue(spot.minimized)
+        let back = MeetingPlacement.frame(spot: spot, screens: [main, side], current: side, size: size, insets: insets, standard: standard)
+        XCTAssertEqual(back, dragged)
+    }
+
+    func testSpotSurvivesTheSaveAsJSON() {
+        let spot = MeetingSpot(screen: "2", x: 0.25, y: 0.75, minimized: true)
+        XCTAssertEqual(MeetingPlacement.decode(MeetingPlacement.encode(spot)), spot)
+        XCTAssertNil(MeetingPlacement.decode(Data("{\"screen\":1}".utf8)))
+        XCTAssertNil(MeetingPlacement.decode(nil))
+    }
+
+    func testSpotOnTheOtherScreenGoesBackThere() {
+        let onSide = CGRect(x: 2_500, y: 900, width: 612, height: 92)
+        let spot = MeetingPlacement.spot(of: onSide, on: side, insets: insets, minimized: false)
+        // The mouse is on the main screen now: the panel still shows up on the screen it was left on.
+        let back = MeetingPlacement.frame(spot: spot, screens: [main, side], current: main, size: size, insets: insets, standard: standard)
+        XCTAssertEqual(back, onSide)
+        inside(back, side.visible)
+    }
+
+    func testUnpluggedScreenFallsBackToTheCurrentOneInTheSameProportion() {
+        // Top right of the side screen.
+        let corner = MeetingPlacement.frame(spot: MeetingSpot(screen: "2", x: 1, y: 1, minimized: false), screens: [main, side], current: main, size: size, insets: insets, standard: standard)
+        inside(corner, side.visible)
+        // The side monitor is gone: top right of the main screen, inside its visible area.
+        let spot = MeetingPlacement.spot(of: corner, on: side, insets: insets, minimized: false)
+        let f = MeetingPlacement.frame(spot: spot, screens: [main], current: main, size: size, insets: insets, standard: standard)
+        inside(f, main.visible)
+        XCTAssertEqual(MeetingPlacement.box(f, insets).maxX, main.visible.maxX)
+        XCTAssertEqual(MeetingPlacement.box(f, insets).maxY, main.visible.maxY)
+    }
+
+    func testDockGrowingKeepsThePanelInside() {
+        let low = MeetingPlacement.spot(of: CGRect(x: 400, y: 56, width: 612, height: 92), on: main, insets: insets, minimized: false)
+        XCTAssertEqual(low.y, 0)
+        // The Dock grew to 120: the panel goes up with it, never under it.
+        let bigDock = MeetingScreen(id: "1", frame: main.frame, visible: CGRect(x: 0, y: 120, width: 1440, height: 755))
+        let f = MeetingPlacement.frame(spot: low, screens: [bigDock], current: bigDock, size: size, insets: insets, standard: standard)
+        inside(f, bigDock.visible)
+        XCTAssertEqual(MeetingPlacement.box(f, insets).minY, bigDock.visible.minY)
+    }
+
+    func testBrokenSpotValuesStayInside() {
+        for spot in [MeetingSpot(screen: "1", x: -4, y: 9, minimized: false), MeetingSpot(screen: "1", x: 2, y: -1, minimized: false)] {
+            inside(MeetingPlacement.frame(spot: spot, screens: [main], current: main, size: size, insets: insets, standard: standard), main.visible)
+        }
+    }
+
+    // MARK: Minimize, hover and expand
+
+    func testHoverShowsTheBandOnlyAtFullSize() {
+        var c = MeetingChrome()
+        XCTAssertFalse(c.showsBand)
+        c.hover = true
+        XCTAssertTrue(c.showsBand)
+        XCTAssertFalse(c.showsExpand)
+        c.minimize()
+        XCTAssertTrue(c.minimized)
+        XCTAssertFalse(c.showsBand)
+        XCTAssertTrue(c.showsExpand)
+        c.hover = false
+        XCTAssertFalse(c.showsExpand)
+        c.expand()
+        XCTAssertFalse(c.minimized)
+    }
+
+    func testMinimizedIconPlacesItselfWhereTheBandWas() {
+        // The card is 429 wide, centered in the 480 view: its left edge at 25.5. The icon sits where the band would be,
+        // 66 to its left; at full size and without hover, the content stays put.
+        XCTAssertEqual(MeetingChrome.contentLeft(width: 429, view: 480), 25.5)
+        XCTAssertEqual(MeetingChrome.pieceLeft(contentLeft: 25.5, band: 0, minimized: false), 25.5)
+        XCTAssertEqual(MeetingChrome.pieceLeft(contentLeft: 25.5, band: 66, minimized: false), 25.5 - 66)
+        XCTAssertEqual(MeetingChrome.pieceLeft(contentLeft: 25.5, band: 66, minimized: true), 25.5 - 66)
+    }
+
+    // MARK: The Kiwi color (D4)
+
+    func testKiwiColorOfThePalette() {
+        XCTAssertEqual(KiwiPalette.accent("kiwi-neon"), 0xA3E635)
+        XCTAssertEqual(KiwiPalette.accent(nil), 0xF472B6)
+        XCTAssertEqual(KiwiPalette.accent("não-existe"), 0xF472B6)
+    }
+}

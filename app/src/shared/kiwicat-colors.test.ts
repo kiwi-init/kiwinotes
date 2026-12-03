@@ -96,3 +96,13 @@ describe("as paletas do KiwiCat", () => {
     expect(onboarding).toContain("<CatColorRow ");
   });
 });
+
+// O ícone da reunião minimizada (spec #70, T996) pinta a pergunta com a cor do Kiwi da paleta, pela tabela do helper
+// (`KiwiPalette.accents` em native/Sources/KiwiHelperCore/MeetingPlacement.swift): as duas listas têm de bater.
+test("a cor do Kiwi de cada paleta no helper bate com o accentColor daqui", () => {
+  const swift = readFileSync(join(import.meta.dir, "../../../native/Sources/KiwiHelperCore/MeetingPlacement.swift"), "utf8");
+  const table = swift.slice(swift.indexOf("accents: [String: UInt32] = ["), swift.indexOf("]", swift.indexOf("accents: [String: UInt32] = [") + 30));
+  const native = Object.fromEntries([...table.matchAll(/"([a-z-]+)": 0x([0-9A-F]{6})/g)].map((m) => [m[1], `#${m[2]}`]));
+  expect(native).toEqual(Object.fromEntries(CAT_PALETTES.map((p) => [p.id, p.accentColor.toUpperCase()])));
+  expect(swift).toContain(`standard = "${DEFAULT_CAT_COLOR}"`);
+});
