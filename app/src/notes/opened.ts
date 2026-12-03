@@ -22,7 +22,7 @@ import { fileURLToPath } from "node:url";
 
 import type { Note, NoteMeta, SaveResult } from "./vault.ts";
 import { versionOf, writeDurable } from "./vault.ts";
-import { VaultError } from "./paths.ts";
+import { notePath, VaultError } from "./paths.ts";
 import { dataDir } from "../store/files.ts";
 
 import { LOOSE_PREFIX } from "../shared/opened-path.ts";
@@ -99,9 +99,14 @@ export async function classifyOpened(file: string, root: string | null): Promise
   const realRoot = root ? await realpath(root).catch(() => null) : null;
   if (realRoot && within(abs, realRoot) && abs.toLowerCase() !== realRoot.toLowerCase()) {
     const rel = path.relative(realRoot, abs).split(path.sep).join("/");
-    // Só o que o cofre abre como nota vira nota: `.md` e fora de pasta oculta (`notePath`). Um `.markdown` ou um
-    // arquivo numa pasta oculta do cofre abre como avulso, senão a nota pedida não abria (revisão do T1337).
-    if (/\.md$/i.test(rel) && !rel.split("/").some((s) => s.startsWith("."))) return { kind: "note", abs, rel };
+    // Só o que o cofre abre como nota vira nota: a regra é a do próprio `notePath` (nada de cópia dela), e o `rel` é o
+    // que ele devolve (em NFC), o que o `notes.get` espera. O que ele recusa (um `.markdown`, uma pasta oculta, um `\`
+    // no nome, um nome longo demais) abre como avulso, senão a nota pedida não abria (revisão do T1337, #1592, #1644).
+    try {
+      return { kind: "note", abs, rel: notePath(rel) };
+    } catch {
+      // segue como avulso do cofre
+    }
     // Na tela, a pasta pelo cofre (`Notas/Trabalho`), como as notas: o caminho do disco não diz nada a quem está nas Notas.
     const dir = path.posix.dirname(rel);
     return { kind: "loose", abs, inVault: true, where: dir === "." ? path.basename(realRoot) : `${path.basename(realRoot)}/${dir}` };

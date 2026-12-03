@@ -273,13 +273,21 @@ test("dentro do cofre, só vira nota o que o cofre abre como nota; o .markdown e
   writeFileSync(path.join(vault, ".rascunhos", "Ideia.md"), "# Ideia\n");
   writeFileSync(path.join(vault, "Trabalho", "Ata.markdown"), "# Ata\n");
   writeFileSync(path.join(vault, "Trabalho", ".oculta.md"), "# Oculta\n");
-  for (const rel of [".rascunhos/Ideia.md", "Trabalho/Ata.markdown", "Trabalho/.oculta.md"]) {
+  // O que o macOS aceita e o `notePath` recusa (#1644): um `\` no nome e um nome de 253 caracteres.
+  const long = `${"a".repeat(250)}.md`;
+  writeFileSync(path.join(vault, "Trabalho", "Ata\\1.md"), "# Ata\n");
+  writeFileSync(path.join(vault, "Trabalho", long), "# Longo\n");
+  for (const rel of [".rascunhos/Ideia.md", "Trabalho/Ata.markdown", "Trabalho/.oculta.md", "Trabalho/Ata\\1.md", `Trabalho/${long}`]) {
     const where = rel.startsWith(".rascunhos") ? "Notas/.rascunhos" : "Notas/Trabalho";
     expect(await classifyOpened(path.join(vault, ...rel.split("/")), vault)).toMatchObject({ kind: "loose", inVault: true, where });
   }
   const note = await classifyOpened(path.join(vault, "Trabalho", "Plano.md"), vault);
   expect(note).toMatchObject({ kind: "note", rel: "Trabalho/Plano.md" });
-  expect(notePath((note as { rel: string }).rel)).toBe("Trabalho/Plano.md");  // O de fora não leva o inVault: o aviso da tela é outro.
+  expect(notePath((note as { rel: string }).rel)).toBe("Trabalho/Plano.md");
+  // O rel é o do notePath, em NFC, mesmo com o nome do disco em NFD.
+  const nfd = "Reunia\u0303o.md";
+  writeFileSync(path.join(vault, "Trabalho", nfd), "# Reunião\n");
+  expect(await classifyOpened(path.join(vault, "Trabalho", nfd), vault)).toMatchObject({ kind: "note", rel: "Trabalho/Reunião.md".normalize("NFC") });  // O de fora não leva o inVault: o aviso da tela é outro.
   expect(await classifyOpened(path.join(path.dirname(vault), "Documentos", "Projeto X", "Leia-me.md"), vault)).toEqual({ kind: "loose", abs: expect.any(String) });
 });
 
