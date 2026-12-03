@@ -182,6 +182,9 @@ jobs:
           KIWI_UPDATE_URL: ${{ steps.feed.outputs.url }}
           # A versão do tag (`2026.11.1`): o app compara por ela antes de oferecer uma atualização (T1969).
           KIWI_VERSION: ${{ steps.feed.outputs.version }}
+          # O Serviço "Adicionar ao dicionário do Kiwi" (spec #71 B, T601): só o release declara o NSServices. Um build de
+          # dev ou de worktree ficaria registrado sozinho, pelo Spotlight, na sessão de quem usa o Mac (lead #655).
+          KIWI_SERVICES: "1"
         run: |
           echo "update feed: ${KIWI_UPDATE_URL:-(none)}, version: ${KIWI_VERSION:-(package.json)}"
           bun run build

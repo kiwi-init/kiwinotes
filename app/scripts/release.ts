@@ -16,6 +16,7 @@ import path from "node:path";
 
 import pkg from "../package.json" with { type: "json" };
 import { NOTIFY_LIBRARY } from "../src/bun/notices.ts";
+import { SERVICE_APP, SERVICE_EXECUTABLE } from "./app-plist.ts";
 import { metallibIn, MLX_BUNDLE, VOICE_EXE } from "./build-voice.ts";
 import { pack, unpack } from "./signing.ts";
 import { updateManifest } from "./update-feed.ts";
@@ -140,12 +141,19 @@ try {
   const voice = path.join(app, "Contents", "Resources", "app", "voice", VOICE_EXE);
   const voiceDir = path.dirname(voice);
   if (fs.existsSync(voiceDir) && !metallibIn(voiceDir)) throw new Error(`release: voice/ has no ${MLX_BUNDLE} with default.metallib`);
-  for (const need of [mainExe, bun, helper, notify, voice]) if (!fs.existsSync(need)) throw new Error(`release: ${path.relative(app, need)} is missing`);
+  // O app do Serviço "Adicionar ao dicionário do Kiwi" (spec #71 B, T601), com o NSServices só no release.
+  const serviceApp = path.join(app, "Contents", "Helpers", SERVICE_APP);
+  const serviceExe = path.join(serviceApp, "Contents", "MacOS", SERVICE_EXECUTABLE);
+  for (const need of [mainExe, bun, helper, notify, voice, serviceExe]) if (!fs.existsSync(need)) throw new Error(`release: ${path.relative(app, need)} is missing`);
+  const services = spawnSync("plutil", ["-extract", "NSServices.0.NSPortName", "raw", path.join(serviceApp, "Contents", "Info.plist")]);
+  if (services.status !== 0) throw new Error(`release: ${SERVICE_APP} has no NSServices (KIWI_SERVICES=1 in the build)`);
 
-  // De dentro para fora: cada Mach-O, depois o app (que assina o executável principal, o launcher, com o mic).
+  // De dentro para fora: cada Mach-O, o app do Serviço como bundle, depois o app (que assina o executável principal, o
+  // launcher, com o mic). O app do Serviço não usa nada: sem entitlement.
   for (const f of machOs(app).filter((f) => f !== mainExe)) {
     sign(f, f === bun ? ENTITLEMENTS_BUN : f === helper ? ENTITLEMENTS_MIC : null);
   }
+  sign(serviceApp, null);
   sign(app, ENTITLEMENTS_MIC);
   if (signed) {
     const forNotary = path.join(tmp, "notarize.zip");

@@ -10,6 +10,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from
 import path from "node:path";
 
 import { NOTIFY_LIBRARY } from "../src/bun/notices.ts";
+import { SERVICE_EXECUTABLE } from "./app-plist.ts";
 import { bundleHelperLibraries } from "./helper-libs.ts";
 
 // O Hutch roda os hooks na raiz do projeto (app/).
@@ -36,8 +37,8 @@ function logHelper(source: string) {
 }
 
 if (process.env.KIWI_HELPER_CACHED === "1") {
-  if (config !== "release" || !existsSync(path.join(out, "kiwi-helper")) || !existsSync(path.join(out, NOTIFY_LIBRARY))) {
-    throw new Error(`build-helper: KIWI_HELPER_CACHED=1 needs a release build and a restored .helper/kiwi-helper and ${NOTIFY_LIBRARY}`);
+  if (config !== "release" || !existsSync(path.join(out, "kiwi-helper")) || !existsSync(path.join(out, NOTIFY_LIBRARY)) || !existsSync(path.join(out, SERVICE_EXECUTABLE))) {
+    throw new Error(`build-helper: KIWI_HELPER_CACHED=1 needs a release build and a restored .helper/kiwi-helper, ${NOTIFY_LIBRARY} and ${SERVICE_EXECUTABLE}`);
   }
   logHelper("from the cache");
   process.exit(0);
@@ -52,6 +53,10 @@ if (process.env.KIWI_SKIP_HELPER_BUILD !== "1") {
   console.log(`build-helper: swift build -c ${config} --product KiwiNotify`);
   const n = spawnSync("swift", ["build", "-c", config, "--product", "KiwiNotify"], { cwd: nativeDir, stdio: ["ignore", "inherit", "inherit"] });
   if (n.status !== 0) throw new Error(`build-helper: swift build -c ${config} --product KiwiNotify failed`);
+  // O app do Serviço "Adicionar ao dicionário do Kiwi" (spec #71 B, T601): o info-plist.ts o leva a Contents/Helpers/.
+  console.log(`build-helper: swift build -c ${config} --product ${SERVICE_EXECUTABLE}`);
+  const svc = spawnSync("swift", ["build", "-c", config, "--product", SERVICE_EXECUTABLE], { cwd: nativeDir, stdio: ["ignore", "inherit", "inherit"] });
+  if (svc.status !== 0) throw new Error(`build-helper: swift build -c ${config} --product ${SERVICE_EXECUTABLE} failed`);
 }
 const binDir = swift(["build", "-c", config, "--show-bin-path"]).split("\n").pop()!;
 const helper = path.join(binDir, "kiwi-helper");
@@ -63,6 +68,9 @@ cpSync(helper, path.join(out, "kiwi-helper"));
 const notify = path.join(binDir, NOTIFY_LIBRARY);
 if (!existsSync(notify)) throw new Error(`build-helper: no ${NOTIFY_LIBRARY} at ${notify}`);
 cpSync(notify, path.join(out, NOTIFY_LIBRARY));
+const service = path.join(binDir, SERVICE_EXECUTABLE);
+if (!existsSync(service)) throw new Error(`build-helper: no ${SERVICE_EXECUTABLE} at ${service}`);
+cpSync(service, path.join(out, SERVICE_EXECUTABLE));
 // Bundle.module procura os recursos do SwiftPM ao lado do executável.
 for (const name of readdirSync(binDir)) {
   if (name.endsWith(".bundle")) cpSync(path.join(binDir, name), path.join(out, name), { recursive: true });
