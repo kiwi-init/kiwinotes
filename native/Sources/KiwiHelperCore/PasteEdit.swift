@@ -8,6 +8,12 @@ public struct PastedRegion: Equatable, Sendable {
     public let pasted: String
     public let suffix: String
 
+    public init(prefix: String, pasted: String, suffix: String) {
+        self.prefix = prefix
+        self.pasted = pasted
+        self.suffix = suffix
+    }
+
     /// The field before and right after the ⌘V. The paste is where the two first differ; it must be exactly the
     /// pasted text (a leading space Kiwi added counts).
     public static func locate(before: String, after: String, pasted: String) -> PastedRegion? {
