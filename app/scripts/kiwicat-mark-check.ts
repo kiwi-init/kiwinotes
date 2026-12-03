@@ -116,6 +116,9 @@ try {
           const set = (i: Record<string, unknown>) => p.evaluate((x) => (window as any).kiwiOverlay.set(x), i);
           for (const pal of CAT_PALETTES) {
             await set({ cor: pal.id, visible: true });
+            // Acordado: o dormindo da paleta de antes não fica no repouso desta (o `set` do repouso não acorda o Kiwi).
+            await set({ estado: "agindo" });
+            await p.waitForFunction(() => document.querySelector<HTMLElement>("#root")?.dataset.emote !== "dormindo");
             for (const estado of STATES) {
               // Uma resposta nova com o mouse longe: o balão espera, não visto.
               await set({ estado, bubble: { text: `Exemplo ${++n}: a lista da Ana está pronta.`, error: false } });
@@ -266,6 +269,12 @@ console.log(`kiwicat-mark: o relatório em ${join(out, "relatorio.json")}`);
 for (const p of problems.slice(0, 20)) console.log(`  ${p}`);
 if (only !== "hub") assert.ok(by((s) => s.where === "overlay" && s.unseen && s.emoteShown) > 0 && by((s) => s.where === "overlay" && s.unseen && !s.emoteShown) > 0, "overlay: faltou estado com e sem emote");
 if (only !== "overlay") assert.ok(by((s) => s.where === "hub" && s.unseen && s.emoteShown) > 0 && by((s) => s.where === "hub" && s.unseen && !s.emoteShown) > 0, "hub: faltou estado com e sem emote");
+// O repouso de verdade, sem emote: é nele que a marca tem de acender (o Kiwi acordado, sem o zZ de antes).
+for (const where of [only !== "hub" && "overlay", only !== "overlay" && "hub"].filter(Boolean)) {
+  const rest = samples.filter((s) => s.where === where && s.estado.startsWith("repouso:"));
+  assert.equal(rest.length, where === "overlay" ? 30 : 20, `${where}: as medidas do repouso`);
+  assert.ok(rest.every((s) => s.unseen && !s.emoteShown), `${where}: o repouso com o balão não visto e sem emote`);
+}
 // O dormindo de verdade: em cada medida dele, o balão segue não visto e o zZ está desenhado.
 for (const where of [only !== "hub" && "overlay", only !== "overlay" && "hub"].filter(Boolean)) {
   const asleep = samples.filter((s) => s.where === where && s.estado.startsWith("dormindo:"));
