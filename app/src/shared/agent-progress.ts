@@ -74,7 +74,6 @@ export class AgentProgress {
   }
 }
 
-/** As ferramentas de web dos agentes (spec #104, T235): o `WebSearch` e o `WebFetch` do Claude Code, e a busca do Gemini. */
 /** As ferramentas de web do Claude Code: as únicas que o "Pesquisar na web" libera no Kiwi Notes. */
 const WEB_REFUSALS = new Set(["WebSearch", "WebFetch"]);
 /** As do Gemini: a regra do Kiwi (`GEMINI_POLICY`) as fecha sempre, e o interruptor não muda isso (L2, revisão do T235). */
