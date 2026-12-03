@@ -8,7 +8,7 @@
 // - a pílula parada (o ✓): ~+1,2 (o vidro fica ~1 ponto parado na tela, como o T538 já tinha medido);
 // - ouvindo e o texto ao vivo: ~+3 a +7, o que dura o ditado; tentei tirar as barras de 30 Hz do grupo de vidro (num
 //   objeto próprio e por cima do vidro), e a diferença ficou no ruído;
-// - o "Ver mais" indo e voltando sem parar: ~+15, o vidro mudando de tamanho a cada quadro da mola (harry #514), só
+// - o "Ver mais" indo e voltando sem parar: +15 a +19, o vidro mudando de tamanho a cada quadro da mola (harry #514), só
 //   durante a mola (~0,4 s por clique);
 // - o balão parado e o processando: perto de 0 e +3.
 //
@@ -52,7 +52,7 @@ const SCENES: [string, number][] = [
   ["pilula-texto-ao-vivo", 10],
   ["pilula-processando", 6],
   ["balao-parado", 1.5],
-  ["balao-ver-mais", 20],
+  ["balao-ver-mais", 25], // medido +15 a +19 em 4 rodadas (T1298): o lado com vidro varia 25–28 %
 ];
 const samples: Record<"vidro" | "sem", Record<string, number[]>> = { vidro: {}, sem: {} };
 
