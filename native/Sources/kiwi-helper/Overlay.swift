@@ -228,9 +228,21 @@ private struct PillFrameKey: PreferenceKey {
 
 struct OverlayView: View {
     @ObservedObject var state: OverlayViewState
+    /// Spec #33 (T538): the liquid glass on macOS 26, unless "Reduce transparency" is on (`KiwiGlass`). Off, the pill is
+    /// exactly today's (`today`).
+    @ObservedObject var glass = KiwiGlass.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        if glass.on, #available(macOS 26, *) {
+            GlassOverlayView(state: state)
+        } else {
+            today
+        }
+    }
+
+    /// The pill before the glass (harry #519, D3 a): dark over anything (#262).
+    private var today: some View {
         VStack(spacing: 8) {
             Spacer(minLength: 0)
             if let live = state.live, state.phase == .listening {
@@ -321,6 +333,147 @@ struct OverlayView: View {
     }
 }
 
+// MARK: - The pill on the liquid glass (spec #33, T538)
+
+/// The pill's colors on the glass (harry #511, scene 1): the glass follows the Mac's theme, so the text is the system's
+/// (`.primary`); the bars are a fixed white or black, because the system's color turns "vibrant" on the glass and the bars
+/// faded out. The ✓ and the error keep today's green and red, a shade darker on the light glass.
+enum GlassPillStyle {
+    static func accent(_ s: ColorScheme) -> Color { s == .dark ? OverlayStyle.accent : Color(red: 0x3F / 255, green: 0x8F / 255, blue: 0x2A / 255) }
+    static func danger(_ s: ColorScheme) -> Color { s == .dark ? OverlayStyle.danger : Color(red: 0xD1 / 255, green: 0x34 / 255, blue: 0x2A / 255) }
+    static func wave(_ s: ColorScheme) -> Color { s == .dark ? .white : Color.black.opacity(0.85) }
+    static func finishMark(_ s: ColorScheme) -> Color { s == .dark ? OverlayStyle.finishMark : .white }
+    static func cancelFill(_ s: ColorScheme) -> Color { Color.primary.opacity(0.12) }
+    /// How close the live text and the pill get before their glass melts into one (`GlassEffectContainer`).
+    static let fuse: CGFloat = 14
+}
+
+/// The pill on the glass, macOS 26 (harry #511): the same sizes, buttons and states as today, on the `regular` glass of
+/// the system, which follows the Mac's theme. The live text is a second piece of the same glass: it comes out of the pill
+/// and goes back into it (`glassEffectID`), with today's spring (`glide`). The error has a red outline, because a red tint
+/// hardly shows on the glass.
+@available(macOS 26, *)
+struct GlassOverlayView: View {
+    @ObservedObject var state: OverlayViewState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
+    @Namespace private var glass
+
+    var body: some View {
+        GlassEffectContainer(spacing: GlassPillStyle.fuse) {
+            VStack(spacing: 8) {
+                Spacer(minLength: 0)
+                if state.visible, let live = state.live, state.phase == .listening {
+                    GlassLiveCaption(text: live)
+                        .glassEffectID("live", in: glass)
+                        .transition(.opacity)
+                }
+                if state.visible {
+                    pill
+                        .glassEffectID("pill", in: glass)
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.86, anchor: .bottom)))
+                }
+            }
+            .padding(.bottom, Overlay.pillBottom)
+        }
+        .frame(width: Overlay.panelSize.width, height: Overlay.panelSize.height)
+        .coordinateSpace(name: "panel")
+        .onPreferenceChange(PillFrameKey.self) { state.pillFrame = $0 }
+        .animation(reduceMotion ? nil : OverlayStyle.glide, value: state.phase)
+        .animation(reduceMotion ? nil : OverlayStyle.glide, value: state.live == nil)
+        .animation(state.visible ? (reduceMotion ? OverlayStyle.fade : OverlayStyle.pop) : OverlayStyle.fade, value: state.visible)
+    }
+
+    private var pill: some View {
+        content
+            .padding(.horizontal, state.phase == .listening ? 6 : 14)
+            .frame(height: OverlayStyle.height)
+            // The outline goes with the content, over the glass: after the `glassEffect`, it fell under it and hardly showed.
+            .overlay {
+                if state.phase == .error {
+                    Capsule(style: .continuous).strokeBorder(GlassPillStyle.danger(scheme), lineWidth: 1.5)
+                }
+            }
+            .glassEffect(.regular.interactive(), in: Capsule(style: .continuous))
+            .background(GeometryReader { g in
+                Color.clear.preference(key: PillFrameKey.self, value: g.frame(in: .named("panel")))
+            })
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch state.phase {
+        case .listening, .hidden:
+            HStack(spacing: 10) {
+                RoundButton(
+                    symbol: "xmark", fill: GlassPillStyle.cancelFill(scheme), mark: .primary,
+                    label: OverlayText.cancel, action: state.onCancel
+                )
+                Waveform(bars: state.bars, reduceMotion: reduceMotion, color: GlassPillStyle.wave(scheme))
+                RoundButton(
+                    symbol: "checkmark", fill: GlassPillStyle.accent(scheme), mark: GlassPillStyle.finishMark(scheme),
+                    label: OverlayText.finish, action: state.onFinish
+                )
+            }
+            .transition(.opacity)
+        case .processing:
+            ThinkingDots(reduceMotion: reduceMotion, color: .primary)
+                .transition(.opacity)
+        case .done:
+            if let message = state.message {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(GlassPillStyle.accent(scheme))
+                    Text(message)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                }
+                .fixedSize()
+                .transition(.opacity)
+            } else {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(GlassPillStyle.accent(scheme))
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.4).combined(with: .opacity))
+            }
+        case .error:
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.circle.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(GlassPillStyle.danger(scheme))
+                Text(state.message ?? OverlayText.generic)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+            }
+            .fixedSize()
+            .transition(.opacity)
+        }
+    }
+}
+
+/// The live text on the glass: the same line as `LiveCaption`, with the system's text color on its own piece of glass.
+@available(macOS 26, *)
+struct GlassLiveCaption: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(.primary)
+            .lineLimit(1)
+            .truncationMode(.head)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .glassEffect(.regular, in: Capsule(style: .continuous))
+            .frame(maxWidth: Overlay.panelSize.width - 24)
+            .animation(nil, value: text)
+            .accessibilityAddTraits(.updatesFrequently)
+    }
+}
+
 /// L22 (issue #4): the words being said, on one line over the pill. The head goes first ("…"), so the newest words are
 /// always in sight; the pill's dark fill, so it reads over anything.
 struct LiveCaption: View {
@@ -381,12 +534,14 @@ private struct PressScale: ButtonStyle {
 struct Waveform: View {
     let bars: [Float]
     let reduceMotion: Bool
+    /// White on today's dark pill; on the glass, a fixed color by the theme (`GlassPillStyle.wave`).
+    var color: Color = OverlayStyle.wave
 
     var body: some View {
         HStack(alignment: .center, spacing: 3) {
             ForEach(bars.indices, id: \.self) { i in
                 Capsule(style: .continuous)
-                    .fill(OverlayStyle.wave)
+                    .fill(color)
                     .frame(width: 3, height: max(4, CGFloat(bars[i]) * 22))
             }
         }
@@ -398,13 +553,14 @@ struct Waveform: View {
 /// Three dots breathing in turn while the text is transcribed and cleaned.
 struct ThinkingDots: View {
     let reduceMotion: Bool
+    var color: Color = OverlayStyle.wave
     @State private var phase = false
 
     var body: some View {
         HStack(spacing: 5) {
             ForEach(0..<3) { i in
                 Circle()
-                    .fill(OverlayStyle.wave)
+                    .fill(color)
                     .frame(width: 6, height: 6)
                     .opacity(reduceMotion ? 0.8 : (phase ? 1 : 0.3))
                     .scaleEffect(reduceMotion ? 1 : (phase ? 1 : 0.7))
