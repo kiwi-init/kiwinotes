@@ -90,6 +90,25 @@ describe("o .md aberto pelo Finder, pelo headless (spec #1141 A)", () => {
       const after = await cli(["invoke", "opened.list", "{}"]);
       expect((after.json!.value as { items: { kind: string }[] }).items.map((i) => i.kind)).toEqual(["note", "problem"]);
 
+      // Dentro do cofre, o que o cofre não abre como nota (revisão do T1337: abria outra nota sem aviso): o `.markdown` e
+      // o `.md` numa pasta oculta viram avulso no cofre, e o que abre é ele, com o texto dele, nunca a nota de reserva.
+      mkdirSync(path.join(data, "vault", ".oculta"), { recursive: true });
+      writeFileSync(path.join(data, "vault", "Ideias.markdown"), "# Ideias\n\ntexto do markdown longo\n");
+      writeFileSync(path.join(data, "vault", ".oculta", "Segredo.md"), "# Segredo\n\ntexto da pasta oculta\n");
+      for (const [file, title, text, where] of [
+        ["Ideias.markdown", "Ideias", "texto do markdown longo", "vault"],
+        [".oculta/Segredo.md", "Segredo", "texto da pasta oculta", "vault/.oculta"],
+      ] as const) {
+        const opened = await cli(["open-url", path.join(data, "vault", ...file.split("/"))]);
+        const v = opened.json!.value as { show: string; items: { kind: string; inVault?: boolean }[] };
+        expect(v.show).toMatch(new RegExp(`^//avulso/[0-9a-f]{16}/${title}\\.md$`));
+        expect(v.items.at(-1)).toMatchObject({ kind: "loose", inVault: true, where });
+        const shown = await cli(["invoke", "opened.get", JSON.stringify({ path: v.show })]);
+        expect(shown.json).toMatchObject({ ok: true, value: { title, inVault: true, content: expect.stringContaining(text) } });
+        const nav = (await cli(["events"])).out.split("\n").filter((l) => l.includes('"hub.navigate"'));
+        expect(nav.at(-1)).toContain(`"path":"${v.show}"`);
+      }
+
       // Só o que não abriu: nada a mostrar, e o hub vai às Notas com a lista.
       const none = await cli(["open-url", path.join(outside, "outro.txt")]);
       expect(none.json).toMatchObject({ ok: true, value: { show: null, items: [{ kind: "problem", reason: "notMarkdown" }] } });

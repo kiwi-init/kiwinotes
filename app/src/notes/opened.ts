@@ -39,18 +39,21 @@ export type OpenedProblem = "missing" | "unreadable" | "notMarkdown" | "tooLarge
 export type OpenedItem =
   /** Uma nota do cofre: `path` relativo, como no resto das Notas. */
   | { id: string; kind: "note"; name: string; path: string }
-  /** Um avulso: `path` é o `//avulso/…` das Notas; `where`, a pasta dele para a tela (`~/Documentos`). */
-  | { id: string; kind: "loose"; name: string; path: string; where: string }
+  /**
+   * Um avulso: `path` é o `//avulso/…` das Notas; `where`, a pasta dele para a tela (`~/Documentos`). `inVault`: está
+   * no cofre, mas o cofre não o abre como nota (um `.markdown`, uma pasta oculta).
+   */
+  | { id: string; kind: "loose"; name: string; path: string; where: string; inVault?: true }
   /** O que não abriu, com o motivo. */
   | { id: string; kind: "problem"; name: string; reason: OpenedProblem };
 
 /** Um avulso lido como nota: a nota, e a pasta dele para a tela. */
-export type LooseNote = Note & { outside: string };
+export type LooseNote = Note & { outside: string; inVault?: true };
 
 /** O que um `file://` é, antes de entrar na lista. */
 export type Classified =
   | { kind: "note"; abs: string; rel: string }
-  | { kind: "loose"; abs: string }
+  | { kind: "loose"; abs: string; inVault?: true; where?: string }
   | { kind: "problem"; abs: string; reason: OpenedProblem };
 
 const within = (p: string, root: string) => {
@@ -97,6 +100,9 @@ export async function classifyOpened(file: string, root: string | null): Promise
     // Só o que o cofre abre como nota vira nota: `.md` e fora de pasta oculta (`notePath`). Um `.markdown` ou um
     // arquivo numa pasta oculta do cofre abre como avulso, senão a nota pedida não abria (revisão do T1337).
     if (/\.md$/i.test(rel) && !rel.split("/").some((s) => s.startsWith("."))) return { kind: "note", abs, rel };
+    // Na tela, a pasta pelo cofre (`Notas/Trabalho`), como as notas: o caminho do disco não diz nada a quem está nas Notas.
+    const dir = path.posix.dirname(rel);
+    return { kind: "loose", abs, inVault: true, where: dir === "." ? path.basename(realRoot) : `${path.basename(realRoot)}/${dir}` };
   }
   return { kind: "loose", abs };
 }
@@ -174,7 +180,7 @@ export class OpenedFiles {
       c.kind === "note"
         ? { id, kind: "note", name: path.basename(c.abs).replace(/\.md$/i, ""), path: c.rel }
         : c.kind === "loose"
-          ? { id, kind: "loose", name: looseTitle(c.abs), path: `${LOOSE_PREFIX}${id}/${looseTitle(c.abs)}.md`, where: tildePath(path.dirname(c.abs), this.options.home) }
+          ? { id, kind: "loose", name: looseTitle(c.abs), path: `${LOOSE_PREFIX}${id}/${looseTitle(c.abs)}.md`, where: c.where ?? tildePath(path.dirname(c.abs), this.options.home), ...(c.inVault ? { inVault: true as const } : {}) }
           : { id, kind: "problem", name: path.basename(c.abs), reason: c.reason };
     this.entries.push({ item, abs: c.abs });
     return item;
@@ -243,7 +249,7 @@ export class OpenedFiles {
       version: versionOf(content),
       tags: [],
     };
-    return { ...meta, content, outside: e.item.where, ...(isUtf8(bytes) ? {} : { readOnly: true as const }) };
+    return { ...meta, content, outside: e.item.where, ...(e.item.inVault ? { inVault: true as const } : {}), ...(isUtf8(bytes) ? {} : { readOnly: true as const }) };
   }
 
   /**
@@ -281,7 +287,7 @@ export class OpenedFiles {
         throw err;
       }
     }
-    const { content: _c, outside: _o, readOnly: _r, ...meta } = await this.get(p);
+    const { content: _c, outside: _o, inVault: _v, readOnly: _r, ...meta } = await this.get(p);
     return { saved: true, meta };
   }
   /** A pasta das cópias de antes: dentro da pasta de dados do Kiwi, só da pessoa (0700). */

@@ -274,9 +274,11 @@ test("dentro do cofre, só vira nota o que o cofre abre como nota; o .markdown e
   writeFileSync(path.join(vault, "Trabalho", "Ata.markdown"), "# Ata\n");
   writeFileSync(path.join(vault, "Trabalho", ".oculta.md"), "# Oculta\n");
   for (const rel of [".rascunhos/Ideia.md", "Trabalho/Ata.markdown", "Trabalho/.oculta.md"]) {
-    expect(await classifyOpened(path.join(vault, ...rel.split("/")), vault)).toMatchObject({ kind: "loose" });
+    const where = rel.startsWith(".rascunhos") ? "Notas/.rascunhos" : "Notas/Trabalho";
+    expect(await classifyOpened(path.join(vault, ...rel.split("/")), vault)).toMatchObject({ kind: "loose", inVault: true, where });
   }
   const note = await classifyOpened(path.join(vault, "Trabalho", "Plano.md"), vault);
   expect(note).toMatchObject({ kind: "note", rel: "Trabalho/Plano.md" });
-  expect(notePath((note as { rel: string }).rel)).toBe("Trabalho/Plano.md");
+  expect(notePath((note as { rel: string }).rel)).toBe("Trabalho/Plano.md");  // O de fora não leva o inVault: o aviso da tela é outro.
+  expect(await classifyOpened(path.join(path.dirname(vault), "Documentos", "Projeto X", "Leia-me.md"), vault)).toEqual({ kind: "loose", abs: expect.any(String) });
 });

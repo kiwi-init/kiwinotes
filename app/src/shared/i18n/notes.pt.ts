@@ -233,6 +233,8 @@ export const ptNotes = {
   "notes.opened.closeTitle": "Tirar da lista (o arquivo fica onde está)",
   "notes.opened.outside": "fora das notas",
   "notes.opened.outsideBanner": "Fora da pasta de notas: {where}. Salvo no próprio arquivo, fora da busca, das Versões e do Kiwi.",
+  "notes.opened.inside": "não é nota",
+  "notes.opened.insideBanner": "Na pasta de notas, mas não é uma nota: {where}. Salvo no próprio arquivo, fora da busca, das Versões e do Kiwi.",
   "notes.opened.missing": "não existe",
   "notes.opened.unreadable": "sem permissão de leitura",
   "notes.opened.notMarkdown": "não é Markdown",

@@ -2001,7 +2001,7 @@ function Notes({ api, drafts, active, openRequest, searchRequest = 0, searchSeen
             {widthHandles}
             {isLoosePath(note.path) ? (
               <div className="kn-page-crumbs kn-outside" role="note">
-                {tr("notes.opened.outsideBanner", { where: (note as { outside?: string }).outside ?? "" })}
+                {tr((note as { inVault?: true }).inVault ? "notes.opened.insideBanner" : "notes.opened.outsideBanner", { where: (note as { outside?: string }).outside ?? "" })}
               </div>
             ) : note.folder ? (
               <div className="kn-page-crumbs" aria-label={tr("notes.folder")}>

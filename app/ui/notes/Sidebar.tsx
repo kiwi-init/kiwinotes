@@ -768,7 +768,7 @@ export function Sidebar(p: SidebarProps) {
                 >
                   <TreeIcon name="note" />
                   <span className="kn-side-name">{o.name}</span>
-                  {o.kind === "loose" ? <span className="kn-side-count">{t("notes.opened.outside")}</span> : null}
+                  {o.kind === "loose" ? <span className="kn-side-count">{t(o.inVault ? "notes.opened.inside" : "notes.opened.outside")}</span> : null}
                 </button>
               )}
               {p.onCloseOpened ? (

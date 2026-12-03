@@ -222,6 +222,8 @@ export const enNotes: { readonly [K in keyof typeof ptNotes]: Entry } = {
   "notes.opened.closeTitle": "Remove from the list (the file stays where it is)",
   "notes.opened.outside": "outside your notes",
   "notes.opened.outsideBanner": "Outside your notes folder: {where}. Saved to the file itself, outside search, Versions and Kiwi.",
+  "notes.opened.inside": "not a note",
+  "notes.opened.insideBanner": "In your notes folder, but not a note: {where}. Saved to the file itself, outside search, Versions and Kiwi.",
   "notes.opened.missing": "doesn't exist",
   "notes.opened.unreadable": "no permission to read",
   "notes.opened.notMarkdown": "isn't Markdown",

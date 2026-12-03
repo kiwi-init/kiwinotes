@@ -62,6 +62,12 @@ describe("Abertos pelo Finder (spec #1141 A)", () => {
     expect(out).toContain('aria-label="Fechar “sumiu.md”"');
   });
 
+  test("o do cofre que não é nota diz \"não é nota\", e não \"fora das notas\"", () => {
+    const out = html({ opened: [{ id: "d", kind: "loose", name: "Ideias", path: "//avulso/fedcba9876543210/Ideias.md", where: "~/Notas", inVault: true }] });
+    expect(out).toContain(">não é nota<");
+    expect(out).not.toContain(">fora das notas<");
+  });
+
   test("recolhida mostra só o título; na busca e sem nada aberto, a seção some", () => {
     const shut = html({ collapsed: new Set<SectionId>(["opened"]) });
     expect(shut).toContain('data-section="opened" aria-expanded="false"');
