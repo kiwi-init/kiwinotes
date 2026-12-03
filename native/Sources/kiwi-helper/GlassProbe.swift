@@ -152,10 +152,10 @@ enum GlassProbe {
 
     private static func cpu(_ o: Options) async -> [String: Any] {
         var result: [String: Any] = ["glass": KiwiGlass.on]
-        let stage = await Stage.open(page: o.page, dark: false)
-        defer { stage.close() }
+        // Uma superfície por vez: a pílula sozinha, depois o balão sozinho (as outras paradas também gastam).
+        let stage = await Stage.open(page: nil, dark: false, only: ["pilula"])
         stage.surfaces.forEach { $0.backdrop(.foto) }
-        guard let pill = stage.pill else { return result }
+        guard let pill = stage.pill else { stage.close(); return result }
         func measure(_ web: pid_t?) async -> [String: Double] {
             let h0 = selfCpu(), w0 = web.map(taskCpu) ?? 0, t0 = Date()
             try? await Task.sleep(for: .seconds(o.cpu))
@@ -164,7 +164,7 @@ enum GlassProbe {
             if let web { r["pagina"] = ((taskCpu(web) - w0) / dt * 1000).rounded() / 10 }
             return r
         }
-        // A pílula: parada (o ✓ na tela), ouvindo (as barras a 20 Hz, como o nível do mic), com o texto ao vivo e
+        // A pílula: parada (o ✓ na tela), ouvindo (as barras no ritmo do nível do mic, `AudioCapture.levelRate`), com o texto ao vivo e
         // processando (os pontinhos).
         pill.state.phase = .done
         try? await Task.sleep(for: .milliseconds(800))
@@ -174,12 +174,12 @@ enum GlassProbe {
         pill.state.phase = .listening
         let levels: [Float] = [0.1, 0.5, 0.3, 0.8, 0.6, 1, 0.4, 0.2, 0.7]
         var tick = 0
-        let timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in
+        let timer = Timer.scheduledTimer(withTimeInterval: 1 / AudioCapture.levelRate, repeats: true) { _ in
             MainActor.assumeIsolated {
                 tick += 1
                 model.push(level: levels[tick % levels.count])
                 pill.state.bars = model.bars
-                if pill.state.live != nil, tick % 6 == 0 { pill.state.live = String(Self.liveText.prefix(10 + (tick / 6) % (Self.liveText.count - 10))) }
+                if pill.state.live != nil, tick % 9 == 0 { pill.state.live = String(Self.liveText.prefix(10 + (tick / 9) % (Self.liveText.count - 10))) }
             }
         }
         try? await Task.sleep(for: .milliseconds(500))
@@ -192,10 +192,16 @@ enum GlassProbe {
         pill.state.phase = .processing
         try? await Task.sleep(for: .milliseconds(500))
         result["pilula-processando"] = await measure(nil)
+        // Como a pílula de verdade quando sai: a fase `hidden` (os pontinhos param) e a janela fora.
         pill.state.visible = false
+        pill.state.phase = .hidden
+        stage.close()
 
         // O balão: aberto e parado, e o "Ver mais" indo e voltando (a mola da altura, com a forma por quadro).
-        if let cat = stage.cat {
+        let catStage = await Stage.open(page: o.page, dark: false, only: ["balao"])
+        defer { catStage.close() }
+        catStage.surfaces.forEach { $0.backdrop(.foto) }
+        if let cat = catStage.cat {
             let web = cat.overlay.webProcess
             try? await Task.sleep(for: .milliseconds(800))
             result["balao-parado"] = await measure(web)
@@ -305,7 +311,8 @@ final class Stage {
     var pill: (state: OverlayViewState, window: NSWindow)?
     var cat: (overlay: CatOverlay, surface: ProbeSurface)?
 
-    static func open(page: String?, dark: Bool) async -> Stage {
+    static func open(page: String?, dark: Bool, only: Set<String>? = nil) async -> Stage {
+        let want = { (name: String) in only?.contains(name) ?? true }
         let stage = Stage()
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         var slot = 0
@@ -327,36 +334,42 @@ final class Stage {
         }
 
         // A pílula ouvindo, com o texto ao vivo (os dois pedaços de vidro).
-        let pillState = OverlayViewState()
-        var model = OverlayModel()
-        model.set(.listening, at: 0)
-        [0.1, 0.5, 0.3, 0.8, 0.6, 1, 0.4].forEach { model.push(level: $0) }
-        pillState.phase = .listening
-        pillState.bars = model.bars
-        pillState.live = "Vamos passar a reunião para"
-        let pillWindow = host(OverlayView(state: pillState), Overlay.panelSize)
-        pillState.visible = true
-        stage.pill = (pillState, pillWindow)
-        stage.surfaces.append(ProbeSurface(name: "pilula", window: pillWindow) { pillState.pillFrame })
+        if want("pilula") {
+            let pillState = OverlayViewState()
+            var model = OverlayModel()
+            model.set(.listening, at: 0)
+            [0.1, 0.5, 0.3, 0.8, 0.6, 1, 0.4].forEach { model.push(level: $0) }
+            pillState.phase = .listening
+            pillState.bars = model.bars
+            pillState.live = "Vamos passar a reunião para"
+            let pillWindow = host(OverlayView(state: pillState), Overlay.panelSize)
+            pillState.visible = true
+            stage.pill = (pillState, pillWindow)
+            stage.surfaces.append(ProbeSurface(name: "pilula", window: pillWindow) { pillState.pillFrame })
+        }
 
         // O cartão "Adicionar ao dicionário?".
-        let learn = LearnViewState()
-        learn.offer = LearnOffer(from: "Cilo", to: "SILO")
-        let learnWindow = host(LearnView(state: learn), LearnView.panelSize)
-        learn.visible = true
-        stage.surfaces.append(ProbeSurface(name: "dicionario", window: learnWindow) { learn.cardFrame })
+        if want("dicionario") {
+            let learn = LearnViewState()
+            learn.offer = LearnOffer(from: "Cilo", to: "SILO")
+            let learnWindow = host(LearnView(state: learn), LearnView.panelSize)
+            learn.visible = true
+            stage.surfaces.append(ProbeSurface(name: "dicionario", window: learnWindow) { learn.cardFrame })
+        }
 
         // O painel da reunião gravando.
-        let meeting = MeetingViewState()
-        meeting.panel = .recording(app: MeetingApp(bundleId: "com.exemplo.reuniao", name: "Reunião"), since: 0, minePaused: false)
-        meeting.elapsed = "12:05"
-        meeting.still = true
-        let meetingWindow = host(MeetingView(state: meeting), MeetingView.panelSize)
-        meeting.visible = true
-        stage.surfaces.append(ProbeSurface(name: "reuniao", window: meetingWindow) { meeting.pillFrame })
+        if want("reuniao") {
+            let meeting = MeetingViewState()
+            meeting.panel = .recording(app: MeetingApp(bundleId: "com.exemplo.reuniao", name: "Reunião"), since: 0, minePaused: false)
+            meeting.elapsed = "12:05"
+            meeting.still = true
+            let meetingWindow = host(MeetingView(state: meeting), MeetingView.panelSize)
+            meeting.visible = true
+            stage.surfaces.append(ProbeSurface(name: "reuniao", window: meetingWindow) { meeting.pillFrame })
+        }
 
         // O balão do gato: o CatOverlay de verdade, com a página de verdade.
-        if let page, let cat = await catBubble(page: page, appearance: appearance) {
+        if want("balao"), let page, let cat = await catBubble(page: page, appearance: appearance) {
             stage.cat = cat
             stage.surfaces.append(cat.surface)
         }
@@ -396,7 +409,11 @@ final class Stage {
 
     func close() {
         surfaces.forEach { $0.close() }
-        for s in surfaces where s.name != "balao" { s.window.orderOut(nil) }
+        for s in surfaces where s.name != "balao" {
+            s.window.orderOut(nil)
+            // Sem a view, nada dela segue animando na janela fora (a CPU da cena seguinte é só da seguinte).
+            s.window.contentView = nil
+        }
         cat?.overlay.unload()
     }
 }
