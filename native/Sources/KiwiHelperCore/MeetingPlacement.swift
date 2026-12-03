@@ -5,18 +5,19 @@ import Foundation
 /// remembered for the next meeting (D3). Pure rules, so `swift test` covers them; `MeetingPanel` reads the screens and
 /// moves the window.
 ///
-/// - The spot is relative: the screen it was on and how far across the free space of that screen's visible frame it
-///   sat (0 is the left or bottom edge, 1 the right or top). The Dock growing, a resolution change or another screen
-///   keep it in the same proportion.
+/// - The spot is relative: the screen it was on and where the window's center sat across that screen's visible frame
+///   (0 is the left or bottom edge, 1 the right or top). The Dock growing, a resolution change or another screen keep
+///   it in the same proportion.
 /// - The screen it was on is gone (a monitor unplugged): the same proportion on the screen the panel shows up on.
 /// - Never outside the visible area: the part of the window that can draw something (`MeetingPlacement.Insets`) stays
 ///   inside the visible frame, whatever the spot says.
 public struct MeetingSpot: Codable, Equatable, Sendable {
     /// The screen's id (`NSScreenNumber`), as text.
     public var screen: String
-    /// 0…1 across the free space of the visible frame, left to right.
+    /// The window's center across the visible frame, left to right (0…1, a little past it when the window's
+    /// transparent room hangs off the edge).
     public var x: Double
-    /// 0…1 across the free space of the visible frame, bottom to top.
+    /// The same, bottom to top.
     public var y: Double
     public var minimized: Bool
 
@@ -80,20 +81,12 @@ public enum MeetingPlacement {
         return frame.offsetBy(dx: dx.rounded(), dy: dy.rounded())
     }
 
-    /// The free space for the drawing part on `visible`: where its bottom-left corner may go.
-    static func free(_ visible: CGRect, size: CGSize, insets: Insets) -> CGRect {
-        let w = max(0, size.width - insets.left - insets.right)
-        let h = max(0, size.height - insets.bottom - insets.top)
-        return CGRect(x: visible.minX, y: visible.minY, width: max(0, visible.width - w), height: max(0, visible.height - h))
-    }
-
     /// The spot of a window at `frame` on `screen`, for the next meeting.
-    public static func spot(of frame: CGRect, on screen: MeetingScreen, insets: Insets, minimized: Bool) -> MeetingSpot {
-        let f = free(screen.visible, size: frame.size, insets: insets)
-        let b = box(frame, insets)
-        let x = f.width > 0 ? Double((b.minX - f.minX) / f.width) : 0.5
-        let y = f.height > 0 ? Double((b.minY - f.minY) / f.height) : 0
-        return MeetingSpot(screen: screen.id, x: min(max(x, 0), 1), y: min(max(y, 0), 1), minimized: minimized)
+    public static func spot(of frame: CGRect, on screen: MeetingScreen, minimized: Bool) -> MeetingSpot {
+        let v = screen.visible
+        let x = v.width > 0 ? Double((frame.midX - v.minX) / v.width) : 0.5
+        let y = v.height > 0 ? Double((frame.midY - v.minY) / v.height) : 0
+        return MeetingSpot(screen: screen.id, x: x, y: y, minimized: minimized)
     }
 
     /// The screen for a remembered spot: the one it was on, if it's still there; else `current` (the mouse's).
@@ -110,10 +103,10 @@ public enum MeetingPlacement {
         guard let spot, spot.x.isFinite, spot.y.isFinite else {
             return clamp(standard(screen), visible: screen.visible, insets: insets)
         }
-        let f = free(screen.visible, size: size, insets: insets)
-        let x = f.minX + f.width * CGFloat(min(max(spot.x, 0), 1)) - insets.left
-        let y = f.minY + f.height * CGFloat(min(max(spot.y, 0), 1)) - insets.bottom
-        return clamp(CGRect(origin: CGPoint(x: x.rounded(), y: y.rounded()), size: size), visible: screen.visible, insets: insets)
+        let v = screen.visible
+        let x = v.minX + v.width * CGFloat(min(max(spot.x, -1), 2)) - size.width / 2
+        let y = v.minY + v.height * CGFloat(min(max(spot.y, -1), 2)) - size.height / 2
+        return clamp(CGRect(origin: CGPoint(x: x.rounded(), y: y.rounded()), size: size), visible: v, insets: insets)
     }
 
     /// A drag: the window where the drag started, moved by how far the mouse went, and clamped to the visible area of
@@ -175,11 +168,22 @@ public struct MeetingChrome: Equatable, Sendable {
     public mutating func minimize() { minimized = true }
     public mutating func expand() { minimized = false }
 
-    /// Where the content starts in a view `view` wide: centered, like today.
-    public static func contentLeft(width: CGFloat, view: CGFloat) -> CGFloat { (view - width) / 2 }
+    /// The part that draws and takes the click, from the content's frame (top-left origin, as SwiftUI measures it):
+    /// at full size the content and the band's room on its left, so the band never opens off the screen; minimized, the
+    /// icon where the band starts, centered on the content's height, with room for the expand button.
+    public static func box(content: CGRect, minimized: Bool) -> CGRect {
+        if minimized {
+            return CGRect(x: content.minX - bandWidth, y: (content.midY - icon / 2).rounded(), width: icon + iconExpand, height: icon)
+        }
+        return CGRect(x: content.minX - bandWidth, y: content.minY, width: content.width + bandWidth, height: content.height)
+    }
 
-    /// Where the piece (band + content, or the icon) starts: the band's room left of the content.
-    public static func pieceLeft(contentLeft: CGFloat, band: CGFloat, minimized: Bool) -> CGFloat {
-        contentLeft - (minimized ? bandWidth : band)
+    /// The window's sides around `box` (`box` in the view's top-left coordinates; the view sits `side` points into a
+    /// window of `window` size): what the clamp may push past the visible area.
+    public static func insets(box: CGRect, window: CGSize, side: CGFloat) -> MeetingPlacement.Insets {
+        MeetingPlacement.Insets(
+            left: max(0, side + box.minX), right: max(0, window.width - side - box.maxX),
+            bottom: max(0, window.height - box.maxY), top: max(0, box.minY)
+        )
     }
 }

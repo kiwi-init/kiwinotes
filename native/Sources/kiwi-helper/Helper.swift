@@ -1217,7 +1217,12 @@ final class Helper {
         case "catOverlay.color":
             guard let cor = message.string("cor") else { return reply(id, ok: false, error: "invalid_value") }
             let cat = catOverlay
-            let ok = MainActor.assumeIsolated { cat.color(cor) }
+            let meetingPanel = meeting.panel
+            let ok = MainActor.assumeIsolated {
+                // The minimized meeting icon shows a question in the Kiwi's color (spec #70, D4).
+                meetingPanel.palette = cor
+                return cat.color(cor)
+            }
             reply(id, ok: ok, error: ok ? nil : "invalid_value")
         case "catOverlay.place":
             // A posição e o tamanho (spec #12949): antes do `load`, como a cor.

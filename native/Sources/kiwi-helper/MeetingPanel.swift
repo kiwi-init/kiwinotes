@@ -6,6 +6,10 @@ import SwiftUI
 /// pill with the time, "pausar meu mic" and ✓ to stop. A non-activating panel at the bottom of the screen, like the
 /// dictation pill (ADR 0005): it never takes the focus or the keyboard from the meeting. It steps aside while the
 /// dictation pill is on screen (dictating with Fn during a meeting goes on working). Call it on the main thread.
+///
+/// Spec #70 (T996): it drags (by the band's grip or the bar, not the buttons), minimizes to a small icon in every
+/// state, and remembers where it was and whether it was minimized for the next meeting (D3, `MeetingPlacement`),
+/// never outside the visible area.
 final class MeetingPanel {
     var onAnswer: ((MeetingDetector.Answer) -> Void)?
     /// ✓ on the pill: stop recording.
@@ -24,11 +28,27 @@ final class MeetingPanel {
     private var clock: Timer?
     private var orderOutWork: DispatchWorkItem?
     private var mouseTimer: Timer?
+    /// A drag in progress: the window and the mouse where it started.
+    private var drag: (frame: CGRect, mouse: CGPoint)?
+
+    /// Where the panel was left and whether it was minimized (D3), kept between meetings.
+    static let spotKey = "meeting.spot"
+    var loadSpot: () -> Data? = { UserDefaults.standard.data(forKey: MeetingPanel.spotKey) }
+    var saveSpot: (Data) -> Void = { UserDefaults.standard.set($0, forKey: MeetingPanel.spotKey) }
+
+    /// The cat's palette (its id): the minimized icon shows a question in its Kiwi color (D4).
+    var palette: String? {
+        didSet { state.kiwiColor = KiwiPalette.accent(palette) }
+    }
 
     init() {
         state.onAnswer = { [weak self] in self?.onAnswer?($0) }
         state.onStop = { [weak self] in self?.onStop?() }
         state.onTogglePause = { [weak self] in self?.onTogglePause?() }
+        state.onDrag = { [weak self] ended in self?.dragged(ended: ended) }
+        state.onMinimize = { [weak self] in self?.setMinimized(true) }
+        state.onExpand = { [weak self] in self?.setMinimized(false) }
+        state.onPiece = { [weak self] in self?.keepOnScreen() }
     }
 
     /// The panel is on screen (the learn card goes above it).
@@ -76,11 +96,17 @@ final class MeetingPanel {
         orderOutWork?.cancel()
         let panel = self.panel ?? makePanel()
         self.panel = panel
-        // Placed when it shows up; while it's on screen it stays put (no jumping to the mouse's screen mid-meeting).
+        // Placed when it shows up: where it was left (D3), or today's place; while it's on screen it stays put (no
+        // jumping to the mouse's screen mid-meeting).
         if !state.visible, let screen = Self.targetScreen() {
-            let size = MeetingView.panelSize
-            let frame = OverlayLayout.frame(screen: screen.frame, visible: screen.visibleFrame, size: size, pillBottom: MeetingView.bottom)
+            let spot = MeetingPlacement.decode(loadSpot())
+            let frame = MeetingPlacement.frame(
+                spot: spot, screens: NSScreen.screens.map(Self.info), current: Self.info(screen),
+                size: MeetingWindow.size, insets: MeetingWindow.insets(state, minimized: spot?.minimized ?? false),
+                standard: MeetingWindow.standard
+            )
             panel.setFrame(frame, display: false)
+            state.chrome = MeetingChrome(minimized: spot?.minimized ?? false)
         }
         state.visible = true
         panel.orderFrontRegardless()
@@ -117,8 +143,62 @@ final class MeetingPanel {
 
     private func updateMouse() {
         guard let panel else { return }
-        let take = OverlayLayout.takesClick(panel: panel.frame, pill: state.pillFrame, mouse: NSEvent.mouseLocation)
+        // The piece is measured in the view (480 wide), which sits `side` points into the wider window. With the mouse
+        // already over it, a few points of slack keep the band from closing on its edge.
+        let piece = state.boxFrame.map { f -> CGRect in
+            let moved = f.offsetBy(dx: MeetingWindow.side, dy: 0)
+            return state.chrome.hover ? moved.insetBy(dx: -6, dy: -6) : moved
+        }
+        let take = drag != nil || OverlayLayout.takesClick(panel: panel.frame, pill: piece, mouse: NSEvent.mouseLocation)
         if panel.ignoresMouseEvents == take { panel.ignoresMouseEvents = !take }
+        // The hover opens the band (or the expand on the icon). From here and not from SwiftUI: outside the piece the
+        // panel ignores the mouse, and the view would never hear it leave.
+        if state.chrome.hover != take { state.chrome.hover = take }
+    }
+
+    // MARK: Drag, minimize and the remembered spot (spec #70)
+
+    /// The bar or the grip being dragged: the window follows the mouse, inside the visible area of the screen under
+    /// it. At the end, the spot is saved for the next meeting.
+    private func dragged(ended: Bool) {
+        guard let panel else { return }
+        let mouse = NSEvent.mouseLocation
+        if drag == nil { drag = (panel.frame, mouse) }
+        guard let start = drag else { return }
+        let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? panel.screen ?? NSScreen.main
+        if let screen {
+            let frame = MeetingPlacement.dragged(from: start.frame, mouseStart: start.mouse, mouse: mouse, visible: screen.visibleFrame, insets: MeetingWindow.insets(state))
+            panel.setFrame(frame, display: true)
+        }
+        if ended {
+            drag = nil
+            remember()
+        }
+    }
+
+    private func setMinimized(_ on: Bool) {
+        if on { state.chrome.minimize() } else { state.chrome.expand() }
+        keepOnScreen()
+        remember()
+    }
+
+    /// The piece changed size (another state, minimized, expanded): it stays inside the visible area. Expanding an icon
+    /// left on the screen's right edge brings the bar in.
+    private func keepOnScreen() {
+        guard let panel, state.visible, drag == nil, let screen = panel.screen else { return }
+        let frame = MeetingPlacement.clamp(panel.frame, visible: screen.visibleFrame, insets: MeetingWindow.insets(state))
+        if frame != panel.frame { panel.setFrame(frame, display: true) }
+    }
+
+    private func remember() {
+        guard let panel, let screen = panel.screen ?? Self.targetScreen() else { return }
+        let spot = MeetingPlacement.spot(of: panel.frame, on: Self.info(screen), minimized: state.chrome.minimized)
+        if let data = MeetingPlacement.encode(spot) { saveSpot(data) }
+    }
+
+    private static func info(_ screen: NSScreen) -> MeetingScreen {
+        let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+        return MeetingScreen(id: number?.stringValue ?? screen.localizedName, frame: screen.frame, visible: screen.visibleFrame)
     }
 
     private static func targetScreen() -> NSScreen? {
@@ -128,7 +208,7 @@ final class MeetingPanel {
 
     private func makePanel() -> NSPanel {
         let panel = MeetingNSPanel(
-            contentRect: CGRect(origin: .zero, size: MeetingView.panelSize),
+            contentRect: CGRect(origin: .zero, size: MeetingWindow.size),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: true
@@ -144,8 +224,8 @@ final class MeetingPanel {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
-        let host = MeetingHostingView(rootView: MeetingView(state: state))
-        host.frame = CGRect(origin: .zero, size: MeetingView.panelSize)
+        let host = MeetingHostingView(rootView: MeetingWindowView(state: state))
+        host.frame = CGRect(origin: .zero, size: MeetingWindow.size)
         panel.contentView = host
         return panel
     }
@@ -162,24 +242,71 @@ private final class MeetingHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
+/// The window around the view (spec #70): `side` points of transparent room on each side, so the band (on hover) and
+/// the minimized icon can sit left of the content without moving it. The view itself keeps its size and place.
+enum MeetingWindow {
+    static let side = MeetingChrome.bandWidth
+    static let size = CGSize(width: MeetingView.panelSize.width + 2 * side, height: MeetingView.panelSize.height)
+    /// Today's card, before anything is measured: 429×56, centered above the shadow's room.
+    static let card = CGRect(x: 25.5, y: 22, width: 429, height: 56)
+
+    /// What may hang off the visible area: all but the box (the content with the band's room, or the icon), from the
+    /// last measure, or today's card before one.
+    static func insets(_ state: MeetingViewState, minimized: Bool? = nil) -> MeetingPlacement.Insets {
+        let box = MeetingChrome.box(content: state.contentFrame ?? card, minimized: minimized ?? state.chrome.minimized)
+        return MeetingChrome.insets(box: box, window: size, side: side)
+    }
+
+    /// Today's place (bottom center, above the Dock), for the window: the view lands where it always did.
+    static func standard(_ screen: MeetingScreen) -> CGRect {
+        OverlayLayout.frame(screen: screen.frame, visible: screen.visible, size: MeetingView.panelSize, pillBottom: MeetingView.bottom)
+            .insetBy(dx: -side, dy: 0)
+    }
+}
+
+/// The view inside the wider window.
+struct MeetingWindowView: View {
+    @ObservedObject var state: MeetingViewState
+
+    var body: some View {
+        MeetingView(state: state)
+            .padding(.horizontal, MeetingWindow.side)
+            .frame(width: MeetingWindow.size.width, height: MeetingWindow.size.height)
+    }
+}
+
 // MARK: - SwiftUI
 
 final class MeetingViewState: ObservableObject {
     @Published var visible = false
     @Published var panel: MeetingDetector.Panel = .hidden
     @Published var elapsed = "0:00"
+    /// The band on hover and the minimized icon (spec #70).
+    @Published var chrome = MeetingChrome()
+    /// The Kiwi color of the cat's palette: the minimized icon on a question (D4).
+    @Published var kiwiColor: UInt32 = KiwiPalette.accent(nil)
+    /// Where the card or the pill is inside the view (top-left based, without the band), last measured: for
+    /// `MeetingPanel.updateMouse` and the clamp. Not published: nothing on screen depends on it.
+    var contentFrame: CGRect? {
+        didSet { if contentFrame != oldValue { onPiece() } }
+    }
+    /// The part that draws and takes the click: the content with the band's room, or the icon (`MeetingChrome.box`).
+    var boxFrame: CGRect? { contentFrame.map { MeetingChrome.box(content: $0, minimized: chrome.minimized) } }
     /// Snapshots: the dot doesn't breathe, so the PNG shows it at full color.
     var still = false
     /// Snapshots: today's look even on macOS 26. The `ImageRenderer` doesn't draw the glass, and the PNG came out empty.
     var noGlass = false
     /// Snapshots: tint the part that takes the click and outline the whole panel (spec #12845).
     var showClicks = false
-    /// Where the card or the pill is inside the panel (top-left based), for `MeetingPanel.updateMouse`. Not published:
-    /// nothing on screen depends on it.
-    var pillFrame: CGRect?
     var onAnswer: (MeetingDetector.Answer) -> Void = { _ in }
     var onStop: () -> Void = {}
     var onTogglePause: () -> Void = {}
+    /// The bar or the grip dragged (true at the end), and the band's minimize and the icon's expand.
+    var onDrag: (Bool) -> Void = { _ in }
+    var onMinimize: () -> Void = {}
+    var onExpand: () -> Void = {}
+    /// The piece changed size: the panel keeps it on the screen.
+    var onPiece: () -> Void = {}
 }
 
 /// The app's colors (`app/ui/src/styles/tokens.css`), light and dark: the meeting panel follows the system theme.
@@ -227,20 +354,123 @@ struct MeetingView: View {
             }
         }
         .padding(.bottom, Self.bottom)
+        .animation(reduceMotion ? nil : OverlayStyle.fade, value: state.chrome)
         .frame(width: Self.panelSize.width, height: Self.panelSize.height)
         .overlay(state.showClicks ? Rectangle().strokeBorder(Color.red, style: StrokeStyle(lineWidth: 2, dash: [6, 4])) : nil)
         .coordinateSpace(name: "meeting")
-        .onPreferenceChange(MeetingPillFrameKey.self) { state.pillFrame = $0 }
+        .onPreferenceChange(MeetingPillFrameKey.self) { state.contentFrame = $0 }
     }
 
-    /// The card or the pill, with the part that takes the click measured (`MeetingPanel.updateMouse`). One piece: the
-    /// #70 can put its band (the grip and minimize) on its left without touching the states.
+    /// The piece: the card or the pill in one shell, with the band (grip and minimize) on its left on hover; or,
+    /// minimized, the small icon where the band starts (spec #70). The content is measured either way
+    /// (`MeetingPanel.updateMouse` and the clamp), and with no hover nor minimize it draws exactly like before.
+    @ViewBuilder
     private var piece: some View {
-        content
-            .background(GeometryReader { g in
-                Color.clear.preference(key: MeetingPillFrameKey.self, value: g.frame(in: .named("meeting")))
-            })
+        if case .hidden = state.panel {
+            EmptyView()
+        } else if state.chrome.minimized {
+            measured
+                .hidden()
+                .overlay(alignment: .leading) {
+                    icon.offset(x: -MeetingChrome.bandWidth)
+                }
+        } else {
+            surfaced(
+                HStack(spacing: 0) {
+                    if state.chrome.showsBand {
+                        band.transition(.opacity)
+                    }
+                    measured
+                }
+            )
             .overlay(state.showClicks ? Color.green.opacity(0.45) : Color.clear)
+            .contentShape(Rectangle())
+            .gesture(drag)
+            // The band grows to the left and the content stays put.
+            .offset(x: state.chrome.showsBand ? -MeetingChrome.bandWidth / 2 : 0)
+        }
+    }
+
+    private var measured: some View {
+        content.background(GeometryReader { g in
+            Color.clear.preference(key: MeetingPillFrameKey.self, value: g.frame(in: .named("meeting")))
+        })
+    }
+
+    /// The window follows the mouse (`MeetingPanel.dragged`); the buttons keep their clicks, their gestures come first.
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 2, coordinateSpace: .global)
+            .onChanged { _ in state.onDrag(false) }
+            .onEnded { _ in state.onDrag(true) }
+    }
+
+    private var isPill: Bool {
+        if case .recording = state.panel { return true }
+        return false
+    }
+
+    /// Today's surface around the piece: the card's rounded rectangle or the pill's capsule.
+    @ViewBuilder
+    private func surfaced(_ view: some View) -> some View {
+        if isPill {
+            view.meetingSurface(glass: glass, Capsule(style: .continuous), shadow: 10, scheme: scheme)
+        } else {
+            view.meetingSurface(glass: glass, RoundedRectangle(cornerRadius: glass ? Self.glassRadius : 14, style: .continuous), shadow: 12, scheme: scheme)
+        }
+    }
+
+    /// The band the hover opens: the grip (⋮⋮), minimize (−) and a thin rule before the content (the approved
+    /// proposal, #230).
+    private var band: some View {
+        HStack(spacing: 4) {
+            MeetingGrip(color: text2, hot: text, fill: quiet)
+                .accessibilityLabel(MeetingText.move)
+            CircleButton(symbol: "minus", fill: quiet, mark: text, label: MeetingText.minimize, size: 24, action: state.onMinimize)
+            Rectangle()
+                .fill(glass ? Color.primary.opacity(0.15) : MeetingStyle.border(scheme))
+                .frame(width: 0.5, height: isPill ? 22 : 30)
+                .padding(.leading, 5)
+        }
+        .padding(.leading, 6)
+        .frame(width: MeetingChrome.bandWidth, alignment: .leading)
+    }
+
+    /// Minimized (D4): the red dot breathing while recording; a question waiting, the dot in the Kiwi's color with a
+    /// soft ring. On hover, expand (⤢) at its side.
+    private var icon: some View {
+        HStack(spacing: 0) {
+            Group {
+                if isPill {
+                    RecordDot(color: MeetingStyle.danger(scheme), pulse: !reduceMotion && !state.still)
+                } else {
+                    Circle()
+                        .fill(Color(hex: state.kiwiColor))
+                        .frame(width: 10, height: 10)
+                        .background(Circle().fill(Color(hex: state.kiwiColor).opacity(0.22)).frame(width: 18, height: 18))
+                }
+            }
+            .frame(width: MeetingChrome.icon, height: MeetingChrome.icon)
+            if state.chrome.showsExpand {
+                CircleButton(
+                    symbol: "arrow.up.left.and.arrow.down.right", fill: quiet, mark: text,
+                    label: MeetingText.expand, size: 26, action: state.onExpand
+                )
+                .padding(.trailing, MeetingChrome.iconExpand - 26)
+                .transition(.opacity)
+            }
+        }
+        .frame(height: MeetingChrome.icon)
+        .meetingSurface(glass: glass, Capsule(style: .continuous), shadow: 10, scheme: scheme)
+        .overlay(state.showClicks ? Color.green.opacity(0.45) : Color.clear)
+        .contentShape(Capsule())
+        .gesture(drag)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(isPill ? MeetingText.recording(state.elapsed) : title)
+    }
+
+    private var title: String {
+        if case .askEnded = state.panel { return MeetingText.askEndedTitle }
+        return MeetingText.suggestTitle
     }
 
     private var glass: Bool { kiwiGlass.on && !state.noGlass }
@@ -268,9 +498,6 @@ struct MeetingView: View {
         }
     }
 
-    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        content().meetingSurface(glass: glass, RoundedRectangle(cornerRadius: glass ? Self.glassRadius : 14, style: .continuous), shadow: 12, scheme: scheme)
-    }
 
     /// The card's corner on the glass: a little rounder, like the macOS 26 panels (the approved proposal, #512).
     static let glassRadius: CGFloat = 18
@@ -279,32 +506,30 @@ struct MeetingView: View {
         title: String, detail: String,
         secondary: (String, MeetingDetector.Answer), primary: (String, MeetingDetector.Answer)
     ) -> some View {
-        card {
-            HStack(spacing: 12) {
-                RecordDot(color: MeetingStyle.danger(scheme), pulse: false)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(text)
-                    Text(detail)
-                        .font(.system(size: 12))
-                        .foregroundStyle(text2)
-                        .lineLimit(1)
-                }
-                .fixedSize()
-                Spacer(minLength: 20)
-                MeetingButton(label: secondary.0, fill: quiet, text: text) {
-                    state.onAnswer(secondary.1)
-                }
-                MeetingButton(label: primary.0, fill: MeetingStyle.accent(scheme), text: MeetingStyle.onAccent(scheme)) {
-                    state.onAnswer(primary.1)
-                }
+        HStack(spacing: 12) {
+            RecordDot(color: MeetingStyle.danger(scheme), pulse: false)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(text)
+                Text(detail)
+                    .font(.system(size: 12))
+                    .foregroundStyle(text2)
+                    .lineLimit(1)
             }
-            .padding(.leading, glass ? 16 : 14)
-            .padding(.trailing, 10)
-            .frame(height: 56)
             .fixedSize()
+            Spacer(minLength: 20)
+            MeetingButton(label: secondary.0, fill: quiet, text: text) {
+                state.onAnswer(secondary.1)
+            }
+            MeetingButton(label: primary.0, fill: MeetingStyle.accent(scheme), text: MeetingStyle.onAccent(scheme)) {
+                state.onAnswer(primary.1)
+            }
         }
+        .padding(.leading, glass ? 16 : 14)
+        .padding(.trailing, 10)
+        .frame(height: 56)
+        .fixedSize()
     }
 
     private func recordingPill(minePaused: Bool) -> some View {
@@ -329,7 +554,6 @@ struct MeetingView: View {
         }
         .padding(.horizontal, 6)
         .frame(height: OverlayStyle.height)
-        .meetingSurface(glass: glass, Capsule(style: .continuous), shadow: 10, scheme: scheme)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(MeetingText.recording(state.elapsed))
     }
@@ -413,19 +637,44 @@ struct MeetingButton: View {
     }
 }
 
+/// The band's grip: two columns of three dots, lit with the mouse on it. Dragging it moves the panel (the bar's gesture).
+struct MeetingGrip: View {
+    let color: Color
+    let hot: Color
+    let fill: Color
+    @State private var over = false
+
+    var body: some View {
+        VStack(spacing: 3) {
+            ForEach(0..<3, id: \.self) { _ in
+                HStack(spacing: 3) {
+                    Circle().frame(width: 3, height: 3)
+                    Circle().frame(width: 3, height: 3)
+                }
+            }
+        }
+        .foregroundStyle(over ? hot : color)
+        .frame(width: 22, height: OverlayStyle.button)
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(over ? fill : .clear))
+        .contentShape(Rectangle())
+        .onHover { over = $0 }
+    }
+}
+
 struct CircleButton: View {
     let symbol: String
     let fill: Color
     let mark: Color
     let label: String
+    var size: CGFloat = OverlayStyle.button
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 12, weight: .bold))
+                .font(.system(size: size < OverlayStyle.button ? 11 : 12, weight: .bold))
                 .foregroundStyle(mark)
-                .frame(width: OverlayStyle.button, height: OverlayStyle.button)
+                .frame(width: size, height: size)
                 .background(Circle().fill(fill))
                 .contentShape(Circle())
         }
@@ -475,10 +724,53 @@ enum MeetingSnapshots {
                 try png.write(to: dir.appendingPathComponent("meeting-\(name)-\(scheme == .dark ? "dark" : "light").png"))
                 if clicks, scheme == .light {
                     // The sizes for the PR (spec #12845): the window against the part that takes the click.
-                    let pill = state.pillFrame.map { "\(Int($0.width))×\(Int($0.height)) at (\(Int($0.minX)), \(Int($0.minY)))" } ?? "not measured"
+                    let pill = state.contentFrame.map { "\(Int($0.width))×\(Int($0.height)) at (\(Int($0.minX)), \(Int($0.minY)))" } ?? "not measured"
                     FileHandle.standardError.write(Data("meeting \(name): panel \(Int(MeetingView.panelSize.width))×\(Int(MeetingView.panelSize.height)), clickable \(pill)\n".utf8))
                 }
             }
         }
+        // Spec #70 (T996): the band on hover, the icon minimized (recording and a question) and its expand on hover, in
+        // the wider window. New files: the ones above stay as they were.
+        let chrome: [(String, MeetingDetector.Panel, MeetingChrome)] = [
+            ("hover-suggest", .suggest(teams), hovered(MeetingChrome())),
+            ("hover-recording", .recording(app: teams, since: 0, minePaused: false), hovered(MeetingChrome())),
+            ("min-recording", .recording(app: teams, since: 0, minePaused: false), MeetingChrome(minimized: true)),
+            ("min-suggest", .suggest(teams), MeetingChrome(minimized: true)),
+            ("min-suggest-expand", .suggest(teams), hovered(MeetingChrome(minimized: true))),
+            ("min-recording-expand", .recording(app: teams, since: 0, minePaused: false), hovered(MeetingChrome(minimized: true))),
+        ]
+        for (name, panel, c) in chrome {
+            for scheme in [ColorScheme.light, .dark] {
+                let state = MeetingViewState()
+                state.visible = true
+                state.panel = panel
+                state.elapsed = "12:05"
+                state.still = true
+                state.noGlass = true
+                state.chrome = c
+                state.kiwiColor = KiwiPalette.accent("kiwi-neon")
+                let background = scheme == .dark
+                    ? [Color(white: 0.28), Color(white: 0.08)]
+                    : [Color(white: 0.96), Color(white: 0.72)]
+                let view = MeetingWindowView(state: state)
+                    .environment(\.colorScheme, scheme)
+                    .background(LinearGradient(colors: background, startPoint: .top, endPoint: .bottom))
+                let renderer = ImageRenderer(content: view)
+                renderer.scale = 2
+                guard let image = renderer.nsImage, let tiff = image.tiffRepresentation,
+                      let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { continue }
+                try png.write(to: dir.appendingPathComponent("meeting-\(name)-\(scheme == .dark ? "dark" : "light").png"))
+                if scheme == .light {
+                    let box = state.boxFrame.map { "\(Int($0.width))×\(Int($0.height)) at (\(Int($0.minX + MeetingWindow.side)), \(Int($0.minY)))" } ?? "not measured"
+                    FileHandle.standardError.write(Data("meeting \(name): window \(Int(MeetingWindow.size.width))×\(Int(MeetingWindow.size.height)), box \(box)\n".utf8))
+                }
+            }
+        }
+    }
+
+    private static func hovered(_ chrome: MeetingChrome) -> MeetingChrome {
+        var c = chrome
+        c.hover = true
+        return c
     }
 }

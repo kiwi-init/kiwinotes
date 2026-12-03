@@ -63,7 +63,7 @@ final class MeetingPlacementTests: XCTestCase {
 
     func testSpotComesBackInTheSamePlace() {
         let dragged = CGRect(x: 120, y: 600, width: 612, height: 92)
-        let spot = MeetingPlacement.spot(of: dragged, on: main, insets: insets, minimized: true)
+        let spot = MeetingPlacement.spot(of: dragged, on: main, minimized: true)
         XCTAssertEqual(spot.screen, "1")
         XCTAssertTrue(spot.minimized)
         let back = MeetingPlacement.frame(spot: spot, screens: [main, side], current: side, size: size, insets: insets, standard: standard)
@@ -79,7 +79,7 @@ final class MeetingPlacementTests: XCTestCase {
 
     func testSpotOnTheOtherScreenGoesBackThere() {
         let onSide = CGRect(x: 2_500, y: 900, width: 612, height: 92)
-        let spot = MeetingPlacement.spot(of: onSide, on: side, insets: insets, minimized: false)
+        let spot = MeetingPlacement.spot(of: onSide, on: side, minimized: false)
         // The mouse is on the main screen now: the panel still shows up on the screen it was left on.
         let back = MeetingPlacement.frame(spot: spot, screens: [main, side], current: main, size: size, insets: insets, standard: standard)
         XCTAssertEqual(back, onSide)
@@ -91,7 +91,7 @@ final class MeetingPlacementTests: XCTestCase {
         let corner = MeetingPlacement.frame(spot: MeetingSpot(screen: "2", x: 1, y: 1, minimized: false), screens: [main, side], current: main, size: size, insets: insets, standard: standard)
         inside(corner, side.visible)
         // The side monitor is gone: top right of the main screen, inside its visible area.
-        let spot = MeetingPlacement.spot(of: corner, on: side, insets: insets, minimized: false)
+        let spot = MeetingPlacement.spot(of: corner, on: side, minimized: false)
         let f = MeetingPlacement.frame(spot: spot, screens: [main], current: main, size: size, insets: insets, standard: standard)
         inside(f, main.visible)
         XCTAssertEqual(MeetingPlacement.box(f, insets).maxX, main.visible.maxX)
@@ -99,8 +99,7 @@ final class MeetingPlacementTests: XCTestCase {
     }
 
     func testDockGrowingKeepsThePanelInside() {
-        let low = MeetingPlacement.spot(of: CGRect(x: 400, y: 56, width: 612, height: 92), on: main, insets: insets, minimized: false)
-        XCTAssertEqual(low.y, 0)
+        let low = MeetingPlacement.spot(of: CGRect(x: 400, y: 56, width: 612, height: 92), on: main, minimized: false)
         // The Dock grew to 120: the panel goes up with it, never under it.
         let bigDock = MeetingScreen(id: "1", frame: main.frame, visible: CGRect(x: 0, y: 120, width: 1440, height: 755))
         let f = MeetingPlacement.frame(spot: low, screens: [bigDock], current: bigDock, size: size, insets: insets, standard: standard)
@@ -132,13 +131,24 @@ final class MeetingPlacementTests: XCTestCase {
         XCTAssertFalse(c.minimized)
     }
 
-    func testMinimizedIconPlacesItselfWhereTheBandWas() {
-        // The card is 429 wide, centered in the 480 view: its left edge at 25.5. The icon sits where the band would be,
-        // 66 to its left; at full size and without hover, the content stays put.
-        XCTAssertEqual(MeetingChrome.contentLeft(width: 429, view: 480), 25.5)
-        XCTAssertEqual(MeetingChrome.pieceLeft(contentLeft: 25.5, band: 0, minimized: false), 25.5)
-        XCTAssertEqual(MeetingChrome.pieceLeft(contentLeft: 25.5, band: 66, minimized: false), 25.5 - 66)
-        XCTAssertEqual(MeetingChrome.pieceLeft(contentLeft: 25.5, band: 66, minimized: true), 25.5 - 66)
+    func testBoxHoldsTheBandRoomAndTheIcon() {
+        // The card, 429×56, centered in the 480×92 view above the 14 of shadow room.
+        let card = CGRect(x: 25.5, y: 22, width: 429, height: 56)
+        XCTAssertEqual(MeetingChrome.box(content: card, minimized: false), CGRect(x: 25.5 - 66, y: 22, width: 429 + 66, height: 56))
+        // Minimized: the icon (36) where the band starts, on the card's middle, with room for the expand (32).
+        XCTAssertEqual(MeetingChrome.box(content: card, minimized: true), CGRect(x: 25.5 - 66, y: 32, width: 68, height: 36))
+    }
+
+    func testInsetsAroundTheBox() {
+        // The view sits 66 into the 612-wide window.
+        let box = CGRect(x: -40.5, y: 22, width: 495, height: 56)
+        let i = MeetingChrome.insets(box: box, window: CGSize(width: 612, height: 92), side: 66)
+        XCTAssertEqual(i, MeetingPlacement.Insets(left: 25.5, right: 91.5, bottom: 14, top: 22))
+        // A minimized icon near the right edge of the screen: the window's empty right side may hang off it.
+        let mini = MeetingChrome.insets(box: CGRect(x: -40.5, y: 32, width: 68, height: 36), window: CGSize(width: 612, height: 92), side: 66)
+        let f = MeetingPlacement.clamp(CGRect(x: 1_400, y: 300, width: 612, height: 92), visible: main.visible, insets: mini)
+        XCTAssertEqual(MeetingPlacement.box(f, mini).maxX, main.visible.maxX)
+        XCTAssertGreaterThan(f.maxX, main.frame.maxX)
     }
 
     // MARK: The Kiwi color (D4)
