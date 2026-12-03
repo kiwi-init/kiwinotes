@@ -203,7 +203,8 @@ export interface CapabilityDeps {
   > &
     // O inode de cada nota (spec #9874): sem ele (os vaults de mentira), o projeto só segue o que o watcher viu. Sem o
     // `folderList` (spec #12918), o `notes.folders` tira as pastas do `list()`. Sem o `saveFileBytes` (T21107), a planilha e o docx (T21152) não gravam.
-    Partial<Pick<Vault, "noteInodes" | "noteMetas" | "folderList" | "filesIn" | "filesMatching" | "resolveFiles" | "saveFileBytes" | "otherFiles" | "fileInfo">>;
+    // Sem a lixeira do Kiwi (T558), o `notes.kiwiTrash*` dá E_NO_TRASH.
+    Partial<Pick<Vault, "noteInodes" | "noteMetas" | "folderList" | "filesIn" | "filesMatching" | "resolveFiles" | "saveFileBytes" | "otherFiles" | "fileInfo" | "kiwiTrash" | "kiwiUntrash" | "kiwiTrashList">>;
   /**
    * O histórico de versões das notas (T2680), fora do vault. Sem ele (testes antigos), as capacidades `notes.version*`
    * respondem lista vazia e E_NOT_FOUND, e o save não guarda versão.
@@ -1326,6 +1327,29 @@ export function uiCapabilities(deps: CapabilityDeps,
     },
     "notes.duplicate": async (args) => (await vault()).duplicate(fields(args, "notes.duplicate", ["path"]).path),
     "notes.restore": async (args) => (await vault()).restore(fields(args, "notes.restore", ["path"]).path),
+    // A lixeira do Kiwi (spec #104, L8, T558): as Versões e os fixados andam com a nota, como num mover.
+    "notes.kiwiTrash": async (args) => {
+      const a = fields(args, "notes.kiwiTrash", ["path", "baseVersion"]);
+      const v = await vault();
+      if (!v.kiwiTrash) throw new CapabilityError("E_NO_TRASH", "this vault has no Kiwi trash");
+      const r = await v.kiwiTrash(a.path, a.baseVersion);
+      await deps.versions?.move((p) => (p === r.path ? r.trashPath : p));
+      await fixPinned(dropUnder(notePath(r.path)));
+      return r;
+    },
+    "notes.kiwiUntrash": async (args) => {
+      const a = fields(args, "notes.kiwiUntrash", ["trashPath", "to", "baseVersion"]);
+      const v = await vault();
+      if (!v.kiwiUntrash) throw new CapabilityError("E_NO_TRASH", "this vault has no Kiwi trash");
+      const r = await v.kiwiUntrash(a.trashPath, a.to, a.baseVersion);
+      await deps.versions?.move((p) => (p === a.trashPath ? r.path : p));
+      return r;
+    },
+    "notes.kiwiTrashList": async (args) => {
+      fields(args, "notes.kiwiTrashList", []);
+      const v = await vault();
+      return { items: v.kiwiTrashList ? await v.kiwiTrashList() : [] };
+    },
     "notes.reveal": async (args) => {
       const abs = await (await vault()).locate(fields(args, "notes.reveal", ["path"]).path);
       deps.reveal?.(abs);

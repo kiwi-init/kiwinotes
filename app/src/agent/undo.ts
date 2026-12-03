@@ -9,6 +9,8 @@
 // - **Uma mudança só,** se não houve outra escrita do agente depois na mesma nota; senão a mais nova vem primeiro.
 // - **O texto do agente vai para as Versões** antes de a nota voltar (`snapshot: true`), e a cópia de antes continua no
 //   registro. A nota que o agente criou vai para a Lixeira: 10 minutos no Desfazer do app, depois a Lixeira do macOS.
+// - **A nota que o agente apagou** (spec #104, L8, T558) volta da lixeira do Kiwi para o caminho de onde saiu, se ainda
+//   está na versão que ele deixou lá; com o caminho ocupado, volta como "Título 2". As Versões voltam com ela.
 // - **30 dias,** pela idade da mudança, como o registro.
 // - **Pelas capacidades das janelas** (`UNDO_CAPABILITIES`): a janela das Notas recebe o `notes.changed` como de
 //   qualquer mudança.
@@ -28,6 +30,11 @@ export interface UndoNotes {
   save(path: string, content: string, baseVersion: string, folderId?: string): Promise<boolean>;
   /** Manda para a Lixeira se a nota ainda está em `baseVersion`, conferido junto com a ida. */
   trash(path: string, baseVersion: string, folderId?: string): Promise<"trashed" | "changed" | "gone">;
+  /**
+   * Traz de volta da lixeira do Kiwi (T558) a nota em `trashPath`, se ela ainda está em `baseVersion`, para `to` (ou o
+   * próximo nome livre). Devolve onde ela ficou.
+   */
+  untrash?(trashPath: string, to: string, baseVersion: string, folderId?: string): Promise<{ path: string } | "changed" | "gone">;
 }
 
 /** As únicas capacidades que o desfazer chama. */
@@ -41,6 +48,7 @@ export const UNDO_CAPABILITIES = [
   "files.delete",
   "notes.canvasGet",
   "notes.canvasSave",
+  "notes.kiwiUntrash",
 ] as const;
 type UndoCapability = (typeof UNDO_CAPABILITIES)[number];
 
@@ -68,10 +76,15 @@ export class OtherFolder extends Error {}
  * texto que o agente mudou (spec #13379) é lido como texto e volta pelo `files.save`; o quadro (T22217), pelo
  * `notes.canvasGet` e o `notes.canvasSave`.
  */
-export function undoNotesFromCapabilities(caps: Record<UndoCapability, (args: unknown) => unknown>): UndoNotes {
+export function undoNotesFromCapabilities(
+  caps: Record<Exclude<UndoCapability, "notes.kiwiUntrash">, (args: unknown) => unknown> & Partial<Record<"notes.kiwiUntrash", (args: unknown) => unknown>>,
+): UndoNotes {
   const call = async <T>(cap: UndoCapability, args: unknown): Promise<T> => {
+    const fn = caps[cap];
+    // Sem a lixeira do Kiwi no app: a nota apagada não tem para onde voltar por aqui.
+    if (!fn) throw Object.assign(new Error("no Kiwi trash here"), { code: "E_NOT_FOUND" });
     try {
-      return (await caps[cap](args)) as T;
+      return (await fn(args)) as T;
     } catch (e) {
       if (codeOf(e) === "E_FOLDER_CHANGED") throw new OtherFolder();
       throw e;
@@ -125,6 +138,16 @@ export function undoNotesFromCapabilities(caps: Record<UndoCapability, (args: un
         throw e;
       }
     },
+    untrash: async (trashPath, to, baseVersion, folderId) => {
+      try {
+        const r = await call<{ path: string }>("notes.kiwiUntrash", withFolder({ trashPath, to, baseVersion }, folderId));
+        return { path: r.path };
+      } catch (e) {
+        if (codeOf(e) === "E_CONFLICT") return "changed";
+        if (codeOf(e) === "E_NOT_FOUND") return "gone";
+        throw e;
+      }
+    },
     trash: async (path, baseVersion, folderId) => {
       try {
         await call(isNote(path) ? "notes.delete" : "files.delete", withFolder({ path, baseVersion }, folderId));
@@ -168,6 +191,14 @@ const MESSAGES = {
   otherFolder: (): Refusal => ({
     reason: "E_OTHER_FOLDER",
     message: "O agente escreveu em outra pasta de notas. Abra aquela pasta para desfazer; nada foi mudado.",
+  }),
+  trashGone: (p: string): Refusal => ({
+    reason: "E_GONE",
+    message: `${p} não está mais na lixeira do Kiwi. Nada foi mudado; o texto dela continua no registro.`,
+  }),
+  trashChanged: (p: string): Refusal => ({
+    reason: "E_CHANGED",
+    message: `${p} mudou na lixeira do Kiwi depois de apagada. Ela fica lá; o texto de quando o agente apagou continua no registro.`,
   }),
   gone: (p: string): Refusal => ({
     reason: "E_GONE",
@@ -269,6 +300,23 @@ export async function undo(d: UndoDeps, requestId: string, change?: number): Pro
       continue;
     }
     const folderId = folder?.id;
+
+    // A nota que o agente apagou (T558): volta da lixeira do Kiwi, sem cópia nem texto de antes a gravar.
+    if (first.kind === "trashed") {
+      const to = first.from ?? g.path;
+      const r = await (d.notes.untrash ? d.notes.untrash(g.path, to, last.version, folderId) : Promise.resolve("gone" as const)).catch((e) => {
+        if (e instanceof OtherFolder) return "otherFolder" as const;
+        throw e;
+      });
+      if (r === "otherFolder") refuse(MESSAGES.otherFolder());
+      else if (r === "gone") refuse(MESSAGES.trashGone(to));
+      else if (r === "changed") refuse(MESSAGES.trashChanged(to));
+      else {
+        await d.activity.markUndone(requestId, g.indexes);
+        notes.push({ path: to, result: "untrashed", changes: nums, ...(r.path !== to ? { as: r.path } : {}) });
+      }
+      continue;
+    }
 
     try {
       let before: string | null = null;

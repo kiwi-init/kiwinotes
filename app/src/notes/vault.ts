@@ -268,6 +268,18 @@ export interface VaultOptions {
 
 /** A pasta oculta do "Desfazer" (T2468): o vault ignora pontos, e o Obsidian também. */
 export const UNDO_DIR = ".kiwi-trash";
+/**
+ * A lixeira do Kiwi (spec #104, L8, T558): o que o agente apaga espera aqui, no mesmo caminho de dentro, até a pessoa
+ * desfazer. Tem ponto: o cofre e o Obsidian não a indexam, e nada nela é nota viva. Não expira nem vai ao Lixo do macOS.
+ */
+export const KIWI_TRASH_DIR = ".kiwi-lixeira";
+
+/** O caminho de dentro de um caminho da lixeira do Kiwi (`.kiwi-lixeira/Projetos/Ideias.md` → `Projetos/Ideias.md`). */
+export function kiwiTrashInner(input: unknown): string {
+  if (typeof input !== "string" || !input.startsWith(`${KIWI_TRASH_DIR}/`)) throw new VaultError("E_BAD_ARGS", "path must be in the Kiwi's trash");
+  return notePath(input.slice(KIWI_TRASH_DIR.length + 1));
+}
+
 /** 10 min para desfazer um apagar. */
 export const UNDO_MS = 10 * 60_000;
 /** A conferida depois do `watch()` (T6412): o FSEvents perde o que muda logo no começo; 1 s depois ele já está de pé. */
@@ -1617,6 +1629,104 @@ export class Vault {
     this.resolver = null;
     this.emit([p]);
     return true;
+  }
+
+  /**
+   * O Kiwi apaga uma nota (spec #104, L8, T558): ela vai para a lixeira do Kiwi (`.kiwi-lixeira/`, no mesmo caminho de
+   * dentro), e não para o `.kiwi-trash` nem para o Lixo do macOS. A pasta tem ponto: o cofre não a indexa, e a nota sai da
+   * busca, do agente, do calendário e dos links até voltar. Nada expira: o `kiwiUntrash` a traz de volta a qualquer hora.
+   * Os links das outras notas não mudam. Com `baseVersion`, só apaga se a nota ainda está nela (conferido antes de sair
+   * do lugar); senão `E_CONFLICT`, e nada muda. Na lixeira, um nome já usado ganha um número ("Ideias 2").
+   */
+  async kiwiTrash(input: unknown, baseVersion?: unknown): Promise<{ path: string; trashPath: string; version: string }> {
+    const p = notePath(input);
+    if (baseVersion !== undefined && typeof baseVersion !== "string") throw new VaultError("E_BAD_ARGS", "baseVersion must be a string");
+    const abs = inside(this.root, p);
+    const raw = await readFile(abs).catch(() => null);
+    if (raw === null) throw new VaultError("E_NOT_FOUND", `no note ${p}`);
+    const version = versionOf(raw.toString("utf8"));
+    if (baseVersion !== undefined && version !== baseVersion) throw new VaultError("E_CONFLICT", `${p} changed; nothing was deleted`);
+    const dir = parentOf(p);
+    const name = noteName(p);
+    let inTrash = "";
+    for (let n = 1; n < 1000 && !inTrash; n++) {
+      const q = nthNotePath(dir, name, n);
+      if (!(await exists(path.join(this.root, KIWI_TRASH_DIR, q)))) inTrash = q;
+    }
+    if (!inTrash) throw new VaultError("E_EXISTS", `too many notes called ${name} in the Kiwi's trash`);
+    const target = path.join(this.root, KIWI_TRASH_DIR, inTrash);
+    await mkdir(path.dirname(target), { recursive: true });
+    this.beforeReplace?.();
+    // Conferida de novo logo antes do rename, como o `stage`: uma escrita no meio não some na lixeira.
+    if (baseVersion !== undefined && !(await this.atVersion(abs, baseVersion))) throw new VaultError("E_CONFLICT", `${p} changed; nothing was deleted`);
+    await rename(abs, target);
+    this.notes.delete(p);
+    this.touch(p);
+    this.searchDirty = true;
+    this.resolver = null;
+    this.emit([p]);
+    return { path: p, trashPath: `${KIWI_TRASH_DIR}/${inTrash}`, version };
+  }
+
+  /**
+   * Traz de volta uma nota da lixeira do Kiwi (o desfazer da Atividade, T558) para `to`, o caminho de onde ela saiu. Com
+   * o lugar ocupado, ela volta com o próximo nome livre na mesma pasta ("Ideias 2"). Com `baseVersion`, só volta se
+   * ainda está nela; senão `E_CONFLICT`. Devolve o caminho em que ela ficou.
+   */
+  async kiwiUntrash(trash: unknown, to: unknown, baseVersion?: unknown): Promise<{ path: string; version: string }> {
+    const inTrash = kiwiTrashInner(trash);
+    const dest = notePath(to);
+    if (baseVersion !== undefined && typeof baseVersion !== "string") throw new VaultError("E_BAD_ARGS", "baseVersion must be a string");
+    const from = path.join(this.root, KIWI_TRASH_DIR, inTrash);
+    const raw = await readFile(from).catch(() => null);
+    if (raw === null) throw new VaultError("E_NOT_FOUND", `nothing in the Kiwi's trash at ${inTrash}`);
+    if (baseVersion !== undefined && versionOf(raw.toString("utf8")) !== baseVersion) throw new VaultError("E_CONFLICT", `${inTrash} changed in the Kiwi's trash`);
+    const dir = parentOf(dest);
+    const name = noteName(dest);
+    for (let n = 1; n < 1000; n++) {
+      const q = nthNotePath(dir, name, n);
+      await this.refuseInPackage(q);
+      const abs = inside(this.root, q);
+      if (this.notes.has(q) || (await exists(abs))) continue;
+      await mkdir(path.dirname(abs), { recursive: true });
+      await rename(from, abs);
+      for (let up = dir; up; up = parentOf(up)) this.folders.add(up);
+      const entry = await this.index(q, raw.toString("utf8"), abs);
+      this.searchDirty = true;
+      this.resolver = null;
+      this.emit([q]);
+      await this.dropEmptyTrashDirs(parentOf(inTrash));
+      return { path: q, version: entry.meta.version };
+    }
+    throw new VaultError("E_EXISTS", `too many notes called ${name}`);
+  }
+
+  /** O que está na lixeira do Kiwi (T558): o caminho de dentro (o de onde a nota saiu, ou com um número) e quando entrou. */
+  async kiwiTrashList(): Promise<{ trashPath: string; path: string; at: string }[]> {
+    const base = path.join(this.root, KIWI_TRASH_DIR);
+    const out: { trashPath: string; path: string; at: string }[] = [];
+    const walk = async (rel: string) => {
+      for (const d of await readdir(path.join(base, rel), { withFileTypes: true }).catch(() => [])) {
+        const r = rel ? `${rel}/${d.name}` : d.name;
+        if (d.isDirectory()) await walk(r);
+        else if (d.isFile() && /\.md$/i.test(d.name)) {
+          const st = await lstat(path.join(base, r)).catch(() => null);
+          // O `ctime` muda no rename: é a hora em que a nota entrou na lixeira.
+          if (st) out.push({ trashPath: `${KIWI_TRASH_DIR}/${r}`, path: r, at: new Date(st.ctimeMs).toISOString() });
+        }
+      }
+    };
+    await walk("");
+    return out.sort((a, b) => b.at.localeCompare(a.at));
+  }
+
+  /** Tira as pastas que a volta de uma nota deixou vazias dentro da lixeira do Kiwi. */
+  private async dropEmptyTrashDirs(rel: string): Promise<void> {
+    for (let at = rel; at; at = parentOf(at)) {
+      const abs = path.join(this.root, KIWI_TRASH_DIR, at);
+      if ((await readdir(abs).catch(() => ["?"])).length) return;
+      await rm(abs, { recursive: true, force: true });
+    }
   }
 
   /** Move a nota para outra pasta ("" é a raiz), com o mesmo nome; os [[links]] seguem, como no `rename`. */

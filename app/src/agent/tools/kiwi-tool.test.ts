@@ -70,8 +70,8 @@ describe("a ferramenta única (T14563)", () => {
 
   test("o erro ensina: diz o que vale", () => {
     expect(errOf(() => resolveKiwiCall({ alvo: "A.md" }))).toBe("E_BAD_ARGS: falta o fazer: um de achar, ler, escrever, propor, lembrar, falar, web");
-    expect(errOf(() => resolveKiwiCall({ fazer: "apagar", alvo: "A.md" }))).toContain("use achar, ler, escrever, propor, lembrar");
-    expect(errOf(() => resolveKiwiCall({ fazer: "escrever", opcoes: { como: "apagar" } }))).toContain("acrescentar (padrão), trocar, trecho, mover, renomear, juntar, criar");
+    expect(errOf(() => resolveKiwiCall({ fazer: "destruir", alvo: "A.md" }))).toContain("use achar, ler, escrever, propor, lembrar");
+    expect(errOf(() => resolveKiwiCall({ fazer: "escrever", opcoes: { como: "destruir" } }))).toContain("acrescentar (padrão), trocar, trecho, mover, renomear, juntar, criar");
     expect(errOf(() => resolveKiwiCall({ fazer: "achar", texto: "x", opcoes: { como: "texto", extra: 1 } }))).toBe("E_BAD_ARGS: kiwi achar/texto não tem a opção extra; as opções dela: limite");
     expect(errOf(() => resolveKiwiCall({ fazer: "achar", alvo: "x", opcoes: { como: "reunioes" } }))).toContain("kiwi achar/reunioes não tem alvo");
     expect(errOf(() => resolveKiwiCall("ler"))).toContain("{fazer, alvo, texto, opcoes}");
