@@ -28,6 +28,9 @@ afterEach(() => {
 function falso(handler: Handler) {
   const seen: Seen[] = [];
   server = Bun.serve({
+    // No 127.0.0.1, o mesmo endereço da URL (T935): no `localhost` padrão, a porta 0 podia sair igual à de um socket
+    // cliente em 127.0.0.1:<porta>, e o macOS entregava a conexão a ele (ECONNREFUSED, 5 em 300 rodadas).
+    hostname: "127.0.0.1",
     port: 0,
     async fetch(req) {
       const u = new URL(req.url);
