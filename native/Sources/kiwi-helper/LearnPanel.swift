@@ -293,28 +293,49 @@ struct LearnView: View {
 // MARK: - Snapshots (dev)
 
 enum LearnSnapshots {
+    /// The view drawn by AppKit in a hosting view that is never put in a window: `ImageRenderer` can't draw the
+    /// Service card's text field (an AppKit control) and leaves a placeholder in its place.
+    @MainActor
+    static func render<V: View>(_ view: V, dark: Bool, scale: CGFloat = 2) -> Data? {
+        let host = NSHostingView(rootView: view)
+        host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        host.frame = CGRect(origin: .zero, size: host.fittingSize)
+        host.layoutSubtreeIfNeeded()
+        guard host.bounds.width > 0, host.bounds.height > 0,
+              let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(host.bounds.width * scale), pixelsHigh: Int(host.bounds.height * scale),
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        else { return nil }
+        rep.size = host.bounds.size
+        host.cacheDisplay(in: host.bounds, to: rep)
+        return rep.representation(using: .png, properties: [:])
+    }
+
     /// Part of `kiwi-helper --overlay-snapshot <dir>`: the card, light and dark, off screen.
     @MainActor
     static func write(to dir: URL) throws {
-        let samples: [(String, LearnOffer)] = [
-            ("cilo", LearnOffer(from: "Cilo", to: "SILO")),
-            ("long", LearnOffer(from: "cube control get", to: "kubectl get")),
+        // The dictation's offer, and the Service's card (spec #71 B, T601) with the field filled.
+        let samples: [(String, LearnCard)] = [
+            ("cilo", .offer(LearnOffer(from: "Cilo", to: "SILO"))),
+            ("long", .offer(LearnOffer(from: "cube control get", to: "kubectl get"))),
+            ("ask", .ask(LearnAsk(word: "recieve", prefill: "receive"))),
         ]
-        for (name, offer) in samples {
+        for (name, card) in samples {
             for scheme in [ColorScheme.light, .dark] {
                 let state = LearnViewState()
                 state.visible = true
-                state.offer = offer
+                switch card {
+                case let .offer(offer): state.offer = offer
+                case let .ask(ask):
+                    state.ask = ask
+                    state.text = ask.prefill
+                }
                 let background = scheme == .dark
                     ? [Color(white: 0.28), Color(white: 0.08)]
                     : [Color(white: 0.96), Color(white: 0.72)]
                 let view = LearnView(state: state)
                     .environment(\.colorScheme, scheme)
                     .background(LinearGradient(colors: background, startPoint: .top, endPoint: .bottom))
-                let renderer = ImageRenderer(content: view)
-                renderer.scale = 2
-                guard let image = renderer.nsImage, let tiff = image.tiffRepresentation,
-                      let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { continue }
+                guard let png = render(view, dark: scheme == .dark) else { continue }
                 try png.write(to: dir.appendingPathComponent("learn-\(name)-\(scheme == .dark ? "dark" : "light").png"))
             }
         }
