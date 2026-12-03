@@ -463,6 +463,12 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
         probeShown = true
     }
 
+    /// `--glass-probe` (T1298): a janela, para o print fora da tela.
+    var probePanel: NSWindow? { panel }
+
+    /// O processo `WebContent` da página, para a CPU do `--glass-probe`.
+    var webProcess: pid_t? { (web?.value(forKey: "_webProcessIdentifier") as? NSNumber).map { pid_t($0.int32Value) } }
+
     /// A janela do `--cat-probe` está à vista, fora da tela.
     private var probeShown = false
 

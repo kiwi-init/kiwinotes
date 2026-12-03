@@ -117,9 +117,24 @@ async function scene(theme: "light" | "dark", tag: string) {
   await cornerShot(q, ".kn-memory-bubble", `${tag}-memoria-${theme}.png`);
   const memory = await look(q, ".kn-memory-bubble");
   const glass = await q.evaluate(() => document.querySelector(".kn-hub")?.getAttribute("data-glass") ?? null);
+  // A troca ao vivo (T1298): o "Reduzir transparência" ligado com o hub aberto. O helper manda o `glass` e o main, o
+  // `app.glassChanged`; aqui o evento vai direto à página, como o main o entrega. Sai o vidro, e volta quando desliga.
+  let live: { off: Awaited<ReturnType<typeof look>>; offGlass: string | null; back: string | null } | null = null;
+  if (glass === "true") {
+    const emit = (on: boolean) => q.evaluate((v) => (window as any).__kiwiEmit("app.glassChanged", { on: v }), on);
+    await emit(false);
+    await q.waitForFunction(() => !document.querySelector(".kn-hub")?.hasAttribute("data-glass"), null, { timeout: 5000 });
+    await cornerShot(q, ".kn-memory-bubble", `3-reduzir-ao-vivo-memoria-${theme}.png`);
+    const off = await look(q, ".kn-memory-bubble");
+    const offGlass = await q.evaluate(() => document.querySelector(".kn-hub")?.getAttribute("data-glass") ?? null);
+    await emit(true);
+    await q.waitForFunction(() => document.querySelector(".kn-hub")?.getAttribute("data-glass") === "true", null, { timeout: 5000 });
+    const back = await q.evaluate(() => document.querySelector(".kn-hub")?.getAttribute("data-glass") ?? null);
+    live = { off, offGlass, back };
+  }
   report.problems.push(...h.report.problems);
   await h.close();
-  return { answer, memory, glass };
+  return { answer, memory, glass, live };
 }
 
 /** A luz de uma cor `rgb(…)`, de 0 a 1. */
@@ -163,6 +178,12 @@ try {
       assert.ok(theme === "light" ? luma(l.color) < 0.4 : luma(l.color) > 0.6, `${name} (${theme}): a tinta é a do tema: ${l.color}`);
     }
     report.checks.push(`(${theme}) with the glass: data-glass on the hub; the answer and the memory bubble have a translucent tint with the backdrop blur, the Kiwi-colour outline and the app theme's ink`);
+    assert.ok(on.live, "a troca ao vivo rodou");
+    assert.equal(on.live.offGlass, null, `(${theme}) "Reduzir transparência" ao vivo: o hub tira o data-glass`);
+    assert.equal(on.live.off.bg, off.memory.bg, `(${theme}) ao vivo, o "Anotei" volta ao fundo de hoje: ${on.live.off.bg} × ${off.memory.bg}`);
+    assert.ok(!on.live.off.blur || on.live.off.blur === "none", `(${theme}) ao vivo, sem desfoque: ${on.live.off.blur}`);
+    assert.equal(on.live.back, "true", `(${theme}) desligado de novo, o vidro volta`);
+    report.checks.push(`(${theme}) "Reduce transparency" live (app.glassChanged false, then true, with the hub open): the data-glass goes, the memory bubble is today's solid one without blur, and the glass comes back`);
   }
 } catch (e) {
   report.problems.push(String((e as Error).stack ?? e));
