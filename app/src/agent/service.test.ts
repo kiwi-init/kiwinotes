@@ -1,7 +1,7 @@
 // O agente dentro do app (spec #8339, T8678): o serviço que as capacidades `agent.*` chamam, com o agente falso, um
 // registro do npm falso e local e os ajustes de verdade numa pasta tmp. Nada aqui abre o Claude Code nem vai à internet.
 
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -41,6 +41,11 @@ import { createHash } from "node:crypto";
 import { tempDir } from "../../test/tmp.ts";
 import { CAPSULE_MAX_TOKENS, modelTokens } from "./window.ts";
 import { effortHint, effortOptions, effortValue } from "../../ui/settings/agentText.ts";
+
+// Quase todo teste daqui abre o agente falso, um processo `bun` novo (#556). O 1º pedido de cada teste leva ~230 ms, mas
+// com a máquina cheia passa de 1 s (9 em 2.280, no 20× instrumentado), e já chegou a 3,4 s: dois desses num teste
+// estouram os 5 s do bun. O teto vale só para este arquivo (o `setDefaultTimeout` não passa para os outros).
+setDefaultTimeout(30_000);
 
 const AGY_LOGIN_TEXT = translate("pt", AGY_LOGIN_HELP);
 
@@ -307,6 +312,26 @@ describe("o download", () => {
     expect(m.statuses.find((s) => s.adapter.phase === "downloading")!.adapter.total).toBe(total);
     expect(steps.filter((d) => d > 0 && d < total).length).toBeGreaterThan(2);
     for (let i = 1; i < steps.length; i++) expect(steps[i]!).toBeGreaterThanOrEqual(steps[i - 1]!);
+  });
+
+  test("os ajustes de um status do meio demoram: ele não sai depois de um mais novo, e o último é o pronto (#556)", async () => {
+    const m = make({ reg: registry({ chunk: 8 * 1024, delayMs: 30 }) });
+    await m.svc.enable(true);
+    // A corrida do #556, sempre: cada 3º `load` demora mais que o intervalo do progresso (100 ms), e o status seguinte
+    // volta antes dele. Antes da correção, o `done` voltava atrás e o último status podia ser um "baixando".
+    const load = m.store.load.bind(m.store);
+    let n = 0;
+    m.store.load = async () => {
+      if (++n % 3 === 0) await Bun.sleep(250);
+      return load();
+    };
+    await m.svc.startDownload();
+    await until(() => m.statuses.some((s) => s.adapter.phase === "ready"));
+    await Bun.sleep(400);
+    const steps = m.statuses.filter((s) => s.adapter.phase === "downloading").map((s) => s.adapter.done!);
+    expect(steps.length).toBeGreaterThan(2);
+    for (let i = 1; i < steps.length; i++) expect(steps[i]!).toBeGreaterThanOrEqual(steps[i - 1]!);
+    expect(m.statuses.at(-1)!.adapter.phase).toBe("ready");
   });
 
   test("cancelar no meio apaga o que ficou pela metade, e o erro diz que foi cancelado", async () => {
@@ -2778,6 +2803,8 @@ describe("as rotinas (spec #12150)", () => {
     const { id } = await r.m.svc.ask("/lento");
     expect(await r.tick(at(16, 18))).toBeNull();
     await until(() => r.m.turns.some((e) => e.id === id && e.type === "done"));
+    // O `done` sai antes de o pedido soltar o agente (#13738): a conferência logo depois ainda o veria ocupado (#556).
+    await untilIdle(r.m);
     expect(await r.tick(at(16, 18, 1))).toBeTruthy();
   });
 

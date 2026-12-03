@@ -56,13 +56,14 @@ final class PDFExportTests: XCTestCase {
 
     /// Cada linha inteira numa folha só, e o texto todo, na ordem, sem nada perdido nem repetido. Um parágrafo pode
     /// passar de uma folha à outra entre duas linhas, como em qualquer PDF: onde a quebra cai depende das fontes e do
-    /// WebKit da máquina (o runner do CI quebra noutro lugar, T37765), então o teste roda em três tamanhos de letra.
+    /// WebKit da máquina (o runner do CI quebra noutro lugar, T37765), então o teste roda em três tamanhos de letra. Em
+    /// 14 e 18 px, também no Mac há parágrafos que atravessam a folha (revisão do T37765).
     @MainActor
     func testALongNoteGoesIntoA4PagesWithEveryLineWhole() async throws {
         let squash = { (s: String) in s.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
         // A folha leva a margem de 48 px em cima (menos na 1ª) e embaixo: em pontos, 48 × 595,28 / 794.
         let margin: CGFloat = 48 * 595.28 / 794
-        for size in [15, 16, 17] {
+        for size in [14, 16, 18] {
             let doc = try await render("<h1>Plano</h1>" + (1...90).map { "<p>\(paragraph($0))</p>" }.joined(), style: "article{font-size:\(size)px}")
             XCTAssertGreaterThanOrEqual(doc.pageCount, 4)
             assertA4(doc)

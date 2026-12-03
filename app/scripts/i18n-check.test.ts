@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
-import { cpSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { tempDir } from "../test/tmp.ts";
 import { en } from "../src/shared/i18n/en.ts";
 import { pt } from "../src/shared/i18n/pt.ts";
-import { checkedFiles, fileTexts, fixedTexts, MAIN_DIRS, MAIN_FILES, mainFixedTexts, htmlMascotHits, mascotNameHits, SWIFT_DIRS, swiftFixedTexts } from "./i18n-check.ts";
+import { checkedFiles, fileTexts, fixedTexts, MAIN_FILES, mainFixedTexts, htmlMascotHits, mascotNameHits, SWIFT_DIRS, swiftFixedTexts } from "./i18n-check.ts";
 
 test("acha o texto entre as tags, os atributos visíveis e as opções; ignora o t(), o código e o sem letra (T28190)", () => {
   const src = `
@@ -101,25 +101,32 @@ test("o Swift do helper não tem texto fixo (T28192)", () => {
 
 test("um texto fixo em qualquer arquivo da tela, novo ou antigo, faz o check sair 1, e sem ele sai 0 (T30630)", () => {
   const root = path.resolve(import.meta.dir, "..");
-  // A árvore falsa (`<tmp>/app` e `<tmp>/native`): as pastas que o check lê, copiadas.
+  // A árvore falsa (`<tmp>/app` e `<tmp>/native`), pequena: o processo lê cada arquivo pelo compilador do TS, e a árvore
+  // inteira, duas vezes, passou dos 5 s no runner do CI (T37845). Que a árvore de verdade está limpa, quem prova é o
+  // teste de cima, o do Swift e o passo do i18n-check no CI; este prova o exit e que o check acha o arquivo novo e o antigo.
   const dir = path.join(tempDir("i18n-check-"), "app");
-  mkdirSync(dir);
-  for (const d of ["ui", ...MAIN_DIRS]) cpSync(path.join(root, d), path.join(dir, d), { recursive: true, filter: (p) => !p.includes("node_modules") });
-  for (const f of MAIN_FILES) cpSync(path.join(root, f), path.join(dir, f), { recursive: true });
-  for (const d of SWIFT_DIRS) cpSync(path.join(root, d), path.join(dir, d), { recursive: true });
+  const old = "ui/notes/files/DrawioViewer.tsx";
+  for (const f of [old, "src/bun/menus.ts", ...MAIN_FILES]) cpSync(path.join(root, f), path.join(dir, f), { recursive: true });
+  for (const d of SWIFT_DIRS) mkdirSync(path.join(dir, d), { recursive: true });
   const run = () => Bun.spawnSync(["bun", path.join(root, "scripts/i18n-check.ts")], { env: { ...process.env, KIWI_I18N_ROOT: dir, GITHUB_ACTIONS: "" } });
-  expect(run().exitCode).toBe(0);
-  // Uma tela nova, que nenhuma lista conhece, e um .ts da UI fora do editor.
+  const clean = run();
+  expect(clean.exitCode).toBe(0);
+  expect(clean.stdout.toString()).toContain(`i18n: ${2 + MAIN_FILES.length} arquivos`);
+  // Uma tela nova, que nenhuma lista conhece, um .ts da UI fora do editor e um texto solto num arquivo antigo.
   mkdirSync(path.join(dir, "ui/nova"));
   writeFileSync(path.join(dir, "ui/nova/Nova.tsx"), "export const Nova = () => <p>Texto solto</p>;\n");
   writeFileSync(path.join(dir, "ui/nova/texto.ts"), 'export const aviso = (n: number) => (n > 1 ? "Não deu" : "ok");\n');
+  const oldLine = readFileSync(path.join(dir, old), "utf8").split("\n").length;
+  appendFileSync(path.join(dir, old), "export const Velho = () => <p>Texto velho</p>;\n");
   const out = run();
   expect(out.exitCode).toBe(1);
   expect(out.stderr.toString()).toContain("ui/nova/Nova.tsx:1");
   expect(out.stderr.toString()).toContain("Texto solto");
   expect(out.stderr.toString()).toContain("ui/nova/texto.ts:1");
   expect(out.stderr.toString()).toContain("Não deu");
-});
+  expect(out.stderr.toString()).toContain(`${old}:${oldLine} texto fixo fora do catálogo: Texto velho`);
+  // Sobe dois processos: o teto dos testes que sobem processo, para um runner do CI carregado.
+}, 30_000);
 
 test("a chave do catálogo não conta como texto (T29842)", () => {
   const src = 'const a = { label: "editor.menu.cut" };\nconst b = { label: "Recortar" };\nconst c = { label: "editor.naoExiste" };';
