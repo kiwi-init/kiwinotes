@@ -22,25 +22,29 @@ Com ela ligada, a sessão abre com as ferramentas `WebSearch` e `WebFetch` (`too
    título.
 3. O adaptador 0.106.0 **só põe o `_meta.claudeCode.toolName` no pedido de permissão de uma ferramenta MCP** (ou de um
    subagente): `permissionToolCallMeta`, em `dist/permissions/presentation.js`. Numa ferramenta embutida, o pedido vem
-   só com o título: `Search "<a busca>"` (`WebSearch`) ou `Fetch <url>` (`WebFetch`), de `dist/tool-calls/reporters/web.js`.
-4. O host recebe o título, `isWebTool('Search "…"')` dá `false`, e a resposta é o `reject_once`. O agente ouve "User
-   refused permission" e diz à pessoa que não consegue pesquisar.
+   sem `_meta`, mas com o nome no campo `name` do ACP (`renderer.permissionToolCall`, `dist/tool-calls/renderer.js`):
+   `{ toolCallId, name: "WebSearch", status: "pending", rawInput, title: "Search \"<a busca>\"", kind: "fetch", content }`.
+   O título da `WebFetch` é `Fetch <url>` (`dist/tool-calls/reporters/web.js`).
+4. **O host não lê o `name`.** Ele cai no título, `isWebTool('Search "…"')` dá `false`, e a resposta é o `reject_once`.
+   O agente ouve "User refused permission" e diz à pessoa que não consegue pesquisar.
 
 **Por que os testes não pegaram:** o agente falso (`fake/agent.ts`, `webSearchFake`) manda o pedido de permissão
-**com** o `_meta.claudeCode.toolName: "WebSearch"`. O real não manda. O falso não imita o real nesse ponto.
+**com** o `_meta.claudeCode.toolName: "WebSearch"`. O real manda o `name`, sem o `_meta`. O falso não imita o real nesse
+ponto.
 
 **A prova, sem o agente de verdade:** um agente ACP mínimo que pede a permissão nos dois formatos, contra o `AgentHost`
 com `webTools: () => true` (um roteiro local, fora do repo):
 
-| Formato do pedido | O que o host respondeu |
-|---|---|
-| o do falso (`_meta.claudeCode.toolName: "WebSearch"`) | permitiu |
-| o do adaptador 0.106.0 (título `Search "…"`, sem `_meta`) | **recusou** (`permission Search "…" denied`) |
+| Formato do pedido | O host de hoje | O host lendo o `name` |
+|---|---|---|
+| o do falso (`_meta.claudeCode.toolName: "WebSearch"`) | permitiu | permitiu |
+| o do adaptador 0.106.0 (`name: "WebSearch"`, título `Search "…"`, sem `_meta`) | **recusou** (`permission Search "…" denied`) | permitiu |
 
-O adaptador manda antes, no `tool_call`, o `_meta.claudeCode.toolName` certo (`tool-calls/renderer.js`), com o mesmo
-`toolCallId` do pedido de permissão. **A correção da task 2:** o host guarda o nome de cada `toolCallId` que chega no
-`tool_call` e decide a permissão por ele; e o falso passa a mandar o pedido como o real (só o título), para o teste
-pegar a volta do defeito.
+**A correção recomendada para a task 2:** o `toolName()` lê o `call.name` depois do `_meta` e antes do título. É uma
+linha, sem estado, e o `name` é do esquema do ACP (`ToolCallUpdate.name`, "the programmatic name of the tool", no
+`@agentclientprotocol/sdk` 2.6.0), não um detalhe do adaptador. O mapa pelo `toolCallId` (o nome do `tool_call` de
+antes) fica só como alternativa, se um agente mandar o pedido sem o `name`; hoje não há esse caso. E o falso passa a
+mandar o pedido como o real (o `name` e o título `Search "…"`, sem o `_meta`), senão o teste repete o buraco.
 
 **O que falta confirmar:** o teste com o agente de verdade, que é do harry (Done when do spec). A leitura do adaptador e
 a prova acima não dependem da conta dele.
@@ -60,7 +64,7 @@ o que o agente disser.
 | L5 | **Outros servidores MCP** (os da pessoa) | O agente não vê o MCP que a pessoa usa no terminal | `strictMcpConfig: true` e `settingSources: []` (Claude); `--allowed-mcp-server-names kiwi` (Gemini); `mcpServers: []` (agy) | Sim: só o servidor do Kiwi | O agente usaria os MCP do terminal (Slack, banco, nuvem…) | **Médio a alto:** cada servidor tem os próprios dados e ações, fora do filtro e do desfazer do Kiwi. Melhor uma lista escolhida na tela que "todos" |
 | L6 | **As configurações e os hooks do `~/.claude`** | As regras, os hooks, as skills e o modo de permissão do terminal não valem no Kiwi | `settingSources: []`; `allowDangerouslySkipPermissions: false` | Sim: o agente do Kiwi é isolado do terminal da pessoa | Valeriam as regras e os hooks do terminal | **Alto:** um `bypassPermissions` no `settings.json` liberaria tudo (o motivo do `allowDangerouslySkipPermissions: false`, spec #8368); hooks rodam comandos. O adaptador ainda lê o modelo, o `apiKeyHelper` e o modo padrão dali |
 | L7 | **Subagentes, skills, plano e perguntas de múltipla escolha** (`Task`, `Skill`, `ExitPlanMode`, `AskUserQuestion`) | Não aparecem | `tools: []`; o `AskUserQuestion` sai porque o Kiwi não anuncia o `elicitation` | Não é de privacidade: é o isolamento | O agente faria tarefas mais longas e perguntaria por botões | Médio: gasto maior e mais idas; a pergunta por botões pede tela nova |
-| L8 | **Apagar notas** | "Não posso apagar notas" | Não há ação de apagar (`tools/tools.ts`: "Nada apaga uma nota; o antes fica nas Versões") | Não: é segurança do conteúdo | Apagaria notas pelo agente | Médio: um erro do agente some com uma nota. Mover para uma pasta "Lixeira" dá o mesmo sem perder |
+| L8 | **Apagar notas** | "Não posso apagar notas" | Não há ação de apagar (`tools/kiwi-tool.ts`: "Nada apaga uma nota; o antes fica nas Versões"; a regra, em `tools/writer.ts`) | Não: é segurança do conteúdo | Apagaria notas pelo agente | Médio: um erro do agente some com uma nota. Mover para uma pasta "Lixeira" dá o mesmo sem perder |
 | L9 | **Escrever sem o escritor** | "O Kiwi só lê" | `writes` só com o escritor e o registro (`tools/server.ts`) | Não | — | Nenhum: é o modo de só leitura, de propósito |
 | L10 | **Propostas e memória fora da sessão do app** | "Sem propostas" / "sem a memória" | `proposes` e `memory` ligados só com o app (`server.ts`); a memória pede o cofre | Não | — | Nenhum: é a CLI/headless |
 | L11 | **Falar (o `cat_speak`) fora de um pedido** | "Só vale dentro de um pedido" | `speech` só num pedido em andamento (`kiwi-tool.ts`) | Não | — | Nenhum |
@@ -73,7 +77,7 @@ o que o agente disser.
 
 | # | Recomendação |
 |---|---|
-| L1 | **Corrigir** (task 2): nome pelo `tool_call`, falso igual ao real, aviso e botão no balão (D1) |
+| L1 | **Corrigir** (task 2): o host lê o `name` do pedido, o falso igual ao real, aviso e botão no balão (D1) |
 | L2 | Liberar com o interruptor, depois do L1, se o harry usa o Gemini ou o Antigravity |
 | L15 | Corrigir junto com o L1: a recusa da web no balão, com o botão de ligar |
 | L8 | Talvez: "apagar" como mover para uma pasta de lixeira, com desfazer |
