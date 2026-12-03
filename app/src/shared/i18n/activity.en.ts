@@ -180,7 +180,7 @@ export const enActivity: { readonly [K in keyof typeof ptActivity]: Entry } = {
   "activity.change.created": "Created {where}",
   "activity.change.appended": "Added to {where}",
   "activity.change.replaced": "Changed {where}",
-  "activity.change.trashed": "Deleted {where} (it's in Kiwi's trash)",
+  "activity.change.trashed": "Deleted {where}",
   "activity.view.noCopy": "The copy from before isn't kept anymore: there's nothing to show.",
   "activity.view.undone": "Undone {when}. The text the agent had written is in the note's Versions; below, the text from before.",
   "activity.view.gone": "The note isn't there anymore: it was renamed, moved or deleted. Below, the text from before.",

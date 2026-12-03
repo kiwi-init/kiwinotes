@@ -62,7 +62,7 @@ describe("a seção Atividade do agente: os textos", () => {
     expect(changeLine({ kind: "appended", path: "Ideias.md" })).toBe("Acrescentou em Ideias");
     expect(changeLine({ kind: "replaced", path: "Projetos/Kiwi.md", section: "Prazo" })).toBe("Trocou Projetos/Kiwi › Prazo");
     // A nota apagada (T558): o nome de onde ela saiu, nunca o caminho na lixeira do Kiwi.
-    expect(changeLine({ kind: "trashed", path: ".kiwi-lixeira/Ideias 2.md", from: "Ideias.md" })).toBe("Apagou Ideias (está na lixeira do Kiwi)");
+    expect(changeLine({ kind: "trashed", path: ".kiwi-lixeira/Ideias 2.md", from: "Ideias.md" })).toBe("Apagou Ideias");
     const c = { at: at(13, 10, 0), kind: "appended" as const, path: "a.md", before: 1, after: 2, version: "v" };
     expect(openChanges({ id: "p", at: c.at, request: "", reads: [], changes: [c, { ...c, undone: c.at }] })).toBe(1);
   });

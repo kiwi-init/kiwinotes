@@ -177,7 +177,7 @@ export const ptActivity = {
   "activity.change.created": "Criou {where}",
   "activity.change.appended": "Acrescentou em {where}",
   "activity.change.replaced": "Trocou {where}",
-  "activity.change.trashed": "Apagou {where} (está na lixeira do Kiwi)",
+  "activity.change.trashed": "Apagou {where}",
   "activity.view.noCopy": "A cópia de antes não está mais guardada: não há o que mostrar.",
   "activity.view.undone": "Desfeito {when}. O texto que o agente tinha escrito está nas Versões da nota; abaixo, o texto de antes.",
   "activity.view.gone": "A nota não está mais lá: foi renomeada, movida ou apagada. Abaixo, o texto de antes.",
