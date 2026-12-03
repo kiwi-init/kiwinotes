@@ -20,8 +20,9 @@ function world() {
   writeFileSync(path.join(outside, "Leia-me.md"), "# Leia-me\n\nexemplo de fora\n");
   writeFileSync(path.join(outside, "Notas da Ana.markdown"), "# Ana\n");
   const url = (p: string) => pathToFileURL(p).href;
-  const opened = new OpenedFiles({ root: async () => vault, home: base });
-  return { base, vault, outside, url, opened };
+  const backupDir = path.join(base, "dados", "avulsos-antes");
+  const opened = new OpenedFiles({ root: async () => vault, home: base, backupDir });
+  return { base, vault, outside, url, opened, backupDir };
 }
 
 describe("o file:// do Finder", () => {
@@ -143,6 +144,71 @@ describe("o avulso salvo no lugar", () => {
     expect(statSync(file).mode & 0o777).toBe(0o600);
     const { readdirSync } = await import("node:fs");
     expect(readdirSync(outside).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+  });
+
+  test("primeiro direto no arquivo: o mesmo arquivo (inode), nada novo na pasta dele (lead #1520)", async () => {
+    const { outside, url, opened } = world();
+    const file = path.join(outside, "Leia-me.md");
+    const { readdirSync } = await import("node:fs");
+    const before = { ino: statSync(file).ino, files: readdirSync(outside).sort() };
+    const r = await opened.receive([url(file)]);
+    const n = await opened.get(r.show!);
+    expect(await opened.save(r.show!, "# Leia-me\n\nno lugar\n", n.version)).toMatchObject({ saved: true });
+    expect(readFileSync(file, "utf8")).toBe("# Leia-me\n\nno lugar\n");
+    expect(statSync(file).ino).toBe(before.ino);
+    expect(readdirSync(outside).sort()).toEqual(before.files);
+  });
+
+  test("o arquivo sem permissão de escrita: aí sim o temporário ao lado e o rename, com o modo de antes", async () => {
+    const { outside, url, opened, backupDir } = world();
+    const file = path.join(outside, "Leia-me.md");
+    const r = await opened.receive([url(file)]);
+    const n = await opened.get(r.show!);
+    const ino = statSync(file).ino;
+    chmodSync(file, 0o444);
+    expect(await opened.save(r.show!, "pelo temporário", n.version)).toMatchObject({ saved: true });
+    expect(readFileSync(file, "utf8")).toBe("pelo temporário");
+    expect(statSync(file).ino).not.toBe(ino);
+    expect(statSync(file).mode & 0o777).toBe(0o444);
+    const { existsSync, readdirSync } = await import("node:fs");
+    expect(readdirSync(outside).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+    expect(existsSync(backupDir) ? readdirSync(backupDir) : []).toEqual([]);
+  });
+
+  test("a cópia de antes fica na pasta de dados (0600, pasta 0700) durante a gravação e é apagada depois (lead #1520)", async () => {
+    const { outside, backupDir, vault, base } = world();
+    const seen: { file: string; content: string; mode: number; dirMode: number; inFile: string }[] = [];
+    const file = path.join(outside, "Leia-me.md");
+    const opened = new OpenedFiles({
+      root: async () => vault,
+      home: base,
+      backupDir,
+      onBackup: (b) => {
+        seen.push({ file: b, content: readFileSync(b, "utf8"), mode: statSync(b).mode & 0o777, dirMode: statSync(backupDir).mode & 0o777, inFile: readFileSync(file, "utf8") });
+      },
+    });
+    const r = await opened.receive([pathToFileURL(file).href]);
+    const n = await opened.get(r.show!);
+    expect(await opened.save(r.show!, "versão nova", n.version)).toMatchObject({ saved: true });
+    expect(seen).toHaveLength(1);
+    expect(path.dirname(seen[0]!.file)).toBe(backupDir);
+    expect(seen[0]).toMatchObject({ content: "# Leia-me\n\nexemplo de fora\n", mode: 0o600, dirMode: 0o700, inFile: "# Leia-me\n\nexemplo de fora\n" });
+    const { existsSync, readdirSync } = await import("node:fs");
+    expect(existsSync(seen[0]!.file)).toBe(false);
+    expect(readdirSync(backupDir)).toEqual([]);
+    expect(readFileSync(file, "utf8")).toBe("versão nova");
+  });
+
+  test("mudou fora desde a leitura: nem cópia nem gravação", async () => {
+    const { outside, url, backupDir } = world();
+    const file = path.join(outside, "Leia-me.md");
+    const calls: string[] = [];
+    const opened = new OpenedFiles({ root: async () => null, backupDir, onBackup: (b) => void calls.push(b) });
+    const r = await opened.receive([url(file)]);
+    const n = await opened.get(r.show!);
+    writeFileSync(file, "mudou fora");
+    expect(await opened.save(r.show!, "minha", n.version)).toMatchObject({ saved: false, current: { content: "mudou fora" } });
+    expect(calls).toEqual([]);
   });
 
   test("mudou fora desde a leitura: não grava e devolve o de agora", async () => {

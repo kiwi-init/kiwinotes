@@ -15,7 +15,7 @@
 import { isUtf8 } from "node:buffer";
 import { createHash, randomBytes } from "node:crypto";
 import { constants, realpathSync } from "node:fs";
-import { access, chmod, open as openFile, readFile, realpath, rename, rm, stat } from "node:fs/promises";
+import { access, chmod, mkdir, open as openFile, readFile, realpath, rename, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import type { Note, NoteMeta, SaveResult } from "./vault.ts";
 import { versionOf, writeDurable } from "./vault.ts";
 import { VaultError } from "./paths.ts";
+import { dataDir } from "../store/files.ts";
 
 import { LOOSE_PREFIX } from "../shared/opened-path.ts";
 
@@ -127,6 +128,10 @@ export interface OpenedOptions {
   /** A raiz do cofre aberto agora (a pasta de notas), ou null sem cofre. */
   root(): Promise<string | null>;
   home?: string;
+  /** Onde fica a cópia de antes enquanto o avulso é gravado no lugar; por padrão, `<dados do Kiwi>/avulsos-antes`. */
+  backupDir?: string;
+  /** Só para os testes: chamada com a cópia de antes já gravada, antes de truncar o arquivo. */
+  onBackup?: (file: string) => void | Promise<void>;
 }
 
 /**
@@ -251,34 +256,20 @@ export class OpenedFiles {
     const current = await this.get(p);
     if (current.version !== baseVersion) return { saved: false, current };
     if (current.readOnly) throw new VaultError("E_NOT_UTF8", "the file is not UTF-8; Kiwi won't write over it");
-    const dir = path.dirname(e.abs);
-    const temp = path.join(dir, `.kiwi-${randomBytes(6).toString("hex")}.tmp`);
-    let inPlace = false;
-    try {
-      await writeDurable(temp, content);
-    } catch (err) {
-      await rm(temp, { force: true }).catch(() => {});
-      const code = (err as NodeJS.ErrnoException).code;
-      if (code !== "EACCES" && code !== "EPERM" && code !== "EROFS") throw err;
-      inPlace = true;
-    }
-    // A conferência logo antes de trocar: uma edição de fora no meio não se perde.
-    const raw = await readFile(e.abs).catch(() => null);
-    if (raw === null || versionOf(raw.toString("utf8")) !== baseVersion) {
-      if (!inPlace) await rm(temp, { force: true }).catch(() => {});
-      return { saved: false, current: await this.get(p) };
-    }
-    if (inPlace) {
-      const fh = await openFile(e.abs, "r+");
+    // Primeiro direto no arquivo (lead #1520): criar um arquivo novo em Documentos ou na Mesa dispara o pedido de
+    // permissão do macOS, e gravar no arquivo que a pessoa abriu não. O temporário ao lado só quando isso falha.
+    const wrote = await this.writeInPlace({ id: e.item.id, abs: e.abs }, content, baseVersion);
+    if (wrote === "conflict") return { saved: false, current: await this.get(p) };
+    if (wrote === "denied") {
+      const dir = path.dirname(e.abs);
+      const temp = path.join(dir, `.kiwi-${randomBytes(6).toString("hex")}.tmp`);
       try {
-        await fh.truncate(0);
-        await fh.write(content, 0, "utf8");
-        await fh.sync();
-      } finally {
-        await fh.close();
-      }
-    } else {
-      try {
+        await writeDurable(temp, content);
+        // A conferência logo antes de trocar: uma edição de fora no meio não se perde.
+        if (!(await this.unchanged(e.abs, baseVersion))) {
+          await rm(temp, { force: true }).catch(() => {});
+          return { saved: false, current: await this.get(p) };
+        }
         const old = await stat(e.abs);
         await chmod(temp, old.mode & 0o7777);
         await rename(temp, e.abs);
@@ -289,5 +280,59 @@ export class OpenedFiles {
     }
     const { content: _c, outside: _o, readOnly: _r, ...meta } = await this.get(p);
     return { saved: true, meta };
+  }
+  /** A pasta das cópias de antes: dentro da pasta de dados do Kiwi, só da pessoa (0700). */
+  private backupDir(): string {
+    return this.options.backupDir ?? path.join(process.env.KIWI_DATA_DIR || dataDir(), "avulsos-antes");
+  }
+
+  private async unchanged(abs: string, baseVersion: string): Promise<boolean> {
+    const raw = await readFile(abs).catch(() => null);
+    return raw !== null && versionOf(raw.toString("utf8")) === baseVersion;
+  }
+
+  /**
+   * Grava no próprio arquivo: abre para escrita, guarda o conteúdo de antes na pasta de dados, trunca, grava e faz o
+   * `fsync`; só então apaga a cópia. Se a luz cair no meio, a cópia fica. Sem permissão de escrita no arquivo, volta
+   * "denied" sem ter tocado em nada, e o `save` tenta o temporário ao lado.
+   */
+  private async writeInPlace(e: { id: string; abs: string }, content: string, baseVersion: string): Promise<"saved" | "denied" | "conflict"> {
+    let fh;
+    try {
+      fh = await openFile(e.abs, "r+");
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "EACCES" || code === "EPERM" || code === "EROFS") return "denied";
+      throw err;
+    }
+    try {
+      const before = await fh.readFile();
+      // A conferência logo antes de gravar: uma edição de fora no meio não se perde.
+      if (versionOf(before.toString("utf8")) !== baseVersion) return "conflict";
+      const dir = this.backupDir();
+      await mkdir(dir, { recursive: true, mode: 0o700 });
+      const backup = path.join(dir, `${e.id}-${randomBytes(4).toString("hex")}.antes`);
+      await writeDurable(backup, before);
+      await chmod(backup, 0o600).catch(() => {});
+      await this.options.onBackup?.(backup);
+      try {
+        await fh.truncate(0);
+        await fh.write(content, 0, "utf8");
+        await fh.sync();
+      } catch (err) {
+        // A gravação parou no meio (disco cheio, por exemplo): o conteúdo de antes volta, e a cópia fica se nem isso der.
+        try {
+          await fh.truncate(0);
+          await fh.write(before, 0, before.length, 0);
+          await fh.sync();
+          await rm(backup, { force: true });
+        } catch {}
+        throw err;
+      }
+      await rm(backup, { force: true });
+      return "saved";
+    } finally {
+      await fh.close();
+    }
   }
 }
