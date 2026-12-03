@@ -389,7 +389,10 @@ export type { NoteModel };
 //   o `app.openLoginItemsSettings` abre o painel dos Ajustes do Sistema, os dois só no clique da pessoa. E "Abrir sem
 //   janela", o `startWithoutWindow` nas settings (desligado por padrão): ligado, o app sobe só na barra, sem o hub,
 //   menos na primeira abertura. Só acréscimo.
-export const UI_CONTRACT_VERSION = "1.121.0";
+// 1.122.0 (T255, spec #71): "Mostrar o texto enquanto eu falo", o `liveText` nas settings (ligado por padrão). O helper
+//   recebe no `config.set {liveText}` e, desligado, não decodifica durante a fala; vale a partir do próximo ditado. Só
+//   acréscimo.
+export const UI_CONTRACT_VERSION = "1.122.0";
 
 /** A voz do Kiwi pelo ElevenLabs nos Ajustes (T31628): só se há chave, nunca ela. */
 export interface ElevenLabsStatus {

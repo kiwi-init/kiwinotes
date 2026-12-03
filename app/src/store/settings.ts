@@ -87,6 +87,11 @@ export interface AppSettings {
   /** Os sons de início e de fim do ditado e da reunião (T5833, #213). Ligados por padrão; o helper recebe no `config.set`. */
   cues: boolean;
   /**
+   * "Mostrar o texto enquanto eu falo" (spec #71): o texto na pílula durante o ditado. Ligado por padrão; o helper recebe
+   * no `config.set {liveText}` e, desligado, não decodifica durante a fala. Vale a partir do próximo ditado.
+   */
+  liveText: boolean;
+  /**
    * O modo preciso do ditado (T6602, #6894): o Whisper small no lugar do Parakeet, com o dicionário como prompt. Erra
    * menos os termos técnicos, a ~0,3 s por ditado. Desligado por padrão; ligar baixa o modelo (270 MB), e desligar apaga.
    */
@@ -325,7 +330,7 @@ export function sanitizeAgentSettings(input: unknown): AgentSettings {
 /** Até quantas fixadas. */
 export const MAX_PINNED = 200;
 
-export const DEFAULT_SETTINGS: AppSettings = { shortcuts: sanitizeShortcuts({}), notesShortcut: sanitizeShortcuts({}).notes, pinned: [], appearance: DEFAULT_APPEARANCE, templatesFolder: DEFAULT_TEMPLATES_FOLDER, dailyFolder: "Diário", attachmentsFolder: DEFAULT_ATTACHMENTS_FOLDER, ocr: true, semanticSearch: true, checkUpdates: true, startWithoutWindow: false, trayIcon: DEFAULT_TRAY_ICON, language: DEFAULT_LANGUAGE, savedSearches: [], microphone: DEFAULT_MICROPHONE, showExtensions: false, cues: true, preciseDictation: false, catVoiceProvider: DEFAULT_CAT_VOICE_PROVIDER, elevenLabsVoiceId: DEFAULT_ELEVENLABS_VOICE, elevenLabsModel: DEFAULT_ELEVENLABS_MODEL, googleTtsVoice: DEFAULT_GOOGLE_TTS_VOICE, meetings: DEFAULT_MEETING_SETTINGS, noteWidth: NOTE_WIDTH.default, agent: DEFAULT_AGENT_SETTINGS, kiwicat: { show: true, overlay: true, cor: DEFAULT_CAT_COLOR, posicao: DEFAULT_CAT_POSITION, tamanho: CAT_SIZE.default, voz: DEFAULT_CAT_VOICE }, firstRun: "done" };
+export const DEFAULT_SETTINGS: AppSettings = { shortcuts: sanitizeShortcuts({}), notesShortcut: sanitizeShortcuts({}).notes, pinned: [], appearance: DEFAULT_APPEARANCE, templatesFolder: DEFAULT_TEMPLATES_FOLDER, dailyFolder: "Diário", attachmentsFolder: DEFAULT_ATTACHMENTS_FOLDER, ocr: true, semanticSearch: true, checkUpdates: true, startWithoutWindow: false, trayIcon: DEFAULT_TRAY_ICON, language: DEFAULT_LANGUAGE, savedSearches: [], microphone: DEFAULT_MICROPHONE, showExtensions: false, cues: true, liveText: true, preciseDictation: false, catVoiceProvider: DEFAULT_CAT_VOICE_PROVIDER, elevenLabsVoiceId: DEFAULT_ELEVENLABS_VOICE, elevenLabsModel: DEFAULT_ELEVENLABS_MODEL, googleTtsVoice: DEFAULT_GOOGLE_TTS_VOICE, meetings: DEFAULT_MEETING_SETTINGS, noteWidth: NOTE_WIDTH.default, agent: DEFAULT_AGENT_SETTINGS, kiwicat: { show: true, overlay: true, cor: DEFAULT_CAT_COLOR, posicao: DEFAULT_CAT_POSITION, tamanho: CAT_SIZE.default, voz: DEFAULT_CAT_VOICE }, firstRun: "done" };
 
 /** Uma pasta de modelos que vale: relativa, sem `..` nem ponto no começo de um pedaço (a validação de vault é do engine). */
 export function sanitizeTemplatesFolder(input: unknown): string {
@@ -390,6 +395,7 @@ export function sanitizeSettings(input: unknown): AppSettings {
     microphone: isMicrophoneChoice(o.microphone) ? o.microphone : DEFAULT_MICROPHONE,
     showExtensions: o.showExtensions === true,
     cues: o.cues !== false,
+    liveText: o.liveText !== false,
     preciseDictation: o.preciseDictation === true,
     catVoiceProvider: isCatVoiceProvider(o.catVoiceProvider) ? o.catVoiceProvider : DEFAULT_CAT_VOICE_PROVIDER,
     elevenLabsVoiceId: isElevenLabsVoiceId(o.elevenLabsVoiceId) ? o.elevenLabsVoiceId : DEFAULT_ELEVENLABS_VOICE,

@@ -109,6 +109,15 @@ export function shortcutsConfig(settings: Pick<AppSettings, "shortcuts">): Extra
   return { type: "config.set", shortcuts: Object.fromEntries(GLOBAL_SHORTCUT_IDS.filter((id) => id !== "agent").map((id) => [id, settings.shortcuts[id]])) };
 }
 
+/**
+ * Os ajustes de reunião (R6), os sons (T5833) e o texto ao vivo na pílula (spec #71) num `config.set` só deles: um helper
+ * de antes do R2 recusa os campos e não leva junto o atalho das notas. O `liveText` vale a partir do próximo ditado.
+ */
+export function dictationConfig(settings: Pick<AppSettings, "meetings" | "cues" | "liveText">): Extract<Command, { type: "config.set" }> {
+  const m = settings.meetings;
+  return { type: "config.set", meetingSuggest: m.suggest, meetingApps: m.apps, cues: settings.cues, liveText: settings.liveText };
+}
+
 export class Session {
   readonly sidecar: Sidecar;
   readonly dictation: Dictation;
@@ -355,11 +364,8 @@ export class Session {
     // atalho das notas.
     const mic = await this.sidecar.send({ type: "config.set", microphone: settings.microphone }).catch(() => undefined);
     if (mic && !mic.ok) console.warn(`[session] config.set microphone: ${mic.error}`);
-    // Os ajustes de reunião (R6) num `config.set` só deles, pelo mesmo motivo: um helper de antes do R2 recusa os campos.
-    const m = settings.meetings;
-    const meeting = await this.sidecar
-      .send({ type: "config.set", meetingSuggest: m.suggest, meetingApps: m.apps, cues: settings.cues })
-      .catch(() => undefined);
+    // Os ajustes de reunião, os sons e o texto ao vivo num `config.set` só deles, pelo mesmo motivo (`dictationConfig`).
+    const meeting = await this.sidecar.send(dictationConfig(settings)).catch(() => undefined);
     if (meeting && !meeting.ok) console.warn(`[session] config.set meetings: ${meeting.error}`);
     // O modo preciso (T6602) por último e sem esperar: ligar pode baixar 270 MB.
     void this.precise.apply(settings.preciseDictation);

@@ -38,9 +38,10 @@ final class Helper {
     private var agentGate = AgentMicGate()
     /// The agent's transcription is under way; Esc now drops it (`agentDropped`), and nothing is sent.
     private var agentTranscribing = false
-    /// L22 (issue #4): the live text in the pill. `KIWI_LIVE_TEXT=off` turns it off; `KIWI_LIVE_TEXT_INTERVAL` and
+    /// L22 (issue #4): the live text in the pill. Ajustes › Ditado turns it off (`config.set {liveText}`, spec #71), and
+    /// `KIWI_LIVE_TEXT=off` still forces it off; `KIWI_LIVE_TEXT_INTERVAL` and
     /// `KIWI_LIVE_TEXT_WINDOW` (seconds) change the pace, to measure the CPU (review #37166).
-    private let liveTextOn = ProcessInfo.processInfo.environment["KIWI_LIVE_TEXT"] != "off"
+    private var liveTextSwitch = LiveTextSwitch()
     private let liveInterval = ProcessInfo.processInfo.environment["KIWI_LIVE_TEXT_INTERVAL"].flatMap(Double.init) ?? LiveText.defaultInterval
     private let liveWindow = ProcessInfo.processInfo.environment["KIWI_LIVE_TEXT_WINDOW"].flatMap(Double.init) ?? LiveText.defaultWindow
     private var liveText = LiveText()
@@ -937,8 +938,9 @@ final class Helper {
     /// Starts the live text of the dictation that just started: a check every 0.1 s, a decode when `LiveText` says.
     private func startLiveText(_ source: @escaping LiveSource) {
         stopLiveText()
-        guard liveTextOn else { return }
-        liveText = LiveText(sampleRate: AudioCapture.sampleRate, interval: liveInterval, window: liveWindow)
+        // Spec #71: off in Ajustes, no session: no timer and no decode until the dictation ends.
+        guard let session = liveTextSwitch.session(sampleRate: AudioCapture.sampleRate, interval: liveInterval, window: liveWindow) else { return }
+        liveText = session
         let generation = liveGeneration
         let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in self?.liveTick(generation, source) }
         RunLoop.main.add(timer, forMode: .common)
@@ -1635,6 +1637,8 @@ final class Helper {
         if let value = message.fields["meetingSuggest"], !(value is Bool) { return "invalid_value" }
         // T5833: os sons de início e de fim (padrão: ligados).
         if let value = message.fields["cues"], !(value is Bool) { return "invalid_value" }
+        // Spec #71: "Mostrar o texto enquanto eu falo" (on by default); it counts from the next dictation.
+        if let error = LiveTextSwitch.validate(message.fields) { return error }
         if let value = message.fields["agentBusy"], !(value is Bool) { return "invalid_value" }
         if let value = message.fields["meetingApps"], MeetingApps.parse(value) == nil { return "invalid_value" }
         // T6602: `precise`, o caminho do GGUF do Whisper do modo preciso, ou null para desligar.
@@ -1661,6 +1665,7 @@ final class Helper {
             if meetings?.capture.session != nil, !headless { meetingMic.audio.inputChanged("microphone: \(choice.value)") }
         }
         if let on = message.fields["cues"] as? Bool { cues.enabled = on }
+        liveTextSwitch.apply(message.fields)
         if let value = message.fields["precise"] { setPrecise(value as? String) }
         talk.setTimings(holdThreshold: hold.map { $0 / 1000 }, doubleTapWindow: doubleTap.map { $0 / 1000 })
         if hold != nil || doubleTap != nil { tap.timings = (doubleTap: talk.dictation.doubleTapWindow, tap: talk.dictation.holdThreshold) }

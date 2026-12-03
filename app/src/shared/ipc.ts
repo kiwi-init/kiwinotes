@@ -125,6 +125,8 @@ export type Command =
       agentBusy?: boolean;
       /** Os sons de início e de fim do ditado e da reunião (T5833; padrão: ligados). */
       cues?: boolean;
+      /** O texto ao vivo na pílula (spec #71; padrão: ligado). Desligado, o helper não decodifica durante a fala. */
+      liveText?: boolean;
       /**
        * O modo preciso (T6602): o caminho do GGUF do Whisper small que o app baixou, ou null para desligar. Com o modelo
        * carregado (`stt.precise ready`), os ditados saem pelo Whisper, com o dicionário como prompt. Vai num `config.set`
