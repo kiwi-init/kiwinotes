@@ -1141,13 +1141,23 @@ export class AgentService {
     };
   }
 
+  /** O número do último `agent.status` pedido, e o do último que saiu (#556). */
+  private statusSeq = 0;
+  private statusSent = 0;
+
   private emitStatus(): void {
     if (!this.statusListeners.size) return;
     // O retrato é de agora: um evento do meio do download não pode sair já com o download acabado.
     const snap = this.snapshot();
+    // Cada retrato espera os ajustes, e dois seguidos podem voltar fora de ordem (#556): um que chega depois de um mais
+    // novo já saiu velho e não vai. Senão o progresso volta atrás, e o último status pode ser um "baixando" de antes do
+    // "pronto".
+    const seq = ++this.statusSeq;
     void this.d.settings
       .load()
       .then((s) => {
+        if (seq < this.statusSent) return;
+        this.statusSent = seq;
         const status = this.statusFrom(snap, s);
         for (const fn of this.statusListeners) fn(status);
       })
