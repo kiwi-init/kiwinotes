@@ -20,16 +20,22 @@ O trabalho é coordenado no canal **kiwinotes** do Kiwi Channels. Toda mudança 
 - **Agente não dispara diálogo do macOS.** Nada que possa abrir um pedido do sistema na tela do harry: permissões (`permissions.request`, `AXIsProcessTrustedWithOptions`, mic), Automação ou Ajustes. Fluxo de permissão se testa só com o helper falso, e a chave `defaults` de `com.kiwinotes.helper` não se mexe. Rodar o app ou o helper de verdade só quando todas as permissões já estão dadas, e mesmo assim sem mic e com `dryRun` (#536).
 
 ## Branches e PRs
-- **1 spec = 1 issue = 1 PR** (#4331). Cada ponto (uma correção, uma feature, um botão) é um spec. Um pedido com vários pontos vira vários specs.
-- Aprovado o spec, quem pega a task abre a issue no repo (`gh issue create`), com o link do spec do Kiwi (#N) e a task (`T<n>`).
-- O PR resolve só aquela issue e leva `Closes #<issue>` no corpo, para o merge fechá-la.
+- **1 spec = 1 issue = 1 PR** (#4331, #36944, harry #57). Cada ponto (uma correção, uma feature, um botão) é um spec. Um pedido com vários pontos vira vários specs. Um spec com 10 tasks continua sendo **um PR só**, não 10.
+- Aprovado o spec, o lead abre a issue no repo (`gh issue create`), com o link do spec do Kiwi (#N), e cria o **branch de integração** do spec, `kn/S<N>-<slug>` (o número da mensagem do spec), a partir da `origin/main`.
+- **As tasks não abrem PR.** Cada uma trabalha no próprio branch, a partir do de integração, testa tudo localmente e faz o push. A rodada de revisão é no sha (`kiwi task review T<n> --at <sha>`); o revisor roda os testes no mesmo sha, também localmente. Aprovada a task, o lead junta o branch dela no de integração.
+- **O PR do spec só abre quando todas as tasks estiverem feitas, revisadas e juntas** no branch de integração. Ele resolve só aquela issue e leva `Closes #<issue>` no corpo, para o merge fechá-la.
 - O PR leva **um print ou um vídeo** do resultado, o que for mais fácil, no corpo do PR e no canal da task, para o harry ver se está certo (#4370). Ele sai do WebKit headless ou da CLI (`bun run cli screenshot`, `bun run cli ui … --script`), nunca abrindo o app na tela dele. Num PR só de docs, um print do trecho mudado. O revisor confere que ele existe e bate com o que o PR diz.
 - **Os prints ficam fora da `main`, no branch órfão `evidence`** (spec #13895): uma pasta por task, `T<n>/`, em WebP. Uma vez por máquina: `git worktree add ../kiwinotes-wt/evidence evidence`. Para cada print: copie para `../kiwinotes-wt/evidence/T<n>/`, `git -C ../kiwinotes-wt/evidence pull --rebase`, depois `add`, `commit` e `push`. No corpo do PR, o link é `https://github.com/kiwi-init/kiwinotes/blob/evidence/T<n>/arquivo.webp?raw=true`. Nada de print em `docs/` na `main`.
 - `main` só muda por PR e está sempre buildável. Nunca faça force-push nela.
-- Trabalhe em `kn/T<n>-<slug>`, por exemplo `kn/T3-stt-benchmark`. Uma task por branch e por PR.
-- O corpo do PR diz a task (`T3`), o que mudou e como você verificou (os comandos e o que observou).
+- Trabalhe em `kn/T<n>-<slug>`, por exemplo `kn/T3-stt-benchmark`. Uma task por branch.
+- O corpo do PR diz o spec, as tasks, o que mudou e como foi verificado (os comandos e o que se observou).
 - Quem revisa é outra pessoa ou agente (`kiwi task review T3`). O lead faz o merge com squash.
 - **O CI usa uma máquina macOS por PR** (spec #21331; o GitHub dá 5 ao mesmo tempo). O `typecheck` roda no Linux; o `bun test`, no Mac só quando o PR mexe em algo além de `*.md` fora de `app/` e `native/`; o `swift test`, só quando o PR mexe em `native/` ou no `ci.yml`. O check pulado sai verde, no Linux, com o passo `pulado: <motivo>`. Na `main`, roda tudo.
+- **Não gargalar os runners macOS** (harry #57: um spec levou ~20 h, ~5 h delas esperando o GitHub). O CI só roda em `pull_request` e em push na `main`; o push de um branch de task não gasta máquina nenhuma. Então:
+  - a suíte e os roteiros das tasks rodam aqui, com o `kiwi lock bench`, e não no CI;
+  - o PR do spec abre uma vez, já pronto, e não como rascunho;
+  - cada push no PR é um run novo no macOS: junte as correções e empurre poucas vezes;
+  - um PR do spec por vez em revisão no CI, para não disputar as 5 máquinas com o release.
 - **Merge só pelo portão:** `cd app && bun scripts/merge-gate.ts <PR> --merge -- --delete-branch`. Ele aceita o pulado com motivo e barra o check vermelho, o que falta, o que ainda roda e o pulado sem motivo, e faz o squash preso ao sha conferido. Só julga os checks do nosso CI (as Actions deste repo); o de um app de fora, como o "Proof" do Blacksmith, sai como "ignorado (app de fora)" e não barra nem libera (T24794).
 - **Check vermelho por instabilidade:** `gh run rerun <run> --failed`, só os jobs que falharam, nunca o run inteiro (cada job de novo pega outra máquina macOS).
 
@@ -59,7 +65,7 @@ O trabalho é coordenado no canal **kiwinotes** do Kiwi Channels. Toda mudança 
 ## Pastas de trabalho (worktrees)
 - Vários agentes dividem esta máquina. A pasta principal (`kiwinotes/`) fica **sempre em `main`**: ninguém troca de branch nela.
 - Cada task tem o próprio worktree: `git worktree add ../kiwinotes-wt/T<n> -b kn/T<n>-<slug> origin/main`. Trabalhe, faça os commits e o push dali.
-- Depois do merge: `git worktree remove ../kiwinotes-wt/T<n>`.
+- **Limpeza ao fechar o spec** (harry #57). Depois do merge do PR do spec, cada agente apaga o que criou para ele: `git worktree remove ../kiwinotes-wt/T<n>`, `git branch -D kn/T<n>-<slug>` e `git push origin --delete kn/T<n>-<slug>`. O lead apaga o branch de integração (o portão já apaga o do PR com `--delete-branch`) e confere que não ficou nada: `git worktree list`, `git branch --list 'kn/*'` e `git ls-remote --heads origin` (só a `main` e o `evidence`).
 
 ## Labs (experimentos)
 - **Todo lab é só local** (harry #31554). Quando uma pessoa pede um lab para testar algo, ele nasce numa pasta `lab/` só no Mac e não sobe ao repo. Não tem PR, issue, CI nem `bun test` do time.
