@@ -1315,6 +1315,20 @@ final class Helper {
             debugTranscribe(id, message)
         case "debug.agentRecording" where debugCommands:
             debugAgentRecording(id, message)
+        case "debug.pasteEdit" where debugCommands:
+            // Spec #71: the edit watch on a fake field (`Inserter.debugWatch`), for the headless CLI: `{prefix?, pasted,
+            // suffix?, timeline: [{at, value}], app?}`. The same `paste: edit` log and `paste.edited` as a real paste.
+            guard let pasted = message.string("pasted"), !pasted.isEmpty,
+                  let raw = message.fields["timeline"] as? [[String: Any]] else { return reply(id, ok: false, error: "invalid_value") }
+            var timeline: [(at: TimeInterval, value: String)] = []
+            for step in raw {
+                guard let at = (step["at"] as? NSNumber)?.doubleValue, at >= 0, at <= PasteEditWatch.window,
+                      let value = step["value"] as? String else { return reply(id, ok: false, error: "invalid_value") }
+                timeline.append((at, value))
+            }
+            inserter.debugWatch(prefix: message.string("prefix") ?? "", pasted: pasted, suffix: message.string("suffix") ?? "",
+                                timeline: timeline, app: message.string("app"))
+            reply(id, ok: true, ["watching": true])
         case "notify":
             reply(id, ok: false, error: "not_implemented")
         default:

@@ -243,7 +243,13 @@ export type Command =
   /** KIWI_DEBUG=1: processos inventados usando o mic, para testar o perceber a reunião sem olhar o áudio de verdade (R2). */
   | { type: "debug.meetingMicUsers"; users: { pid: number; bundleId: string }[] }
   /** Headless e KIWI_DEBUG=1 (T18410): a fala com o Kiwi-cat com o mic silencioso; `drop` é o mic que cai. */
-  | { type: "debug.agentRecording"; action: "start" | "stop" | "cancel" | "drop" };
+  | { type: "debug.agentRecording"; action: "start" | "stop" | "cancel" | "drop" }
+  /**
+   * KIWI_DEBUG=1 (spec #71): a vigia da correção depois de colar num campo falso. O campo começa com `prefix` + `pasted`
+   * + `suffix` e passa a cada `value` da `timeline` no seu tempo (segundos depois do comando); cada troca conta como uma
+   * tecla. Sai o mesmo `paste.edited` e o mesmo log `paste: edit` de uma colagem de verdade.
+   */
+  | { type: "debug.pasteEdit"; pasted: string; prefix?: string; suffix?: string; timeline: { at: number; value: string }[]; app?: string };
 
 /**
  * O campo descrito em vez de lido (T1740): com `insert.text {dryRun, simulate}`, o helper responde o plano e o espaço
@@ -329,6 +335,7 @@ export interface CommandResults {
   "debug.transcribe": Record<string, never>;
   "debug.meetingMicUsers": Record<string, never>;
   "debug.agentRecording": Record<string, never>;
+  "debug.pasteEdit": { watching: boolean };
 }
 
 // ---------------------------------------------------------- sidecar → Bun
@@ -613,6 +620,7 @@ const COMMAND_TYPES: ReadonlySet<string> = new Set<CommandType>([
   "shortcut.cancel",
   "debug.transcribe",
   "debug.meetingMicUsers",
+  "debug.pasteEdit",
 ]);
 
 const EVENT_TYPES: ReadonlySet<string> = new Set<EventType>([

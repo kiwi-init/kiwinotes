@@ -545,6 +545,21 @@ export async function startHeadless(o: HeadlessOptions): Promise<{ stop(): Promi
         const r = await session.sidecar.send({ type: "debug.transcribe", path: msg.wav, target: "agent" });
         return r.ok ? { id, ok: true, value: { playing: true } } : { id, ok: false, code: "E_HELPER", message: r.error ?? "failed" };
       }
+      case "pasteEdit": {
+        // A vigia da correção num campo falso (spec #71), pelo helper em KIWI_DEBUG=1: o cartão do dicionário sem colar
+        // em app nenhum. O `paste.edited` segue o caminho de verdade até o `learn.offer` (o log `[learn]`).
+        if (!session) return { id, ok: false, code: "E_NO_HELPER", message: "started with --no-helper" };
+        if (typeof msg.pasted !== "string" || !Array.isArray(msg.timeline)) return { id, ok: false, code: "E_BAD_ARGS", message: "pasted and timeline are required" };
+        const r = await session.sidecar.send({
+          type: "debug.pasteEdit",
+          pasted: msg.pasted,
+          timeline: msg.timeline as { at: number; value: string }[],
+          ...(typeof msg.prefix === "string" ? { prefix: msg.prefix } : {}),
+          ...(typeof msg.suffix === "string" ? { suffix: msg.suffix } : {}),
+          ...(typeof msg.app === "string" ? { app: msg.app } : {}),
+        });
+        return r.ok ? { id, ok: true, value: r.data } : { id, ok: false, code: "E_HELPER", message: r.error ?? "failed" };
+      }
       case "subscribe": {
         const topics = new Set((Array.isArray(msg.topics) ? msg.topics : ["events"]).filter((t): t is Topic => t === "events" || t === "logs"));
         if (msg.backlog !== false) for (const t of topics) for (const line of backlog[t]) out(s).line(JSON.stringify(line));
