@@ -139,6 +139,23 @@ final class MeetingPlacementTests: XCTestCase {
         XCTAssertEqual(MeetingChrome.box(content: card, minimized: true), CGRect(x: 25.5 - 66, y: 32, width: 68, height: 36))
     }
 
+    func testClickBoxIsOnlyWhatIsOnScreen() {
+        // Rodada 1 do T996: the band's room and the expand's room, empty, belong to the app behind (#12845).
+        let pill = CGRect(x: 163, y: 38, width: 154, height: 40)
+        var c = MeetingChrome()
+        XCTAssertEqual(MeetingChrome.clickBox(content: pill, chrome: c), pill)
+        c.hover = true
+        XCTAssertEqual(MeetingChrome.clickBox(content: pill, chrome: c), CGRect(x: 163 - 66 - 6, y: 32, width: 154 + 66 + 12, height: 52))
+        c = MeetingChrome(minimized: true)
+        XCTAssertEqual(MeetingChrome.clickBox(content: pill, chrome: c), CGRect(x: 163 - 66, y: 40, width: 36, height: 36))
+        c.hover = true
+        XCTAssertEqual(MeetingChrome.clickBox(content: pill, chrome: c), CGRect(x: 163 - 66 - 6, y: 34, width: 68 + 12, height: 48))
+        // A point in the band's room, left of the pill, with no hover: not ours.
+        XCTAssertFalse(MeetingChrome.clickBox(content: pill, chrome: MeetingChrome()).contains(CGPoint(x: 130, y: 58)))
+        // Minimized, the expand's room with no hover: not ours either.
+        XCTAssertFalse(MeetingChrome.clickBox(content: pill, chrome: MeetingChrome(minimized: true)).contains(CGPoint(x: 163 - 66 + 50, y: 58)))
+    }
+
     func testInsetsAroundTheBox() {
         // The view sits 66 into the 612-wide window.
         let box = CGRect(x: -40.5, y: 22, width: 495, height: 56)

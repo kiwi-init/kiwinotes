@@ -179,6 +179,21 @@ public struct MeetingChrome: Equatable, Sendable {
         return CGRect(x: content.minX - bandWidth, y: content.minY, width: content.width + bandWidth, height: content.height)
     }
 
+    /// The part that takes the click and keeps the hover: only what's on screen (#12845; the app behind keeps the rest).
+    /// Without hover the content, like before the band; with hover the content and the band; minimized the icon, and
+    /// the expand next to it only with hover. With the mouse already over it, `slack` points around it keep the band (or
+    /// the expand) from closing on its edge. The clamp keeps using `box`, so the band never opens off the screen.
+    public static func clickBox(content: CGRect, chrome: MeetingChrome, slack: CGFloat = 6) -> CGRect {
+        let full = box(content: content, minimized: chrome.minimized)
+        let shown: CGRect
+        if chrome.minimized {
+            shown = CGRect(x: full.minX, y: full.minY, width: chrome.hover ? full.width : icon, height: full.height)
+        } else {
+            shown = chrome.hover ? full : content
+        }
+        return chrome.hover ? shown.insetBy(dx: -slack, dy: -slack) : shown
+    }
+
     /// The window's sides around `box` (`box` in the view's top-left coordinates; the view sits `side` points into a
     /// window of `window` size): what the clamp may push past the visible area.
     public static func insets(box: CGRect, window: CGSize, side: CGFloat) -> MeetingPlacement.Insets {

@@ -94,6 +94,8 @@ final class MeetingPanel {
 
     private func present() {
         orderOutWork?.cancel()
+        // A drag left from before (its gesture never ended) doesn't carry into this panel.
+        drag = nil
         let panel = self.panel ?? makePanel()
         self.panel = panel
         // Placed when it shows up: where it was left (D3), or today's place; while it's on screen it stays put (no
@@ -116,6 +118,9 @@ final class MeetingPanel {
     private func dismiss() {
         guard state.visible else { return }
         state.visible = false
+        // Gone mid-drag (the Fn of the dictation, the question expiring, the recording's end): the drag ends here, and
+        // where it got to is remembered.
+        endDrag()
         trackMouse(false)
         let work = DispatchWorkItem { [weak self] in self?.panel?.orderOut(nil) }
         orderOutWork = work
@@ -143,12 +148,12 @@ final class MeetingPanel {
 
     private func updateMouse() {
         guard let panel else { return }
-        // The piece is measured in the view (480 wide), which sits `side` points into the wider window. With the mouse
-        // already over it, a few points of slack keep the band from closing on its edge.
-        let piece = state.boxFrame.map { f -> CGRect in
-            let moved = f.offsetBy(dx: MeetingWindow.side, dy: 0)
-            return state.chrome.hover ? moved.insetBy(dx: -6, dy: -6) : moved
-        }
+        // A drag whose gesture never ended (the view left the tree, the panel went away mid-drag): the button is up, so
+        // it's over. Otherwise the whole window would keep taking every click (rodada 1 do T996).
+        if drag != nil, NSEvent.pressedMouseButtons & 1 == 0 { endDrag() }
+        // Only what's on screen takes the click (`MeetingChrome.clickBox`), measured in the view (480 wide), which sits
+        // `side` points into the wider window.
+        let piece = state.contentFrame.map { MeetingChrome.clickBox(content: $0, chrome: state.chrome).offsetBy(dx: MeetingWindow.side, dy: 0) }
         let take = drag != nil || OverlayLayout.takesClick(panel: panel.frame, pill: piece, mouse: NSEvent.mouseLocation)
         if panel.ignoresMouseEvents == take { panel.ignoresMouseEvents = !take }
         // The hover opens the band (or the expand on the icon). From here and not from SwiftUI: outside the piece the
@@ -170,10 +175,13 @@ final class MeetingPanel {
             let frame = MeetingPlacement.dragged(from: start.frame, mouseStart: start.mouse, mouse: mouse, visible: screen.visibleFrame, insets: MeetingWindow.insets(state))
             panel.setFrame(frame, display: true)
         }
-        if ended {
-            drag = nil
-            remember()
-        }
+        if ended { endDrag() }
+    }
+
+    private func endDrag() {
+        guard drag != nil else { return }
+        drag = nil
+        remember()
     }
 
     private func setMinimized(_ on: Bool) {
@@ -290,7 +298,8 @@ final class MeetingViewState: ObservableObject {
     var contentFrame: CGRect? {
         didSet { if contentFrame != oldValue { onPiece() } }
     }
-    /// The part that draws and takes the click: the content with the band's room, or the icon (`MeetingChrome.box`).
+    /// The part that may draw, for the clamp: the content with the band's room, or the icon with the expand's
+    /// (`MeetingChrome.box`). The click is narrower: `MeetingChrome.clickBox`.
     var boxFrame: CGRect? { contentFrame.map { MeetingChrome.box(content: $0, minimized: chrome.minimized) } }
     /// Snapshots: the dot doesn't breathe, so the PNG shows it at full color.
     var still = false
@@ -761,8 +770,9 @@ enum MeetingSnapshots {
                       let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { continue }
                 try png.write(to: dir.appendingPathComponent("meeting-\(name)-\(scheme == .dark ? "dark" : "light").png"))
                 if scheme == .light {
-                    let box = state.boxFrame.map { "\(Int($0.width))×\(Int($0.height)) at (\(Int($0.minX + MeetingWindow.side)), \(Int($0.minY)))" } ?? "not measured"
-                    FileHandle.standardError.write(Data("meeting \(name): window \(Int(MeetingWindow.size.width))×\(Int(MeetingWindow.size.height)), box \(box)\n".utf8))
+                    let text = { (r: CGRect?) in r.map { "\(Int($0.width))×\(Int($0.height)) at (\(Int($0.minX + MeetingWindow.side)), \(Int($0.minY)))" } ?? "not measured" }
+                    let click = state.contentFrame.map { MeetingChrome.clickBox(content: $0, chrome: state.chrome) }
+                    FileHandle.standardError.write(Data("meeting \(name): window \(Int(MeetingWindow.size.width))×\(Int(MeetingWindow.size.height)), box \(text(state.boxFrame)), clickable \(text(click))\n".utf8))
                 }
             }
         }
