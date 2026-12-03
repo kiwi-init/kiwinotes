@@ -82,6 +82,7 @@ final class MeetingPanel {
             let frame = OverlayLayout.frame(screen: screen.frame, visible: screen.visibleFrame, size: size, pillBottom: MeetingView.bottom)
             panel.setFrame(frame, display: false)
         }
+        state.glass = Self.glassOn()
         state.visible = true
         panel.orderFrontRegardless()
         trackMouse(true)
@@ -119,6 +120,13 @@ final class MeetingPanel {
         guard let panel else { return }
         let take = OverlayLayout.takesClick(panel: panel.frame, pill: state.pillFrame, mouse: NSEvent.mouseLocation)
         if panel.ignoresMouseEvents == take { panel.ignoresMouseEvents = !take }
+    }
+
+    /// The glass rule (spec #33): macOS 26 or newer, with "Reduce transparency" off.
+    // TODO(T533): swap for `KiwiGlass.on` when part A's `Glass.swift` lands on kn/S33-liquid-glass.
+    private static func glassOn() -> Bool {
+        guard #available(macOS 26, *) else { return false }
+        return !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
     }
 
     private static func targetScreen() -> NSScreen? {
@@ -168,6 +176,9 @@ final class MeetingViewState: ObservableObject {
     @Published var visible = false
     @Published var panel: MeetingDetector.Panel = .hidden
     @Published var elapsed = "0:00"
+    /// The liquid glass (spec #33, T533): one glass piece that changes shape between the states. False before macOS 26
+    /// and with "Reduce transparency" on: exactly today's look.
+    @Published var glass = false
     /// Snapshots: the dot doesn't breathe, so the PNG shows it at full color.
     var still = false
     /// Snapshots: tint the part that takes the click and outline the whole panel (spec #12845).
@@ -210,22 +221,37 @@ struct MeetingView: View {
     var body: some View {
         VStack {
             Spacer(minLength: 0)
-            content
-                .background(GeometryReader { g in
-                    Color.clear.preference(key: MeetingPillFrameKey.self, value: g.frame(in: .named("meeting")))
-                })
-                .overlay(state.showClicks ? Color.green.opacity(0.45) : Color.clear)
-                .opacity(state.visible ? 1 : 0)
-                .scaleEffect(state.visible || reduceMotion ? 1 : 0.9, anchor: .bottom)
-                .offset(y: state.visible || reduceMotion ? 0 : 6)
-                .animation(state.visible ? (reduceMotion ? OverlayStyle.fade : OverlayStyle.pop) : OverlayStyle.fade, value: state.visible)
-                .padding(.bottom, Self.bottom)
+            if #available(macOS 26, *), state.glass {
+                GlassMeeting(state: state, piece: piece)
+            } else {
+                piece
+                    .opacity(state.visible ? 1 : 0)
+                    .scaleEffect(state.visible || reduceMotion ? 1 : 0.9, anchor: .bottom)
+                    .offset(y: state.visible || reduceMotion ? 0 : 6)
+                    .animation(state.visible ? (reduceMotion ? OverlayStyle.fade : OverlayStyle.pop) : OverlayStyle.fade, value: state.visible)
+            }
         }
+        .padding(.bottom, Self.bottom)
         .frame(width: Self.panelSize.width, height: Self.panelSize.height)
         .overlay(state.showClicks ? Rectangle().strokeBorder(Color.red, style: StrokeStyle(lineWidth: 2, dash: [6, 4])) : nil)
         .coordinateSpace(name: "meeting")
         .onPreferenceChange(MeetingPillFrameKey.self) { state.pillFrame = $0 }
     }
+
+    /// The card or the pill, with the part that takes the click measured (`MeetingPanel.updateMouse`). One piece: the
+    /// #70 can put its band (the grip and minimize) on its left without touching the states.
+    private var piece: some View {
+        content
+            .background(GeometryReader { g in
+                Color.clear.preference(key: MeetingPillFrameKey.self, value: g.frame(in: .named("meeting")))
+            })
+            .overlay(state.showClicks ? Color.green.opacity(0.45) : Color.clear)
+    }
+
+    private var glass: Bool { state.glass }
+    private var text: Color { glass ? .primary : MeetingStyle.text(scheme) }
+    private var text2: Color { glass ? .secondary : MeetingStyle.text2(scheme) }
+    private var quiet: Color { glass ? Color.primary.opacity(0.1) : MeetingStyle.quiet(scheme) }
 
     @ViewBuilder
     private var content: some View {
@@ -248,14 +274,11 @@ struct MeetingView: View {
     }
 
     private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        content()
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(MeetingStyle.surface(scheme))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(MeetingStyle.border(scheme), lineWidth: 0.5))
-                    .shadow(color: .black.opacity(scheme == .dark ? 0.45 : 0.16), radius: 12, y: 4)
-            )
+        content().meetingSurface(glass: glass, RoundedRectangle(cornerRadius: glass ? Self.glassRadius : 14, style: .continuous), shadow: 12, scheme: scheme)
     }
+
+    /// The card's corner on the glass: a little rounder, like the macOS 26 panels (the approved proposal, #512).
+    static let glassRadius: CGFloat = 18
 
     private func question(
         title: String, detail: String,
@@ -267,22 +290,22 @@ struct MeetingView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(MeetingStyle.text(scheme))
+                        .foregroundStyle(text)
                     Text(detail)
                         .font(.system(size: 12))
-                        .foregroundStyle(MeetingStyle.text2(scheme))
+                        .foregroundStyle(text2)
                         .lineLimit(1)
                 }
                 .fixedSize()
                 Spacer(minLength: 20)
-                MeetingButton(label: secondary.0, fill: MeetingStyle.quiet(scheme), text: MeetingStyle.text(scheme)) {
+                MeetingButton(label: secondary.0, fill: quiet, text: text) {
                     state.onAnswer(secondary.1)
                 }
                 MeetingButton(label: primary.0, fill: MeetingStyle.accent(scheme), text: MeetingStyle.onAccent(scheme)) {
                     state.onAnswer(primary.1)
                 }
             }
-            .padding(.leading, 14)
+            .padding(.leading, glass ? 16 : 14)
             .padding(.trailing, 10)
             .frame(height: 56)
             .fixedSize()
@@ -295,12 +318,12 @@ struct MeetingView: View {
                 .padding(.leading, 6)
             Text(state.elapsed)
                 .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                .foregroundStyle(MeetingStyle.text(scheme))
+                .foregroundStyle(text)
                 .frame(minWidth: 40, alignment: .leading)
             CircleButton(
                 symbol: minePaused ? "mic.slash.fill" : "mic.fill",
-                fill: minePaused ? MeetingStyle.danger(scheme).opacity(0.16) : MeetingStyle.quiet(scheme),
-                mark: minePaused ? MeetingStyle.danger(scheme) : MeetingStyle.text(scheme),
+                fill: minePaused ? MeetingStyle.danger(scheme).opacity(glass ? 0.18 : 0.16) : quiet,
+                mark: minePaused ? MeetingStyle.danger(scheme) : text,
                 label: minePaused ? MeetingText.resumeMine : MeetingText.pauseMine,
                 action: state.onTogglePause
             )
@@ -311,14 +334,49 @@ struct MeetingView: View {
         }
         .padding(.horizontal, 6)
         .frame(height: OverlayStyle.height)
-        .background(
-            Capsule(style: .continuous)
-                .fill(MeetingStyle.surface(scheme))
-                .overlay(Capsule(style: .continuous).strokeBorder(MeetingStyle.border(scheme), lineWidth: 0.5))
-                .shadow(color: .black.opacity(scheme == .dark ? 0.45 : 0.16), radius: 10, y: 4)
-        )
+        .meetingSurface(glass: glass, Capsule(style: .continuous), shadow: 10, scheme: scheme)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(MeetingText.recording(state.elapsed))
+    }
+}
+
+/// The glass (spec #33, T533): the suggestion, the recording pill and the "did it end?" card are one glass piece that
+/// changes shape (`glassEffectID` in a `GlassEffectContainer`), instead of two shapes that swap. It comes in and leaves
+/// like today (pop and fade), and with "Reduce motion" it changes shape without the morph.
+@available(macOS 26, *)
+private struct GlassMeeting<Piece: View>: View {
+    @ObservedObject var state: MeetingViewState
+    let piece: Piece
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var ns
+
+    var body: some View {
+        GlassEffectContainer(spacing: 10) {
+            if state.visible {
+                piece
+                    .glassEffectID("meeting", in: ns)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9, anchor: .bottom)))
+            }
+        }
+        .animation(reduceMotion ? nil : OverlayStyle.glide, value: state.panel)
+        .animation(state.visible ? (reduceMotion ? OverlayStyle.fade : OverlayStyle.pop) : OverlayStyle.fade, value: state.visible)
+    }
+}
+
+extension View {
+    /// The meeting card's or pill's surface: the glass in that shape, or today's solid fill with its border and shadow.
+    @ViewBuilder
+    func meetingSurface(glass: Bool, _ shape: some InsettableShape, shadow: CGFloat, scheme: ColorScheme) -> some View {
+        if #available(macOS 26, *), glass {
+            glassEffect(.regular.interactive(), in: shape)
+        } else {
+            background(
+                shape
+                    .fill(MeetingStyle.surface(scheme))
+                    .overlay(shape.strokeBorder(MeetingStyle.border(scheme), lineWidth: 0.5))
+                    .shadow(color: .black.opacity(scheme == .dark ? 0.45 : 0.16), radius: shadow, y: 4)
+            )
+        }
     }
 }
 
