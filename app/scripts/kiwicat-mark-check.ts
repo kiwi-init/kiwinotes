@@ -223,7 +223,8 @@ try {
               await take(pal.id, "pronto");
               await p.waitForSelector('.kn-kiwicat[data-emote="repouso"]', { timeout: 10_000 });
               await take(pal.id, "repouso");
-              // Dormindo: a resposta segue não vista, e o Kiwi pega no sono no repouso; o zZ vence (#550).
+              // Dormindo: o Kiwi pega no sono no repouso, com o zZ e sem a marca. O balão da resposta já saiu pelo relógio
+              // dele (spec #32534) e levou o "não visto"; o caso do balão não visto dormindo é o do overlay.
               await fallAsleep(p, ".kn-kiwicat");
               await take(pal.id, "dormindo");
               // Fazendo algo, com o balão de antes ainda não visto.
@@ -275,11 +276,14 @@ for (const where of [only !== "hub" && "overlay", only !== "overlay" && "hub"].f
   assert.equal(rest.length, where === "overlay" ? 30 : 20, `${where}: as medidas do repouso`);
   assert.ok(rest.every((s) => s.unseen && !s.emoteShown), `${where}: o repouso com o balão não visto e sem emote`);
 }
-// O dormindo de verdade: em cada medida dele, o balão segue não visto e o zZ está desenhado.
+// O dormindo de verdade: em cada medida dele, o zZ desenhado e a marca apagada. No overlay, o balão segue não visto
+// (o caso do #550). No Hub, não: o balão da resposta sai pelo relógio dele (spec #32534, ~1 min) e leva o "não visto"
+// junto, bem antes dos 240–360 s do sono; lá, o dormindo é sem marca de qualquer jeito.
 for (const where of [only !== "hub" && "overlay", only !== "overlay" && "hub"].filter(Boolean)) {
   const asleep = samples.filter((s) => s.where === where && s.estado.startsWith("dormindo:"));
   assert.equal(asleep.length, where === "overlay" ? 30 : 20, `${where}: as medidas do dormindo`);
-  assert.ok(asleep.every((s) => s.emote === "dormindo" && s.unseen && s.emoteShown), `${where}: o dormindo com o balão não visto e o zZ`);
+  assert.ok(asleep.every((s) => s.emote === "dormindo" && s.emoteShown && !s.markShown), `${where}: o dormindo com o zZ e sem a marca`);
+  if (where === "overlay") assert.ok(asleep.every((s) => s.unseen), "overlay: o dormindo com o balão não visto");
 }
 assert.deepEqual(problems, [], `${problems.length} problemas`);
 console.log("kiwicat-mark: ok");
