@@ -199,6 +199,7 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
         web = nil
         glass?.model.clear()
         glass = nil
+        probeShown = false
         panel = nil
         pageLoaded = false
         pendingLoad = nil
@@ -256,10 +257,11 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
         updateMouse()
     }
 
-    /// A forma do balão para o vidro (spec #33, T539): a cada quadro em que ele muda; nil quando fecha. A página só
-    /// manda forma com o balão aberto, e o `dismiss` tira o balão dela e o vidro juntos.
+    /// A forma do balão para o vidro (spec #33, T539): a cada quadro em que ele muda; nil quando fecha. Só com o gato
+    /// na tela (ou na janela fora da tela do `--cat-probe`): uma forma atrasada depois do `dismiss` não põe vidro sem
+    /// balão (#674).
     fileprivate func pageGlass(_ shape: CatBubbleGlass?) {
-        glass?.page(shape)
+        glass?.page(CatBubbleGlass.accepted(shape, showing: gate.shows || probeShown))
     }
 
     /// O vidro na tela agora, para o `--cat-probe`.
@@ -458,7 +460,11 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
     func showOffscreen() {
         guard let panel else { return }
         panel.alphaValue = 1
+        probeShown = true
     }
+
+    /// A janela do `--cat-probe` está à vista, fora da tela.
+    private var probeShown = false
 
     // MARK: - WKNavigationDelegate: só o carregamento inicial da própria página
 

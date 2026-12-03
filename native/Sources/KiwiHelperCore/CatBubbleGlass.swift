@@ -68,6 +68,12 @@ public struct CatBubbleGlass: Equatable, Sendable {
         return CatBubbleGlass(rect: CGRect(x: x, y: y, width: w, height: h), tail: tail, outline: outline, error: error)
     }
 
+    /// The shape the glass takes, only while the cat is on screen (or on the probe's offscreen panel): a late message
+    /// after the cat left must not put a glass back with no bubble (T539 review, #674).
+    public static func accepted(_ shape: CatBubbleGlass?, showing: Bool) -> CatBubbleGlass? {
+        showing ? shape : nil
+    }
+
     /// `#rrggbb` (also `#rgb`) as `0xRRGGBB`.
     static func color(_ text: String) -> UInt32? {
         var hex = text.trimmingCharacters(in: .whitespaces)

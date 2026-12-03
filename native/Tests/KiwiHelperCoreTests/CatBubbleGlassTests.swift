@@ -60,6 +60,14 @@ final class CatBubbleGlassTests: XCTestCase {
         XCTAssertNil(glass?.outline)
     }
 
+    func testGlassOnlyWithTheCatShowing() {
+        let shape = CatBubbleGlass(rect: shell)
+        XCTAssertEqual(CatBubbleGlass.accepted(shape, showing: true), shape)
+        // A late shape after the cat left: no glass without a bubble (#674).
+        XCTAssertNil(CatBubbleGlass.accepted(shape, showing: false))
+        XCTAssertNil(CatBubbleGlass.accepted(nil, showing: true))
+    }
+
     // MARK: - the shape, page → window
 
     /// `TAIL_TIP` in `bubbleTail.ts`: 7.5 in from the shell corner, 17.5 out, mirrored per corner.
