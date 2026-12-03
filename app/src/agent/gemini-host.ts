@@ -3,7 +3,7 @@
 // ambiente do isolamento (`gemini.ts`, T24671).
 //
 // - **Antes de abrir,** a ordem é a das mensagens que a pessoa vê: instalado e a versão. O login não tem conferência à
-//   parte: o Gemini só diz na abertura da sessão (o `authRequired` do ACP), e o Kiwi nunca lê o `~/.gemini`.
+//   parte: o Gemini só diz na abertura da sessão (o `authRequired` do ACP), e o Kiwi nunca lê o login do `~/.gemini`.
 // - A sessão fica em `session-gemini.json`, separada da do Claude (`host.ts`).
 
 import path from "node:path";
@@ -31,7 +31,7 @@ export interface GeminiHostOptions {
   program: ProgramArgv | null;
   /** O ambiente base (o do Kiwi); o do isolamento vai por cima. */
   env?: Record<string, string | undefined>;
-  host?: Partial<Pick<AgentHostOptions, "kiwiVersion" | "onUpdate" | "configOptions" | "kiwiTools" | "webTools" | "onExit">>;
+  host?: Partial<Pick<AgentHostOptions, "kiwiVersion" | "onUpdate" | "configOptions" | "kiwiTools" | "webTools" | "terminalMcp" | "onExit">>;
 }
 
 /** Confere o Gemini e devolve o host pronto para o `start()`, ou o erro que a pessoa vai ler. Não abre a sessão. */
@@ -46,7 +46,10 @@ export async function geminiHost(o: GeminiHostOptions): Promise<{ host: AgentHos
   const env = o.env ?? process.env;
   // O `agy` (spec #25046): o agente e os ajustes do Kiwi na pasta de trabalho (o cwd do filho e o da sessão), refeitos
   // a cada abertura. O `gemini` antigo: a regra de administrador (T24671).
-  const args = agy ? (writeAgyWorkspace(path.join(dir, "work")), agyArgs()) : geminiArgs(writeGeminiPolicy(dir));
+  // Os servidores MCP do terminal que a pessoa ligou (spec #104, L5): os nomes vão no agente do `agy`, ou nos argumentos
+  // e na regra do `gemini`. Valem até o programa fechar: trocar um interruptor fecha o programa (`AgentService`).
+  const terminal = o.host?.terminalMcp?.() ?? [];
+  const args = agy ? (writeAgyWorkspace(path.join(dir, "work"), terminal), agyArgs()) : geminiArgs(writeGeminiPolicy(dir, terminal), terminal);
   const host = new AgentHost({
     name: GEMINI,
     kind: "gemini",

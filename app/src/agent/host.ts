@@ -10,7 +10,8 @@
 //   servidores MCP) e sem as ferramentas que mexem no Mac. Ele só conversa e, com `kiwiTools`, lê o cofre pelas
 //   ferramentas do Kiwi (spec #7496);
 // - **erros claros** (`errors.ts`), e nenhum pedido de permissão aceito, menos o das ferramentas do Kiwi (spec #7496):
-//   com `kiwiTools`, o agente recebe o servidor MCP do Kiwi e só as ferramentas dele são permitidas.
+//   com `kiwiTools`, o agente recebe o servidor MCP do Kiwi e só as ferramentas dele são permitidas. Os servidores MCP
+//   do terminal que a pessoa ligou em Ajustes (spec #104, L5, `terminalMcp`) também passam, cada um pelo nome.
 //
 // Nada liga sozinho: o host só abre o agente quando alguém chama `start()`.
 
@@ -31,6 +32,7 @@ import type {
 } from "@agentclientprotocol/sdk";
 
 import { AgentError, classifyAgentError } from "./errors.ts";
+import { mcpPrefix } from "./terminal-mcp.ts";
 import type { AgentKind } from "./kinds.ts";
 import type { TextKey } from "../shared/i18n/index.ts";
 
@@ -168,6 +170,17 @@ export interface AgentHostOptions {
    */
   webTools?: () => boolean;
   /**
+   * Os servidores MCP do terminal que a pessoa ligou (spec #104, L5): os nomes ligados agora, consultados ao abrir a
+   * sessão e a cada pedido de permissão. Um pedido de `mcp__<servidor>__…` passa só se o servidor estava ligado ao abrir
+   * a sessão e continua ligado; os outros continuam recusados. Sem a opção, nada muda.
+   */
+  terminalMcp?: () => readonly string[];
+  /**
+   * As definições inteiras dos servidores ligados, para o `mcpServers` do `session/new` (só o Claude Code, que abre com
+   * o `strictMcpConfig`; o Gemini e o `agy` leem a própria configuração). Lidas na hora, em memória (`terminal-mcp.ts`).
+   */
+  terminalServers?: (names: readonly string[], caps: { http?: boolean; sse?: boolean }) => McpServer[];
+  /**
    * O agente fechou sozinho (caiu), e não pelo `stop()`. O serviço fecha junto o servidor de ferramentas daquela
    * abertura (revisão do T8956).
    */
@@ -205,6 +218,8 @@ export class AgentHost {
   private fresh = false;
   /** O `webTools()` da última abertura de sessão: com ele, as ferramentas de web estão no `tools` dela. */
   private openedWeb = false;
+  /** Os servidores do terminal ligados na última abertura de sessão (spec #104, L5). */
+  private openedMcp: readonly string[] = [];
   /** O `initialize` da conexão aberta: a sessão nova da janela (T13835) abre com as mesmas capacidades. */
   private init: InitializeResponse | null = null;
   private turn: Turn | null = null;
@@ -288,7 +303,7 @@ export class AgentHost {
       .onRequest("session/request_permission", ({ params }) => {
         const tool = toolName(params.toolCall as Record<string, unknown>);
         const kiwi = this.o.kiwiTools;
-        if ((kiwi && tool.startsWith(kiwi.prefix)) || (isWebTool(tool) && this.o.webTools?.() === true)) {
+        if ((kiwi && tool.startsWith(kiwi.prefix)) || (isWebTool(tool) && this.o.webTools?.() === true) || this.terminalAllows(tool)) {
           const allow = params.options.find((o) => o.kind === "allow_once");
           if (allow) return { outcome: { outcome: "selected", optionId: allow.optionId } } satisfies RequestPermissionResponse;
         }
@@ -348,6 +363,21 @@ export class AgentHost {
     return this.openedWeb;
   }
 
+  /** Os servidores do terminal da sessão aberta (spec #104, L5): os ligados quando ela abriu. */
+  get sessionMcp(): readonly string[] {
+    return this.openedMcp;
+  }
+
+  /**
+   * Uma ferramenta de um servidor do terminal que a pessoa ligou (spec #104, L5): ligado ao abrir a sessão e ainda
+   * ligado agora. O nome é o `mcp__<servidor>__<ferramenta>` (o Gemini vira o mesmo, pelo `toolName`).
+   */
+  private terminalAllows(tool: string): boolean {
+    if (!this.o.terminalMcp || !this.openedMcp.length) return false;
+    const now = this.o.terminalMcp();
+    return this.openedMcp.some((name) => tool.startsWith(mcpPrefix(name)) && now.includes(name));
+  }
+
   /** A sessão aberta é nova e vazia: nenhum pedido foi a ela (nem um `/usage`). */
   get sessionFresh(): boolean {
     return this.fresh && this.sessionId !== null;
@@ -382,15 +412,24 @@ export class AgentHost {
   private sessionBase(init: InitializeResponse): NewSessionRequest {
     const kiwi = this.o.kiwiTools;
     // O servidor do Kiwi vai pelo HTTP do MCP: só para um agente que diz saber (`mcpCapabilities.http`).
-    const mcpServers = kiwi && init.agentCapabilities?.mcpCapabilities?.http ? kiwi.servers() : [];
+    const mcpServers = kiwi && init.agentCapabilities?.mcpCapabilities?.http ? [...kiwi.servers()] : [];
+    const kiwiOn = mcpServers.length > 0;
     // Fora do interruptor, as ferramentas de web nem existem na sessão (revisão do T19300).
     this.openedWeb = this.o.webTools?.() === true;
+    // Os servidores do terminal ligados (spec #104, L5): o Claude Code recebe as definições; os outros, só os nomes
+    // (pelos argumentos e pelos arquivos com que abriram).
+    this.openedMcp = [...(this.o.terminalMcp?.() ?? [])];
+    const caps = init.agentCapabilities?.mcpCapabilities ?? {};
+    const terminal = this.openedMcp.length && this.kind === "claude" ? (this.o.terminalServers?.(this.openedMcp, caps) ?? []) : [];
+    // No Claude Code, valem só os que foram de fato (um http sem `mcpCapabilities.http` fica de fora).
+    if (this.kind === "claude") this.openedMcp = terminal.map((t) => t.name);
+    mcpServers.push(...terminal);
     const options = {
       ...structuredClone(LEAN_SESSION_OPTIONS),
       ...structuredClone(this.o.sessionOptions ?? {}),
       ...structuredClone(ISOLATION_META.claudeCode.options),
       ...(this.openedWeb ? { tools: [...WEB_TOOLS] as string[] } : {}),
-      ...(mcpServers.length && kiwi ? { allowedTools: [`${kiwi.prefix}*`] } : {}),
+      ...(kiwiOn && kiwi ? { allowedTools: [`${kiwi.prefix}*`] } : {}),
     };
     // O `_meta` é do adaptador do Claude Code. O Gemini não o lê, e o isolamento dele vem de como ele abre.
     if ((this.o.kind ?? "claude") !== "claude") return { cwd: this.workDir, mcpServers };

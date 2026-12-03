@@ -12,6 +12,7 @@ import path from "node:path";
 
 import { agyHelpHasAcp, programKind } from "./agy.ts";
 import type { ProgramArgv } from "./claude.ts";
+import { validMcpName } from "../shared/terminal-mcp.ts";
 
 /**
  * A versão mais antiga que o Kiwi abre. O `--acp` existe desde a 0.34.0, mas o isolamento (as opções abaixo e a regra
@@ -140,11 +141,22 @@ decision = "allow"
 priority = 999
 `;
 
+/**
+ * A regra com os servidores do terminal que a pessoa ligou (spec #104, L5): cada um ganha a mesma liberação do Kiwi,
+ * pelo `mcpName`. Os nomes já passaram pelo `validMcpName` (letras, dígitos, `-` e `_`), então não quebram o TOML.
+ */
+export function geminiPolicy(terminal: readonly string[] = []): string {
+  const extra = terminal
+    .filter(validMcpName)
+    .map((name) => `\n# Um servidor MCP do terminal que a pessoa ligou em Ajustes › Agente.\n[[rule]]\ntoolName = "*"\nmcpName = "${name}"\ndecision = "allow"\npriority = 999\n`);
+  return GEMINI_POLICY + extra.join("");
+}
+
 /** Grava a regra na pasta `<dados>/agent/gemini-policy` e devolve a pasta (o `--admin-policy` recebe a pasta). */
-export function writeGeminiPolicy(agentDir: string): string {
+export function writeGeminiPolicy(agentDir: string, terminal: readonly string[] = []): string {
   const dir = path.join(agentDir, "gemini-policy");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(path.join(dir, "kiwi.toml"), GEMINI_POLICY);
+  writeFileSync(path.join(dir, "kiwi.toml"), geminiPolicy(terminal));
   return dir;
 }
 
@@ -154,10 +166,11 @@ export function writeGeminiPolicy(agentDir: string): string {
  * - `--approval-mode default`: o modo que aprova tudo (YOLO) e o `auto_edit` ficam desligados, mesmo que as
  *   configurações da pessoa digam outro (a opção vence o `defaultApprovalMode`);
  * - `--extensions none`: nenhuma extensão da pessoa (que trazem servidores MCP, comandos e `GEMINI.md`);
- * - `--allowed-mcp-server-names kiwi`: dos servidores MCP, só o do Kiwi. Os da `settings.json` da pessoa ficam de fora;
+ * - `--allowed-mcp-server-names kiwi`: dos servidores MCP, só o do Kiwi. Os da `settings.json` da pessoa ficam de fora,
+ *   menos os que ela ligou em Ajustes › Agente (spec #104, L5), que vêm depois do `kiwi`, um valor cada;
  * - `--admin-policy <pasta>`: a regra acima, que nega as ferramentas embutidas.
  */
-export function geminiArgs(policyDir: string): string[] {
+export function geminiArgs(policyDir: string, terminal: readonly string[] = []): string[] {
   return [
     "--acp",
     "--approval-mode",
@@ -166,6 +179,7 @@ export function geminiArgs(policyDir: string): string[] {
     "none",
     "--allowed-mcp-server-names",
     GEMINI_KIWI_SERVER,
+    ...terminal.filter(validMcpName),
     "--admin-policy",
     policyDir,
   ];

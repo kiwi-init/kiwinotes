@@ -11,6 +11,9 @@
 //   KIWI_ADAPTER_REGISTRY=<url>  o registro do npm (um falso, local)
 //   KIWI_ADAPTER_PACKAGES=<json> a lista de pacotes que esse registro serve (nome, versão, integrity, size)
 //   KIWI_AGENT_IDLE_MS=<ms>      o teto sem uso, para os testes não esperarem 10 minutos
+//   KIWI_MCP_HOME=<pasta>        a casa com as configurações dos agentes, para a lista dos servidores MCP do terminal
+//                                (spec #104, L5). Sem ela, o headless lê uma pasta vazia dentro dos dados: nunca o HOME
+//                                de verdade, nem com o agente falso
 //
 // Fora do headless, nenhuma delas é lida: o app de verdade nunca troca de agente nem de registro por uma variável.
 
@@ -62,17 +65,22 @@ export function appAgentService(o: AppAgentOptions): AgentService {
     return found ? [found] : null;
   };
   const fakeLog = { KIWI_FAKE_AGENT_LOG: path.join(o.data, "fake-agent.jsonl") };
+  // Os servidores MCP do terminal (spec #104, L5): no app, o HOME da pessoa; no headless, uma casa inventada ou vazia.
+  const home = headless ? (env.KIWI_MCP_HOME ?? path.join(o.data, "mcp-home-vazia")) : undefined;
   return new AgentService({
     data: o.data,
     settings,
+    ...(home ? { home } : {}),
     gemini,
     claude: () => {
       if (fake) return FAKE_CLAUDE;
       const found = findClaude();
       return found ? [found] : null;
     },
-    openHost: async ({ kind, configOptions, kiwiTools, webTools, onExit }) => {
-      const host = { configOptions, onExit, ...(kiwiTools ? { kiwiTools } : {}), ...(webTools ? { webTools } : {}) };
+    openHost: async ({ kind, configOptions, kiwiTools, webTools, terminalMcp, terminalServers, onExit }) => {
+      // Os servidores MCP do terminal (spec #104, L5): os nomes ligados vão a todo agente; as definições, só ao Claude.
+      const terminal = { ...(terminalMcp ? { terminalMcp } : {}), ...(terminalServers ? { terminalServers } : {}) };
+      const host = { configOptions, onExit, ...(kiwiTools ? { kiwiTools } : {}), ...(webTools ? { webTools } : {}), ...terminal };
       // O Gemini (spec #24666): o instalado, ou o falso no headless, abertos do mesmo jeito.
       if (kind === "gemini") return (await geminiHost({ data: o.data, program: gemini(), env: fake ? { ...process.env, ...fakeLog } : env, host })).host;
       return fake
@@ -84,6 +92,7 @@ export function appAgentService(o: AppAgentOptions): AgentService {
             onExit,
             ...(kiwiTools ? { kiwiTools } : {}),
             ...(webTools ? { webTools } : {}),
+            ...terminal,
             env: { ...process.env, ...fakeLog },
           })
         : (await claudeAdapterHost({ data: o.data, claudePath: findClaude(), host })).host;

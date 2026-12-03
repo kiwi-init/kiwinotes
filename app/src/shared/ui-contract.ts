@@ -50,6 +50,7 @@ export {
   type ShortcutDef, type ShortcutId, type Shortcuts,
 } from "./shortcuts.ts";
 import type { Shortcuts } from "./shortcuts.ts";
+import type { McpSource, McpTransport } from "./terminal-mcp.ts";
 export type { TagNode };
 export type { MeetingLive, MeetingNote };
 export { MEETING_PAUSE_SHORTCUTS, MEETING_SHORTCUTS, DEFAULT_MEETING_APPS, type MeetingAppEntry, type MeetingSettings } from "./meetings.ts";
@@ -392,7 +393,10 @@ export type { NoteModel };
 // 1.122.0 (T235, spec #104): a web desligada no balão. O evento `webOff` no `agent.turn`: o agente pediu a web ao Kiwi
 //   (`kiwi web/buscar`) com o "Pesquisar na web" desligado, e o balão mostra o aviso com o botão de ligar (o
 //   `agent.configure {webSearch: true}` de sempre). Só acréscimo.
-export const UI_CONTRACT_VERSION = "1.122.0";
+// 1.123.0 (T560, spec #104, L5): os servidores MCP do terminal. O `terminalMcp` no `AgentStatus` (a configuração de onde
+//   vêm, e o nome, o tipo e o interruptor de cada servidor; nunca o comando, a URL, o `env` nem os headers) e o
+//   `agent.configure {terminalMcp: {name, on}}`, que liga ou desliga um. Todos desligados de fábrica. Só acréscimo.
+export const UI_CONTRACT_VERSION = "1.123.0";
 
 /** A voz do Kiwi pelo ElevenLabs nos Ajustes (T31628): só se há chave, nunca ela. */
 export interface ElevenLabsStatus {
@@ -930,7 +934,7 @@ export interface UiCapabilities {
   /** O modelo e o esforço que o Kiwi pede ao abrir a sessão (valores das opções do agente, como `default` ou `opus`). */
   /** `controlShortcut` (1.55.0, spec #9876): "Falar com o agente pelo Control". `meetings` (1.57.0, spec #8360): "Suas
    * reuniões", inteiro; o que não vale volta ao padrão. */
-  "agent.configure": { args: { kind?: AgentKind; model?: string; effort?: string; economy?: boolean; controlShortcut?: boolean; showSpokenText?: boolean; catSpeaks?: boolean; meetings?: AgentMeetingSettings; summary?: SummarySettings; instructions?: string; webSearch?: boolean; onboarding?: Partial<AgentOnboarding>; routines?: Partial<Record<RoutineKind, Partial<Pick<AgentRoutine, "on" | "time" | "weekday" | "folder">>>> }; result: AgentStatus };
+  "agent.configure": { args: { kind?: AgentKind; model?: string; effort?: string; economy?: boolean; controlShortcut?: boolean; showSpokenText?: boolean; catSpeaks?: boolean; meetings?: AgentMeetingSettings; summary?: SummarySettings; instructions?: string; webSearch?: boolean; terminalMcp?: { name: string; on: boolean }; onboarding?: Partial<AgentOnboarding>; routines?: Partial<Record<RoutineKind, Partial<Pick<AgentRoutine, "on" | "time" | "weekday" | "folder">>>> }; result: AgentStatus };
   /**
    * O registro do agente (1.44.0, spec #8356): os pedidos, do mais novo para o mais velho, com o que cada um leu e o que
    * mudou nas notas (a nota, a hora, o tipo, o tamanho antes e depois e a versão que a escrita deixou). Fica 30 dias.
@@ -1370,6 +1374,12 @@ export interface AgentStatus {
   instructions: string;
   /** "Pesquisar na web" (1.63.0, spec #11908): ligado por padrão (spec #19273); ligado, o agente pode buscar e ler páginas. */
   webSearch: boolean;
+  /**
+   * Os servidores MCP do terminal (1.123.0, spec #104, L5): os da configuração do agente escolhido (a do Claude Code, a
+   * do `agy` ou a do `gemini`), cada um com o interruptor, desligados de fábrica. Só o nome e o tipo: nunca o comando, a
+   * URL, o `env` nem os headers. A lista se relê com `agent.status {refresh: true}`.
+   */
+  terminalMcp: { source: McpSource; servers: { name: string; transport: McpTransport; on: boolean }[] };
   /** O onboarding (1.64.0, spec #11955): aberto na primeira vez que o agente liga, e pelo "Refazer". */
   onboarding: AgentOnboarding;
   /** As rotinas (1.65.0, spec #12150): o resumo do dia e os pendentes da semana. */
