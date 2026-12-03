@@ -211,9 +211,14 @@ export async function startHeadless(o: HeadlessOptions): Promise<{ stop(): Promi
     onSet: (on) => console.log(`[headless] login item: set ${on} (fake, nothing registered)`),
     onOpenSettings: () => console.log("[headless] login item: open System Settings (fake, nothing opened)"),
   });
+  // Os `.md` abertos pelo Finder (spec #1141 A, T1337): o `cli open-url` faz o papel do `open-url` da engine.
+  const { OpenedFiles } = await import("../notes/opened.ts");
+  const opened = new OpenedFiles({ root: async () => (await stores.folders.current()).ref.path });
+  opened.onChange((items) => event("opened.changed", { items }));
   const capabilities = uiCapabilities({
     about,
     loginItem,
+    opened,
     appearance,
     setup,
     spelling,
@@ -560,6 +565,16 @@ export async function startHeadless(o: HeadlessOptions): Promise<{ stop(): Promi
         }
         if (typeof msg.click === "string") stores.agent.noticeResponse({ id: msg.click, action: "default" });
         return { id, ok: true, value: { view: fakeView, shown: fakeShown.length } };
+      }
+      case "openUrl": {
+        // O `open-url` do Finder (spec #1141 A, T1337) sem o Finder: os `file://` entram na lista "Abertos pelo Finder",
+        // e o hub ligado (o `cli ui hub`) vai às Notas no primeiro que abriu, pelo mesmo `hub.navigate` do app.
+        if (!Array.isArray(msg.urls) || !msg.urls.length || msg.urls.some((u) => typeof u !== "string"))
+          return { id, ok: false, code: "E_BAD_ARGS", message: "urls must be a list of file:// URLs" };
+        const r = await opened.receive(msg.urls as string[]);
+        console.log(`[headless] open-url: ${r.items.length} file(s)${r.show ? "" : ", none opened"}`);
+        event("hub.navigate", r.show ? { section: "notes", path: r.show } : { section: "notes" });
+        return { id, ok: true, value: r };
       }
       case "mem":
         // A RAM do principal e do helper (spec #20953): só números, em bytes.

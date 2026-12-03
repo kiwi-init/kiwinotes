@@ -5,7 +5,7 @@
 import type { TreeNode } from "./tree.ts";
 
 /** As seções da barra que recolhem pelo título. */
-export const SECTIONS = ["pinned", "saved", "recent", "notes", "tags"] as const;
+export const SECTIONS = ["opened", "pinned", "saved", "recent", "notes", "tags"] as const;
 export type SectionId = (typeof SECTIONS)[number];
 
 const SECTIONS_KEY = "kiwi.notes.sections";

@@ -18,7 +18,7 @@ import { MAX_SEARCH_QUERY, type SavedSearch, searchTooLong } from "../../src/sha
 import { NO_TEXT_ASSIST } from "../src/textAssist.ts";
 import type { SectionId } from "./sidebarState.ts";
 import { canDrop, type Dragged, dropEdge, dropFolder, type DropRow, springFolder, springOpener } from "./treeDrop.ts";
-import type { NoteMeta, TagNode } from "./types.ts";
+import type { NoteMeta, OpenedItem, TagNode } from "./types.ts";
 
 /** Em que o botão direito (ou o arrastar) caiu. */
 export type SideTarget = { kind: "note"; path: string } | { kind: "folder"; path: string } | { kind: "file"; path: string } | { kind: "empty" };
@@ -60,6 +60,12 @@ export interface SidebarProps {
   onMenu(e: { x: number; y: number }, target: SideTarget): void;
   /** As buscas salvas (T2660): um clique abre a busca; o × tira da lista. */
   saved?: SavedSearch[];
+  /**
+   * Os `.md` abertos pelo Finder (spec #1141 A): a nota do cofre, o avulso de fora dele e o aviso do que não abriu. O
+   * clique abre (o avulso pelo `onOpen`, como uma nota); o × tira da lista.
+   */
+  opened?: OpenedItem[];
+  onCloseOpened?(item: OpenedItem): void;
   onSaved?(query: string): void;
   onUnsave?(query: string): void;
   /** As tags do vault em árvore (T2619); um clique busca as notas com ela. */
@@ -740,6 +746,40 @@ export function Sidebar(p: SidebarProps) {
           <span className="kn-side-name">{t("notes.side.today")}</span>
           {dailyKey ? <span className="kn-side-count">{dailyKey}</span> : null}
         </button>
+      ) : null}
+      {!searching && p.opened?.length ? (
+        <>
+          {head("opened", t("notes.side.opened"))}
+          {!shut("opened") && p.opened.map((o) => (
+            <div key={`o:${o.id}`} className="kn-side-saved kn-side-opened" data-kind={o.kind}>
+              {o.kind === "problem" ? (
+                <div className="kn-side-item" role="status" title={t("notes.opened.problemTitle", { name: o.name, reason: t(`notes.opened.${o.reason}`) })}>
+                  <TreeIcon name="other" />
+                  <span className="kn-side-name">{o.name}</span>
+                  <span className="kn-side-count">{t(`notes.opened.${o.reason}`)}</span>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="kn-side-item"
+                  aria-current={p.current === o.path ? "page" : undefined}
+                  title={o.kind === "loose" ? `${o.where}/${o.name}` : o.path}
+                  onClick={() => (/\.md$/i.test(o.path) || !p.onOpenFile ? p.onOpen(o.path) : p.onOpenFile(o.path))}
+                >
+                  <TreeIcon name="note" />
+                  <span className="kn-side-name">{o.name}</span>
+                  {o.kind === "loose" ? <span className="kn-side-count">{t("notes.opened.outside")}</span> : null}
+                </button>
+              )}
+              {p.onCloseOpened ? (
+                <button type="button" className="kn-side-x" aria-label={t("notes.opened.close", { name: o.name })} title={t("notes.opened.closeTitle")} onClick={() => p.onCloseOpened?.(o)}>
+                  ×
+                </button>
+              ) : null}
+            </div>
+          ))}
+          <div className="kn-side-gap" />
+        </>
       ) : null}
       {!searching && p.pinned.length ? (
         <>

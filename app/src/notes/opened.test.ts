@@ -1,0 +1,193 @@
+// O `.md` que chega pelo Finder (spec #1141 A, T1337): o que vira nota, avulso ou aviso, e o avulso salvo no lugar.
+// Tudo num tmp, com arquivos inventados; nada abre nem mexe no app padrão do Mac.
+
+import { describe, expect, test } from "bun:test";
+import { chmodSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import path from "node:path";
+
+import { tempDir } from "../../test/tmp.ts";
+import { classifyOpened, fileOfUrl, LOOSE_PREFIX, OpenedFiles, tildePath } from "./opened.ts";
+import { versionOf } from "./vault.ts";
+
+function world() {
+  const base = tempDir("kiwi-opened-");
+  const vault = path.join(base, "Notas");
+  const outside = path.join(base, "Documentos", "Projeto X");
+  mkdirSync(path.join(vault, "Trabalho"), { recursive: true });
+  mkdirSync(outside, { recursive: true });
+  writeFileSync(path.join(vault, "Trabalho", "Plano.md"), "# Plano\n\nmarço\n");
+  writeFileSync(path.join(outside, "Leia-me.md"), "# Leia-me\n\nexemplo de fora\n");
+  writeFileSync(path.join(outside, "Notas da Ana.markdown"), "# Ana\n");
+  const url = (p: string) => pathToFileURL(p).href;
+  const opened = new OpenedFiles({ root: async () => vault, home: base });
+  return { base, vault, outside, url, opened };
+}
+
+describe("o file:// do Finder", () => {
+  test("só file://, com espaço e acento no caminho; outro esquema é nada", () => {
+    expect(fileOfUrl("file:///Users/exemplo/Projeto%20X/Ata%20de%20mar%C3%A7o.md")).toBe("/Users/exemplo/Projeto X/Ata de março.md");
+    expect(fileOfUrl("kiwinotes://abrir")).toBeNull();
+    expect(fileOfUrl("https://example.com/a.md")).toBeNull();
+    expect(fileOfUrl("")).toBeNull();
+  });
+
+  test("dentro do cofre é a nota; fora é avulso; .md e .markdown, em qualquer caixa", async () => {
+    const { vault, outside } = world();
+    expect(await classifyOpened(path.join(vault, "Trabalho", "Plano.md"), vault)).toMatchObject({ kind: "note", rel: "Trabalho/Plano.md" });
+    expect(await classifyOpened(path.join(outside, "Leia-me.md"), vault)).toMatchObject({ kind: "loose" });
+    expect(await classifyOpened(path.join(outside, "Notas da Ana.markdown"), vault)).toMatchObject({ kind: "loose" });
+    writeFileSync(path.join(outside, "GRITO.MD"), "x");
+    expect(await classifyOpened(path.join(outside, "GRITO.MD"), vault)).toMatchObject({ kind: "loose" });
+    // Sem cofre aberto, tudo é avulso.
+    expect(await classifyOpened(path.join(vault, "Trabalho", "Plano.md"), null)).toMatchObject({ kind: "loose" });
+  });
+
+  test("um irmão do cofre com o mesmo começo de nome não é do cofre", async () => {
+    const { vault, base } = world();
+    mkdirSync(`${vault} antigas`);
+    writeFileSync(path.join(`${vault} antigas`, "Velha.md"), "x");
+    expect(await classifyOpened(path.join(base, "Notas antigas", "Velha.md"), vault)).toMatchObject({ kind: "loose" });
+  });
+
+  test("o link simbólico vale pelo destino", async () => {
+    const { vault, outside } = world();
+    symlinkSync(path.join(vault, "Trabalho", "Plano.md"), path.join(outside, "atalho.md"));
+    symlinkSync(path.join(outside, "Leia-me.md"), path.join(vault, "Trabalho", "de-fora.md"));
+    expect(await classifyOpened(path.join(outside, "atalho.md"), vault)).toMatchObject({ kind: "note", rel: "Trabalho/Plano.md" });
+    expect(await classifyOpened(path.join(vault, "Trabalho", "de-fora.md"), vault)).toMatchObject({ kind: "loose", abs: expect.stringContaining("Leia-me.md") });
+  });
+
+  test("o que não abre vira aviso: não existe, não é Markdown, é pasta, não se lê, grande demais", async () => {
+    const { vault, outside } = world();
+    expect(await classifyOpened(path.join(outside, "sumiu.md"), vault)).toMatchObject({ kind: "problem", reason: "missing" });
+    writeFileSync(path.join(outside, "lista.txt"), "x");
+    expect(await classifyOpened(path.join(outside, "lista.txt"), vault)).toMatchObject({ kind: "problem", reason: "notMarkdown" });
+    mkdirSync(path.join(outside, "pasta.md"));
+    expect(await classifyOpened(path.join(outside, "pasta.md"), vault)).toMatchObject({ kind: "problem", reason: "notFile" });
+    writeFileSync(path.join(outside, "fechado.md"), "x");
+    chmodSync(path.join(outside, "fechado.md"), 0o000);
+    expect(await classifyOpened(path.join(outside, "fechado.md"), vault)).toMatchObject({ kind: "problem", reason: "unreadable" });
+    chmodSync(path.join(outside, "fechado.md"), 0o600);
+    writeFileSync(path.join(outside, "enorme.md"), "a".repeat(5_000_001));
+    expect(await classifyOpened(path.join(outside, "enorme.md"), vault)).toMatchObject({ kind: "problem", reason: "tooLarge" });
+  });
+
+  test("a pasta na tela com ~", () => {
+    expect(tildePath("/Users/exemplo/Documentos", "/Users/exemplo")).toBe("~/Documentos");
+    expect(tildePath("/Users/exemplo", "/Users/exemplo")).toBe("~");
+    expect(tildePath("/Volumes/Pendrive", "/Users/exemplo")).toBe("/Volumes/Pendrive");
+    expect(tildePath("/Users/exemplo2/x", "/Users/exemplo")).toBe("/Users/exemplo2/x");
+  });
+});
+
+describe("a lista Abertos pelo Finder", () => {
+  test("vários de uma vez: todos entram, na ordem, e as Notas mostram o primeiro que abriu", async () => {
+    const { vault, outside, url, opened } = world();
+    const seen: number[] = [];
+    opened.onChange((items) => seen.push(items.length));
+    const r = await opened.receive([url(path.join(outside, "sumiu.md")), url(path.join(outside, "Leia-me.md")), url(path.join(vault, "Trabalho", "Plano.md"))]);
+    expect(r.items.map((i) => i.kind)).toEqual(["problem", "loose", "note"]);
+    expect(r.show).toStartWith(LOOSE_PREFIX);
+    expect(r.show).toEndWith("/Leia-me.md");
+    expect(opened.list()).toEqual(r.items);
+    expect(opened.list()[1]).toMatchObject({ kind: "loose", name: "Leia-me", where: "~/Documentos/Projeto X" });
+    expect(opened.list()[2]).toMatchObject({ kind: "note", name: "Plano", path: "Trabalho/Plano.md" });
+    // Uma mudança só, para a abertura inteira.
+    expect(seen).toEqual([3]);
+    // O mesmo arquivo de novo não repete.
+    await opened.receive([url(path.join(outside, "Leia-me.md"))]);
+    expect(opened.list()).toHaveLength(3);
+    // Só o que não abriu: nada a mostrar.
+    expect((await opened.receive([url(path.join(outside, "outro-que-sumiu.md"))])).show).toBeNull();
+  });
+
+  test("o .markdown abre como .md nas Notas, e o nome fica sem a extensão", async () => {
+    const { outside, url, opened } = world();
+    const r = await opened.receive([url(path.join(outside, "Notas da Ana.markdown"))]);
+    expect(r.show).toMatch(/^\/\/avulso\/[0-9a-f]{16}\/Notas da Ana\.md$/);
+    const n = await opened.get(r.show!);
+    expect(n).toMatchObject({ title: "Notas da Ana", folder: "", content: "# Ana\n", outside: "~/Documentos/Projeto X" });
+  });
+
+  test("fechar tira da lista, e o avulso deixa de abrir; o arquivo fica no disco", async () => {
+    const { outside, url, opened } = world();
+    const r = await opened.receive([url(path.join(outside, "Leia-me.md"))]);
+    const [item] = opened.list();
+    expect(opened.close(item!.id)).toBe(true);
+    expect(opened.list()).toEqual([]);
+    expect(opened.get(r.show!)).rejects.toMatchObject({ code: "E_NOT_FOUND" });
+    expect(readFileSync(path.join(outside, "Leia-me.md"), "utf8")).toContain("exemplo de fora");
+    expect(opened.close(item!.id)).toBe(false);
+    expect(() => opened.close(3)).toThrow();
+  });
+
+  test("só o que está na lista: um id inventado ou um caminho do cofre não abrem", async () => {
+    const { opened } = world();
+    expect(opened.get(`${LOOSE_PREFIX}0123456789abcdef/x.md`)).rejects.toMatchObject({ code: "E_NOT_FOUND" });
+    expect(opened.get("Trabalho/Plano.md")).rejects.toMatchObject({ code: "E_BAD_ARGS" });
+    expect(opened.save("Trabalho/Plano.md", "x", "v")).rejects.toMatchObject({ code: "E_BAD_ARGS" });
+  });
+});
+
+describe("o avulso salvo no lugar", () => {
+  test("grava no próprio arquivo, com as permissões dele, sem sobrar temporário", async () => {
+    const { outside, url, opened } = world();
+    const file = path.join(outside, "Leia-me.md");
+    chmodSync(file, 0o600);
+    const r = await opened.receive([url(file)]);
+    const n = await opened.get(r.show!);
+    const saved = await opened.save(r.show!, "# Leia-me\n\neditado no Kiwi\n", n.version);
+    expect(saved).toMatchObject({ saved: true, meta: { path: r.show, title: "Leia-me", version: versionOf("# Leia-me\n\neditado no Kiwi\n") } });
+    expect(readFileSync(file, "utf8")).toBe("# Leia-me\n\neditado no Kiwi\n");
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    const { readdirSync } = await import("node:fs");
+    expect(readdirSync(outside).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+  });
+
+  test("mudou fora desde a leitura: não grava e devolve o de agora", async () => {
+    const { outside, url, opened } = world();
+    const file = path.join(outside, "Leia-me.md");
+    const r = await opened.receive([url(file)]);
+    const n = await opened.get(r.show!);
+    writeFileSync(file, "# Leia-me\n\nmudou no outro editor\n");
+    const saved = await opened.save(r.show!, "minha versão", n.version);
+    expect(saved).toMatchObject({ saved: false, current: { content: "# Leia-me\n\nmudou no outro editor\n" } });
+    expect(readFileSync(file, "utf8")).toBe("# Leia-me\n\nmudou no outro editor\n");
+  });
+
+  test("numa pasta em que o Kiwi não cria arquivo, grava no próprio arquivo", async () => {
+    const { outside, url, opened } = world();
+    const file = path.join(outside, "Leia-me.md");
+    const r = await opened.receive([url(file)]);
+    const n = await opened.get(r.show!);
+    chmodSync(outside, 0o555);
+    try {
+      const saved = await opened.save(r.show!, "curto", n.version);
+      expect(saved.saved).toBe(true);
+      expect(readFileSync(file, "utf8")).toBe("curto");
+    } finally {
+      chmodSync(outside, 0o755);
+    }
+  });
+
+  test("um arquivo que não é UTF-8 só se lê", async () => {
+    const { outside, url, opened } = world();
+    const file = path.join(outside, "Antigo.md");
+    writeFileSync(file, Buffer.from([0x23, 0x20, 0x63, 0x61, 0xe7, 0xe3, 0x6f, 0x0a]));
+    const r = await opened.receive([url(file)]);
+    const n = await opened.get(r.show!);
+    expect(n.readOnly).toBe(true);
+    expect(opened.save(r.show!, "x", n.version)).rejects.toMatchObject({ code: "E_NOT_UTF8" });
+  });
+
+  test("o arquivo sumiu depois de aberto: E_NOT_FOUND, sem quebrar", async () => {
+    const { outside, url, opened } = world();
+    const file = path.join(outside, "Leia-me.md");
+    const r = await opened.receive([url(file)]);
+    const { rmSync } = await import("node:fs");
+    rmSync(file);
+    expect(opened.get(r.show!)).rejects.toMatchObject({ code: "E_NOT_FOUND" });
+    expect(opened.save(r.show!, "x", "qualquer")).rejects.toMatchObject({ code: "E_NOT_FOUND" });
+  });
+});

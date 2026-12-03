@@ -2,6 +2,9 @@
 // de pastas do contrato 1.7.0 (T2468): `folders.*`, `notes.move|duplicate|restore|reveal`, o `ctime` e o `pinned`.
 
 import type { UiCapabilities, UiEvents } from "../../src/shared/ui-contract.ts";
+import type { OpenedItem } from "../../src/notes/opened.ts";
+
+export type { OpenedItem };
 
 /** Um projeto, como o `projects.list` devolve. */
 export type ProjectView = UiCapabilities["projects.list"]["result"]["projects"][number];
@@ -83,6 +86,15 @@ export interface NotesApi {
     renameSpeaker(path: string, from: string, to: string): Promise<NoteMeta>;
   };
   list(): Promise<VaultListing>;
+  /**
+   * Os `.md` abertos pelo Finder (1.122.0, spec #1141 A): a lista "Abertos pelo Finder". O avulso (`//avulso/…`) abre
+   * pelo `get`/`save` de sempre, que vão às `opened.*`. Sem ela (engine antigo), nada.
+   */
+  opened?: {
+    list(): Promise<OpenedItem[]>;
+    close(id: string): Promise<boolean>;
+    onChanged(fn: (items: OpenedItem[]) => void): () => void;
+  };
   /**
    * A árvore preguiçosa (spec #13664): carrega os arquivos de uma pasta (o próximo `list` os traz), e devolve se mudou
    * alguma coisa. Sem ela (engine antigo), o `list` já traz todos.

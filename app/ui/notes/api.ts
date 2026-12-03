@@ -9,7 +9,8 @@ import { applyFilesDelta, type FilesDelta } from "./files-delta.ts";
 import type { AttachmentFile, AttachmentSource } from "./editor/attachments.ts";
 import type { SavedSearch } from "../../src/shared/query.ts";
 import type { ListingPatch } from "../../src/shared/ui-contract.ts";
-import type { AgentWrote, ExtrasApi, FoldersApi, VersionsApi, NoteMeta, NotesApi, TagNode, ExportFormat, TreePrefs, VaultFile, VaultListing,
+import { isLoosePath } from "../../src/shared/opened-path.ts";
+import type { AgentWrote, ExtrasApi, FoldersApi, VersionsApi, NoteMeta, NotesApi, OpenedItem, TagNode, ExportFormat, TreePrefs, VaultFile, VaultListing,
 } from "./types.ts";
 
 type Invoke = (cap: string, args?: unknown) => Promise<unknown>;
@@ -24,8 +25,14 @@ export function engineNotes(
   const call = <T>(cap: string, args: object = {}) => invoke(cap, {...args,...(folderId?{folderId}:{})}) as Promise<T>;
   /** A nota aberta, para o agente (T14359): um erro aqui nunca chega à tela. */
   const agentOpenNote = (path: string | null) => {
-    if (has("agent.openNote")) void Promise.resolve(invoke("agent.openNote", { path })).catch(() => {});
+    // O avulso de fora do cofre (D1, spec #1141) fica fora do agente: para ele, nenhuma nota aberta.
+    if (has("agent.openNote")) void Promise.resolve(invoke("agent.openNote", { path: isLoosePath(path) ? null : path })).catch(() => {});
   };
+  /**
+   * O avulso (spec #1141 A): só o `get` e o `save` vão às `opened.*` (sem o `folderId`: ele não é de pasta nenhuma). O
+   * resto que leva o caminho da nota responde vazio ou recusa aqui, sem ir ao engine.
+   */
+  const notLoose = () => Promise.reject(Object.assign(new Error("not in the notes folder"), { code: "E_LOOSE" }));
   /** Os arquivos que não são nota da última `notes.list` e a versão deles (spec #13384). */
   let filesCache: { version: string; files: VaultFile[] } | null = null;
   /**
@@ -97,7 +104,7 @@ export function engineNotes(
     ? {
         daily: (date) => call("notes.daily", date ? { date } : {}),
         createFromLink: (link, from) => call("notes.createFromLink", { link, ...(from ? { from } : {}) }),
-        unlinkedMentions: (path) => call("notes.unlinkedMentions", { path }),
+        unlinkedMentions: (path) => (isLoosePath(path) ? Promise.resolve([]) : call("notes.unlinkedMentions", { path })),
         linkMentions: (path, target) => call("notes.linkMentions", { path, target }),
         trashList: () => call<{ items: never[] }>("trash.list").then((r) => r.items),
         trashEmpty: () => call<{ trashed: number }>("trash.empty").then((r) => r.trashed),
@@ -129,7 +136,9 @@ export function engineNotes(
   const versions: VersionsApi | undefined = has("notes.versions")
     ? {
         list: (path) =>
-          isNote(path)
+          isLoosePath(path)
+            ? Promise.resolve([])
+            : isNote(path)
             ? call<{ versions: never[] }>("notes.versions", { path }).then((r) => r.versions)
             : fileVersions
               ? call<{ versions: never[] }>("files.versions", { path }).then((r) => r.versions)
@@ -181,8 +190,17 @@ export function engineNotes(
         },
       }
     : undefined;
+  // Os `.md` abertos pelo Finder (1.122.0, spec #1141 A).
+  const opened: NotesApi["opened"] = has("opened.list")
+    ? {
+        list: () => (invoke("opened.list", {}) as Promise<{ items: OpenedItem[] }>).then((r) => r.items),
+        close: (id) => (invoke("opened.close", { id }) as Promise<{ closed: boolean }>).then((r) => r.closed),
+        onChanged: (fn) => on("opened.changed", (e) => fn(((e ?? {}) as { items?: OpenedItem[] }).items ?? [])),
+      }
+    : undefined;
   return {
     agentOpenNote,
+    ...(opened ? { opened } : {}),
     ...(files ? { files } : {}),
     ...(canvas ? { canvas } : {}),
     ...(prefs ? { prefs } : {}),
@@ -194,7 +212,7 @@ export function engineNotes(
     ...(projects ? { projects } : {}),
     ...(attachments ? { attachments } : {}),
     ...(has("notes.export") ? { export: (path: string, format: ExportFormat, theme: Record<string, string>,
-          ) => call<{ file: string }>("notes.export", { path, format, theme }),
+          ) => (isLoosePath(path) ? notLoose() : call<{ file: string }>("notes.export", { path, format, theme })),
         } : {}),
     ...(has("diagnostics.slowFrame")
       ? { slow: (where: string, ms: number) => void (invoke("diagnostics.slowFrame", { where, ms: Math.round(ms) }) as Promise<unknown>).catch(() => {}) }
@@ -250,8 +268,8 @@ export function engineNotes(
       }
       return l;
     },
-    get: (path) => call("notes.get", { path }),
-    save: (path, content, baseVersion, baseContent) => call("notes.save", { path, content, baseVersion,
+    get: (path) => (isLoosePath(path) ? (invoke("opened.get", { path }) as ReturnType<NotesApi["get"]>) : call("notes.get", { path })),
+    save: (path, content, baseVersion, baseContent) => isLoosePath(path) ? (invoke("opened.save", { path, content, baseVersion }) as ReturnType<NotesApi["save"]>) : call("notes.save", { path, content, baseVersion,
         ...(has("meetings.speakers") && baseContent !== undefined
           ? { baseContent }
           : {}),
@@ -277,13 +295,13 @@ export function engineNotes(
           templates: () => call<{ folder: string; templates: NoteMeta[] }>("notes.templates"),
         }
       : {}),
-    rename: (path, newPath) => call("notes.rename", { path, newPath }),
+    rename: (path, newPath) => (isLoosePath(path) ? notLoose() : call("notes.rename", { path, newPath })),
     ...(has("notes.renameHeading") ? { renameHeading: (path: string, offset: number, title: string, baseVersion: string) => call("notes.renameHeading", { path, offset, title, baseVersion }) } : {}),
     ...(has("notes.renameTag") ? { renameTag: (from: string, to: string) => call("notes.renameTag", { from, to }) } : {}),
-    ...(has("notes.linkWarnings") ? { linkWarnings: (path: string) => call("notes.linkWarnings", { path }) } : {}),
-    delete: (path) => call("notes.delete", { path }),
+    ...(has("notes.linkWarnings") ? { linkWarnings: (path: string) => (isLoosePath(path) ? Promise.resolve({ warnings: [] }) : call("notes.linkWarnings", { path })) } : {}),
+    delete: (path) => (isLoosePath(path) ? notLoose() : call("notes.delete", { path })),
     search: (query, limit) => call("notes.search", { query, ...(limit ? { limit } : {}) }),
-    backlinks: (path) => call("notes.backlinks", { path }),
+    backlinks: (path) => (isLoosePath(path) ? Promise.resolve([]) : call("notes.backlinks", { path })),
     resolve: (link) => call("notes.resolve", { link }),
     ...(has("notes.embed") ? { embed: (link: string) => call("notes.embed", { link }) } : {}),
     onAgentWrote: (fn) => on("agent.wrote", (payload) => {const e=payload as AgentWrote;if(e&&typeof e.path==="string"&&(!folderId||!e.folderId||e.folderId===folderId))fn(e);}),

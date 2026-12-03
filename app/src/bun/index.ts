@@ -24,7 +24,7 @@ import { stores } from "./stores.ts";
 import { installFileLog } from "./file-log.ts";
 import { AppUpdates, channelOf, updateMenuLabel, updatesView } from "./updates.ts";
 import { watchBusy } from "./slow-log.ts";
-import { appSlowLog, closeWindow, setupChanged, hubInView, openNotesFolderFromMenu, onIntroDone, onWindowClosed, openWindows, prepareHub, provideAbout, provideLoginItem, onSettingsChanged, revealHub, startCatOverlay, startAgentVoice, startCatVoiceOutput, startCalendarAlerts, provideHubSection, provideOpenInHub, sendToWindow, homeChanged, showWindow, type WindowName } from "./windows.ts";
+import { appSlowLog, closeWindow, setupChanged, hubInView, openFromFinder, openNotesFolderFromMenu, onIntroDone, onWindowClosed, openWindows, prepareHub, provideAbout, provideLoginItem, onSettingsChanged, revealHub, startCatOverlay, startAgentVoice, startCatVoiceOutput, startCalendarAlerts, provideHubSection, provideOpenInHub, sendToWindow, homeChanged, showWindow, type WindowName } from "./windows.ts";
 import { loadNotices, NOTIFY_LIBRARY } from "./notices.ts";
 import { fakeLoginItem, loadLoginItem } from "./login-item.ts";
 import { TrayHost } from "./tray-host.ts";
@@ -60,6 +60,26 @@ provideHubSection(() => hub.takeRequest());
 provideOpenInHub((path) => void hub.open("notes", path));
 onWindowClosed((name) => name === "hub" && hub.closed());
 const openHub = (section?: HubSection) => void hub.open(section);
+
+// O `.md` aberto pelo Finder (spec #1141 A, T1337): o duplo clique, o "Abrir com" e soltar no Dock chegam pelo
+// `open-url`, um `file://` por arquivo. Com o app fechado, a engine guarda os que chegam antes deste ouvinte e os
+// entrega logo depois do import; por isso ele fica aqui, antes de qualquer espera. Os que chegam juntos (vários
+// arquivos de uma vez) viram uma abertura só. A abertura por um arquivo não toca a intro: o hub vai direto à nota.
+{
+  let batch: string[] = [];
+  let timer: Timer | undefined;
+  Electrobun.events.on("open-url", (e) => {
+    if (!/^file:\/\//i.test(e.data.url)) return;
+    batch.push(e.data.url);
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const urls = batch;
+      batch = [];
+      hub.startedQuiet();
+      void openFromFinder(urls).catch((err) => console.error(`[opened] ${(err as Error).message}`));
+    }, 150);
+  });
+}
 
 // A notificação quando o agente espera uma resposta (spec #9839): o próprio app notifica, pela dylib ao lado do helper.
 // Nada aqui pede a permissão; só o botão "Ligar as notificações" de Ajustes › Agente. O clique volta pela engine.

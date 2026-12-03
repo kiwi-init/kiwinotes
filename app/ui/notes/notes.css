@@ -1119,6 +1119,22 @@ button.kn-side-head:focus-visible {
   color: var(--ink);
 }
 
+/* ---------------------------------------------------------- os abertos pelo Finder (spec #1141 A) */
+
+/* O aviso do que não abriu: apagado, com o × sempre à vista (não há outra coisa a fazer com ele). */
+.kn-side-opened[data-kind="problem"] .kn-side-name {
+  color: var(--ink-3, var(--text-3));
+}
+
+.kn-side-opened[data-kind="problem"] .kn-side-x {
+  opacity: 1;
+}
+
+/* O avulso: onde ele mora, acima do título, no lugar das pastas. */
+.kn-page-crumbs.kn-outside {
+  display: block;
+}
+
 /* ---- T2680: o "Versões…" ---- */
 .kn-versions {
   width: min(860px, calc(100% - 48px));

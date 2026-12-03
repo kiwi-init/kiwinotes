@@ -62,6 +62,7 @@ import { ancestors, buildTree, filterTree, filterTreeToPaths, recentNotes, type 
 } from "./tree.ts";
 import { TrashView } from "./TrashView.tsx";
 import { VersionsDialog } from "./VersionsDialog.tsx";
+import { isLoosePath } from "../../src/shared/opened-path.ts";
 import { hasFilters, parseQuery, type SavedSearch, searchTooLong,
 } from "../../src/shared/query.ts";
 import { type Toast, UndoToast } from "./UndoToast.tsx";
@@ -73,7 +74,7 @@ import { useViewerZoom } from "./files/useViewerZoom.ts";
 import { recallZoom } from "./files/zoom.ts";
 import { allFolders, loadCollapsed, loadOpenFolders, saveCollapsed, saveOpenFolders, type SectionId, toggled } from "./sidebarState.ts";
 import { UnlinkedMentions } from "./UnlinkedMentions.tsx";
-import type { Backlink, Note, NoteMeta, NotesApi, SaveResult, TagNode, VaultListing, VaultFile, ExportFormat, TreePrefs, ProjectView,
+import type { Backlink, Note, NoteMeta, NotesApi, OpenedItem, SaveResult, TagNode, VaultListing, VaultFile, ExportFormat, TreePrefs, ProjectView,
 } from "./types.ts";
 
 type SaveOutcome = "clean" | "saved" | "conflict" | "error";
@@ -457,7 +458,8 @@ function Notes({ api, drafts, active, openRequest, searchRequest = 0, searchSeen
         undecided.current = null;
         setDraft(null);
       }
-      setOpenFolders((open) => new Set([...open, ...ancestors(n.path)]));
+      // O avulso (spec #1141 A) não tem pasta no cofre: a árvore fica como está.
+      if (!isLoosePath(n.path)) setOpenFolders((open) => new Set([...open, ...ancestors(n.path)]));
       api.backlinks(n.path).then(setBacklinks, () => setBacklinks([]));
     },
     [api, drafts],
@@ -655,6 +657,31 @@ function Notes({ api, drafts, active, openRequest, searchRequest = 0, searchSeen
     [api, leave, show],
   );
 
+  // Os `.md` abertos pelo Finder (spec #1141 A): a lista do engine, que chega de novo a cada mudança.
+  const [openedItems, setOpenedItems] = useState<OpenedItem[]>([]);
+  useEffect(() => {
+    if (!api.opened) return;
+    let alive = true;
+    void api.opened.list().then((items) => alive && setOpenedItems(items), () => {});
+    const off = api.opened.onChanged(setOpenedItems);
+    return () => {
+      alive = false;
+      off();
+    };
+  }, [api]);
+  /** Fecha uma linha: o avulso aberto grava antes (com conflito ou erro, fica nele) e sai da tela. */
+  const closeOpened = useCallback(
+    async (item: OpenedItem) => {
+      if (item.kind === "loose" && current.current === item.path) {
+        if (!(await leave())) return;
+        current.current = null;
+        setNote(null);
+      }
+      await api.opened?.close(item.id).catch(() => {});
+    },
+    [api, leave],
+  );
+
   /** Abre o quadro branco (T6600) no lugar da nota. */
   const openCanvas = useCallback(
     async (p: string, keepSearch = false) => {
@@ -713,12 +740,18 @@ function Notes({ api, drafts, active, openRequest, searchRequest = 0, searchSeen
       (l) => {
         setListing(l);
         const have = new Set(l.notes.map((n) => n.path));
-        setOrphans(drafts.all().filter((d) => !have.has(d.path)));
+        // O rascunho de um avulso (spec #1141) não é órfão do cofre: ele volta quando o arquivo abre de novo.
+        setOrphans(drafts.all().filter((d) => !have.has(d.path) && !isLoosePath(d.path)));
         // `?note=` (Vite no navegador, testes): abre essa nota. No app a página carrega sem query. No hub, a nota que
         // outra seção pediu (Reuniões, T4947) antes de as Notas montarem.
         const asked = openRequestRef.current?.path ?? new URLSearchParams(location.search).get("note");
         // Com a árvore preguiçosa (spec #13664), a lista não tem todos os arquivos: o pedido vale, e o engine diz se existe.
         const known = (p: string) => !!api.filesIn || !!l.files?.some((f) => f.path === p);
+        // O `.md` de fora do cofre aberto pelo Finder (spec #1141 A): não está na lista; o engine diz se ainda está aberto.
+        if (isLoosePath(asked)) {
+          void open(asked, true);
+          return;
+        }
         if (asked && /\.canvas$/i.test(asked) && api.canvas && known(asked)) {
           void openCanvas(asked, true);
           return;
@@ -1867,6 +1900,8 @@ function Notes({ api, drafts, active, openRequest, searchRequest = 0, searchSeen
             setCollapsed((s) => (s.has("notes") ? toggled(s, "notes") : s));
           }}
           onOpen={(p) => void open(p)}
+          opened={openedItems}
+          onCloseOpened={(item) => void closeOpened(item)}
           onOpenFile={api.files ? (p: string) => openVaultFile(p, query.trim() ? textHits?.lines.get(p) : undefined) : undefined}
           onNewNote={(f) => void create(tr("notes.untitled"), true, f)}
           onNewFolder={folders ? (f) => void newFolder(f) : undefined}
@@ -1964,7 +1999,11 @@ function Notes({ api, drafts, active, openRequest, searchRequest = 0, searchSeen
             style={{ "--note-width": `${dragWidth ?? prefs.noteWidth ?? NOTE_WIDTH.default}px`, zoom: nz === 1 ? undefined : nz } as CSSProperties}
           >
             {widthHandles}
-            {note.folder ? (
+            {isLoosePath(note.path) ? (
+              <div className="kn-page-crumbs kn-outside" role="note">
+                {tr("notes.opened.outsideBanner", { where: (note as { outside?: string }).outside ?? "" })}
+              </div>
+            ) : note.folder ? (
               <div className="kn-page-crumbs" aria-label={tr("notes.folder")}>
                 {note.folder.split("/").map((part, i) => (
                   <span key={i}>{part}</span>
@@ -1975,6 +2014,8 @@ function Notes({ api, drafts, active, openRequest, searchRequest = 0, searchSeen
               className="kn-title"
               aria-label={tr("notes.noteTitle")}
               value={title}
+              // O nome do avulso é o do arquivo, que o Kiwi não renomeia (spec #1141 A).
+              readOnly={isLoosePath(note.path)}
               spellCheck={false}
               onChange={(e) => setTitle(e.target.value)}
               onBlur={() => void rename()}
@@ -1996,7 +2037,7 @@ function Notes({ api, drafts, active, openRequest, searchRequest = 0, searchSeen
                 </button>
               ))}
               <NoteFacts note={note} words={words} />
-              <button
+              {isLoosePath(note.path) ? null : <button
                 ref={backRef}
                 type="button"
                 className="kn-meta-bt"
@@ -2006,8 +2047,8 @@ function Notes({ api, drafts, active, openRequest, searchRequest = 0, searchSeen
                 onClick={() => setBackOpen((o) => !o)}
               >
                 {backlinks.length ? tr("notes.citedIn", { n: backlinks.length }) : tr("notes.citedNone")}
-              </button>
-              {backOpen && (backlinks.length || api.extras) ? (
+              </button>}
+              {backOpen && !isLoosePath(note.path) && (backlinks.length || api.extras) ? (
                 <Popover className="kn-back-pop" label={tr("notes.citedTitle")} anchor={backRef} onClose={() => setBackOpen(false)}>
                   {backlinks.map((b) => (
                     <button type="button" className="kn-back" key={b.path} onClick={() => void open(b.path)}>

@@ -6,6 +6,7 @@
 //   bun run cli mem                                  a RAM do principal e do helper, em bytes (spec #20953)
 //   bun run cli background                           espera o índice de texto, o OCR e a busca pelo sentido (#542)
 //   bun run cli invoke <capability> '<json>'         notes.*, history.*, dictionary.*, snippets.*
+//   bun run cli open-url <arquivo.md | file://…>…    o `.md` aberto pelo Finder (spec #1141 A), sem o Finder
 //   bun run cli dictate …                             (T1740)
 //   bun run cli screenshot … | ui …                   (T1742)
 //   bun run cli events [--follow] | logs [--follow]
@@ -20,6 +21,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, openSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { assertNotRealData, RealDataError } from "../src/headless/guard.ts";
 import { LineWriter } from "../src/headless/lineWriter.ts";
@@ -33,11 +35,12 @@ export const EXIT = { ok: 0, failed: 1, usage: 2, notRunning: 3 } as const;
 /** O prazo do `background` (issue #542): o índice de texto de um cofre de 150 mil arquivos leva uns minutos. */
 const BACKGROUND_MS = 600_000;
 
-const USAGE = `usage: bun run cli <start|stop|status|mem|background|invoke|dictate|screenshot|ui|events|logs|agent|guardrail|notice> [--data DIR]
+const USAGE = `usage: bun run cli <start|stop|status|mem|background|invoke|dictate|screenshot|ui|events|logs|agent|guardrail|notice|open-url> [--data DIR]
   start [--no-helper]          sobe o headless em segundo plano
   mem                          a RAM de agora e o pico do principal e do helper, e o heap do JS, em bytes
   background                   espera as passadas em segundo plano das notas (o índice de texto, o OCR, o sentido)
   invoke <cap> ['<json>']      uma capacidade do contrato, pelo caminho da UI
+  open-url <arquivo.md>…       o .md aberto pelo Finder (spec #1141 A): a lista "Abertos pelo Finder" e as Notas
   events|logs [--follow]       o histórico recente; com --follow, continua até Ctrl-C
   agent status|ask "…"         o host do agente, com os falsos (sem o headless; T8478)
   notice '{"view":bool,"click":id}'  a janela de mentira e o clique, com KIWI_FAKE_NOTICES (spec #9839)
@@ -193,6 +196,19 @@ export async function main(argv: string[]): Promise<number> {
         }
       }
       const r = await request(data, { cmd: "invoke", cap, args });
+      if (!r) return notRunning(data);
+      print(r);
+      return r.ok ? EXIT.ok : EXIT.failed;
+    }
+    case "open-url": {
+      // O duplo clique no Finder (spec #1141 A, T1337): caminhos ou `file://`, um ou vários, numa abertura só.
+      const files = rest.filter((a, i) => !a.startsWith("--") && rest[i - 1] !== "--data");
+      if (!files.length) {
+        console.error(USAGE);
+        return EXIT.usage;
+      }
+      const urls = files.map((f) => (/^file:\/\//i.test(f) ? f : pathToFileURL(path.resolve(f)).href));
+      const r = await request(data, { cmd: "openUrl", urls });
       if (!r) return notRunning(data);
       print(r);
       return r.ok ? EXIT.ok : EXIT.failed;
