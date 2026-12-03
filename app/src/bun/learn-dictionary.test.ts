@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 
 import { DictionaryStore, type DictionaryTerm } from "../store/dictionary.ts";
-import { CorrectionOffers, declinedFile, type SendOffer } from "./learn-dictionary.ts";
+import { CorrectionOffers, declinedFile, learnFromService, type SendAsk, type SendOffer } from "./learn-dictionary.ts";
 import { tempDir } from "../../test/tmp.ts";
 
 let dir = "";
@@ -154,4 +154,54 @@ describe("CorrectionOffers", () => {
     expect(await offers.answered({ from: "clio", to: "KLIO", answer: "add" })).toBe("learned");
     expect(await store.load()).toEqual([{ term: "KLIO", aliases: ["clio"] }]);
   });
+});
+
+describe("learnFromService (spec #71 B, T601)", () => {
+  function service(reply: Awaited<ReturnType<SendAsk>> | Error) {
+    const store = new DictionaryStore(dir);
+    const asked: string[] = [];
+    const learned: DictionaryTerm[][] = [];
+    const send: SendAsk = async (c) => {
+      asked.push(c.word);
+      if (reply instanceof Error) throw reply;
+      return reply;
+    };
+    return { store, asked, learned, run: (word: string) => learnFromService(word, send, store, async (t) => void learned.push(t)) };
+  }
+
+  test("Adicionar grava a seleção como alias da certa e devolve a certa", async () => {
+    const s = service({ ok: true, data: { answer: "add", to: "SILO" } });
+    expect(await s.run("Cilo")).toBe("SILO");
+    expect(s.asked).toEqual(["Cilo"]);
+    expect(await s.store.load()).toEqual([{ term: "SILO", aliases: ["Cilo"] }]);
+    expect(s.learned).toEqual([[{ term: "SILO", aliases: ["Cilo"] }]]);
+  });
+
+  test("a mesma grafia entra só como termo, e a seleção volta igual", async () => {
+    const s = service({ ok: true, data: { answer: "add", to: "Kubo" } });
+    expect(await s.run("Kubo")).toBe("Kubo");
+    expect(await s.store.load()).toEqual([{ term: "Kubo", aliases: [] }]);
+  });
+
+  test("já no dicionário: devolve a certa sem gravar de novo", async () => {
+    const s = service({ ok: true, data: { answer: "add", to: "SILO" } });
+    await s.store.save([{ term: "SILO", aliases: ["Cilo"] }]);
+    expect(await s.run("Cilo")).toBe("SILO");
+    expect(s.learned).toEqual([]);
+  });
+
+  for (const [name, reply] of [
+    ["Agora não", { ok: true, data: { answer: "notNow" } }],
+    ["o tempo acabou", { ok: true, data: { answer: "expired" } }],
+    ["o helper recusou", { ok: false }],
+    ["o helper não respondeu", undefined],
+    ["o helper caiu", new Error("sidecar_closed")],
+  ] as const) {
+    test(`${name}: nada grava, e a seleção volta intacta`, async () => {
+      const s = service(reply as Awaited<ReturnType<SendAsk>> | Error);
+      expect(await s.run("Cilo")).toBeNull();
+      expect(await s.store.load()).toEqual([]);
+      expect(s.learned).toEqual([]);
+    });
+  }
 });

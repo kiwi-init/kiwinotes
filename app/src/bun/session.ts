@@ -7,7 +7,8 @@ import os from "node:os";
 import path from "node:path";
 
 import { sidecarLlm } from "../cleanup/index.ts";
-import { CorrectionOffers } from "./learn-dictionary.ts";
+import { CorrectionOffers, learnFromService } from "./learn-dictionary.ts";
+import { ServiceSocket, serviceSocketPath } from "./service-socket.ts";
 import type { LlmMode } from "../cleanup/types.ts";
 import { followLocale, sendLocale, syncHelper } from "./helper-locale.ts";
 import { type Command, defaultSocketPath, type Event, type LearnAnswer, type LlmStatus, type Permission, type Permissions } from "../shared/ipc.ts";
@@ -133,6 +134,8 @@ export class Session {
   private statusListeners = new Set<(s: SessionStatus) => void>();
   /** L26: a correção depois de colar vira pergunta no cartão do helper. */
   private readonly offers = new CorrectionOffers(stores.dictionary, (c) => this.sidecar.send(c), (terms) => this.dictionaryChanged(terms));
+  /** Spec #71 B (T601): o Serviço "Adicionar ao dicionário do Kiwi" pergunta por aqui. Sem caminho possível, sem Serviço. */
+  private readonly service = ((p) => (p ? new ServiceSocket(p, (word) => this.serviceLearn(word)) : undefined))(serviceSocketPath());
 
   private offLocale?: () => void;
 
@@ -264,6 +267,11 @@ export class Session {
     }
     this.sidecar.onSupervision(() => this.emitStatus());
     this.sidecar.start();
+    try {
+      this.service?.start();
+    } catch (e) {
+      console.warn(`[learn] service socket: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   stop(): Promise<void> {
@@ -271,7 +279,18 @@ export class Session {
     this.permissions.detach();
     stores.recoveries.stop();
     this.offLocale?.();
+    this.service?.stop();
     return Promise.all([this.sidecar.stop(),this.meetingNotes.detach()]).then(()=>{});
+  }
+
+  /**
+   * Spec #71 B (T601): a seleção do Serviço vira o cartão com o campo (`learn.ask`). "Adicionar" grava a troca no
+   * dicionário, como o cartão do ditado (a seleção vira alias da certa), e devolve a certa; o resto devolve `null`, e a
+   * seleção volta intacta. O teto fica abaixo do que o ajudante espera (28 s).
+   */
+  async serviceLearn(word: string): Promise<string | null> {
+    if (!this.sidecar.ready) return null;
+    return learnFromService(word, (ask) => this.sidecar.send(ask, undefined, 27_000), stores.dictionary, (terms) => this.dictionaryChanged(terms));
   }
 
   async checkSpelling(word: string, language?: string): Promise<SpellingResult> {

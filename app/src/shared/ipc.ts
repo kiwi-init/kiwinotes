@@ -147,8 +147,13 @@ export type Command =
   | { type: "meeting.answer"; answer: MeetingAnswer }
   /** L26: o cartão "Adicionar ao dicionário? Cilo → SILO" para a correção feita logo depois de colar. */
   | { type: "learn.offer"; from: string; to: string }
-  /** Um botão do cartão, vindo do app ou de um teste (no headless não há cartão). */
-  | { type: "learn.answer"; answer: Exclude<LearnAnswer, "expired"> }
+  /** Um botão do cartão, vindo do app ou de um teste (no headless não há cartão). No cartão do Serviço, `to` é a palavra do campo. */
+  | { type: "learn.answer"; answer: Exclude<LearnAnswer, "expired">; to?: string }
+  /**
+   * Spec #71 B (T601): o Serviço "Adicionar ao dicionário do Kiwi" recebeu a seleção. O cartão pede a palavra certa num
+   * campo; o `result` só sai quando a pessoa responde (ou em 26 s).
+   */
+  | { type: "learn.ask"; word: string }
   /** Delete whole chunks ending before the final watermark minus the ASR look-behind (2 s by default). */
   | { type: "meeting.ack"; session: string; channel: "mine" | "system"; finalThroughFrame: number; contextFrames?: number }
   | { type: "dictation.retry"; recordingId:string }
@@ -284,6 +289,7 @@ export interface CommandResults {
   "meeting.answer": Record<string, never>;
   "learn.offer": Record<string, never>;
   "learn.answer": Record<string, never>;
+  "learn.ask": { answer: "add"; to: string } | { answer: "notNow" | "expired" };
   "dictation.retry": RecoveredTranscript;
   "record.start": Record<string, never>;
   "record.stop": Record<string, never>;
@@ -593,6 +599,7 @@ const COMMAND_TYPES: ReadonlySet<string> = new Set<CommandType>([
   "meeting.answer",
   "learn.offer",
   "learn.answer",
+  "learn.ask",
   "dictation.retry",
   "record.start",
   "record.stop",
