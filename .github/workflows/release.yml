@@ -182,6 +182,8 @@ jobs:
           KIWI_UPDATE_URL: ${{ steps.feed.outputs.url }}
           # A versão do tag (`2026.11.1`): o app compara por ela antes de oferecer uma atualização (T1969).
           KIWI_VERSION: ${{ steps.feed.outputs.version }}
+          # O Markdown no "Abrir com" do Finder (spec #1141, T1337): só o release declara (app-plist.ts).
+          KIWI_DOCTYPES: "1"
         run: |
           echo "update feed: ${KIWI_UPDATE_URL:-(none)}, version: ${KIWI_VERSION:-(package.json)}"
           bun run build
