@@ -408,7 +408,7 @@ async function main(): Promise<void> {
       const state = await updates.check();
       if (args.orphan === "no-fix") {
         // Sem o conserto, o helper tem de dar o erro da #559, e o resto do ensaio não se aplica.
-        check(state.kind !== "ready" && lines.some((l) => l.includes("FileNotFound")), "sem o conserto, o helper sai com FileNotFound diante do registro órfão (#559)");
+        check(state.kind !== "ready" && lines.some((l) => l.includes("AppUpdates: download failed") && l.includes("FileNotFound")), "sem o conserto, o helper sai com FileNotFound diante do registro órfão (#559)");
         break steps;
       }
       if (args.orphan) check(lines.some((l) => l.includes("AppUpdates: discarded an orphaned prepared update record")), "o AppUpdates tirou o registro órfão antes de baixar (#559)");
