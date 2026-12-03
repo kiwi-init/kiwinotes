@@ -147,7 +147,10 @@ final class MeetingPlacementTests: XCTestCase {
         // A minimized icon near the right edge of the screen: the window's empty right side may hang off it.
         let mini = MeetingChrome.insets(box: CGRect(x: -40.5, y: 32, width: 68, height: 36), window: CGSize(width: 612, height: 92), side: 66)
         let f = MeetingPlacement.clamp(CGRect(x: 1_400, y: 300, width: 612, height: 92), visible: main.visible, insets: mini)
-        XCTAssertEqual(MeetingPlacement.box(f, mini).maxX, main.visible.maxX)
+        // On the edge, rounded to whole points toward the inside.
+        XCTAssertLessThanOrEqual(MeetingPlacement.box(f, mini).maxX, main.visible.maxX)
+        XCTAssertGreaterThan(MeetingPlacement.box(f, mini).maxX, main.visible.maxX - 1)
+        XCTAssertEqual(f.minX, f.minX.rounded())
         XCTAssertGreaterThan(f.maxX, main.frame.maxX)
     }
 

@@ -78,7 +78,8 @@ public enum MeetingPlacement {
         if b.minX + dx < visible.minX { dx = visible.minX - b.minX }
         if b.maxY > visible.maxY { dy = visible.maxY - b.maxY }
         if b.minY + dy < visible.minY { dy = visible.minY - b.minY }
-        return frame.offsetBy(dx: dx.rounded(), dy: dy.rounded())
+        // Whole points, rounded toward the inside: a box on a half point never ends half a point off the screen.
+        return frame.offsetBy(dx: dx < 0 ? dx.rounded(.down) : dx.rounded(.up), dy: dy < 0 ? dy.rounded(.down) : dy.rounded(.up))
     }
 
     /// The spot of a window at `frame` on `screen`, for the next meeting.
