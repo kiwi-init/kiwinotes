@@ -3614,7 +3614,7 @@ describe("os servidores MCP do terminal (spec #104, L5)", () => {
   test("um nome inválido é recusado, e um que saiu do terminal não vai ao agente", async () => {
     const h = home();
     const m = make({ home: h });
-    expect((await rejection(m.svc.configure({ terminalMcp: { name: "a__b", on: true } }))).code).toBe("E_BAD_ARGS");
+    for (const name of ["a__b", "kiwi_", "a_"]) expect((await rejection(m.svc.configure({ terminalMcp: { name, on: true } }))).code).toBe("E_BAD_ARGS");
     await m.svc.configure({ terminalMcp: { name: "notas-x", on: true } });
     writeFileSync(path.join(h, ".claude.json"), JSON.stringify({ mcpServers: {} }));
     await readyNow(m);

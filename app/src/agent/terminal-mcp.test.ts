@@ -10,7 +10,8 @@ import { AGY_AGENT_FILE, agyAgentFile, writeAgyWorkspace } from "./agy.ts";
 import { FAKE_AGENT_COMMAND } from "./fake/index.ts";
 import { GEMINI_POLICY, geminiArgs, geminiPolicy, writeGeminiPolicy } from "./gemini.ts";
 import { AgentHost, type AgentEvent } from "./host.ts";
-import { enabledNow, mcpPrefix, readTerminalMcp, sessionServers, terminalMcpFile } from "./terminal-mcp.ts";
+import { enabledNow, mcpPrefix, readTerminalMcp, sessionServers, terminalMcpFile, validMcpName } from "./terminal-mcp.ts";
+import { sanitizeMcpNames } from "../shared/terminal-mcp.ts";
 import { tempDir } from "../../test/tmp.ts";
 
 const dirs: string[] = [];
@@ -98,6 +99,16 @@ describe("a leitura da configuração do terminal", () => {
     expect(names).not.toContain("a__b");
     expect(names).not.toContain("sem-nada");
     expect(names).not.toContain("do-projeto");
+  });
+
+  test("um nome que termina em `_` fica de fora: ele colidiria no prefixo de outro (`a_` no do `a`, `kiwi_` no do Kiwi)", () => {
+    for (const name of ["kiwi_", "a_", "notas_", "Kiwi", "a__b", "_a", "-a", ""]) expect(validMcpName(name)).toBe(false);
+    for (const name of ["a", "notas-x", "a_b", "a-", "ok_1"]) expect(validMcpName(name)).toBe(true);
+    expect(sanitizeMcpNames(["kiwi_", "a_", "a", "a-"])).toEqual(["a", "a-"]);
+    const home = tmp();
+    write(terminalMcpFile("claude", home), { mcpServers: { "kiwi_": { command: "x" }, "a_": { command: "x" }, a: { command: "x" } } });
+    expect(readTerminalMcp("claude", home).map((s) => s.name)).toEqual(["a"]);
+    expect(sessionServers(["kiwi_", "a_", "a"], {}, home).map((s) => s.name)).toEqual(["a"]);
   });
 
   test("sem o arquivo, ou com um que não é JSON: lista vazia, sem erro", () => {

@@ -19,11 +19,12 @@ export interface TerminalMcp {
 export const TERMINAL_MCP_MAX = 50;
 
 /**
- * Um nome que o Kiwi aceita: letras, dígitos, `-` e `_`, sem `__` (o separador do `mcp__<servidor>__<ferramenta>`: um
- * servidor `a__b` passaria pelo prefixo do `a`) e sem ser o `kiwi`, o servidor do próprio Kiwi. Os outros ficam fora.
+ * Um nome que o Kiwi aceita: letras, dígitos, `-` e `_`, sem `__` e sem `_` no fim (o separador do
+ * `mcp__<servidor>__<ferramenta>`: um servidor `a__b` ou `a_` passaria pelo prefixo do `a`, e um `kiwi_` pelo do Kiwi,
+ * revisão do T560) e sem ser o `kiwi`, o servidor do próprio Kiwi. Os outros ficam fora.
  */
 export function validMcpName(name: string): boolean {
-  return /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(name) && !name.includes("__") && name.toLowerCase() !== "kiwi";
+  return /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(name) && !name.includes("__") && !name.endsWith("_") && name.toLowerCase() !== "kiwi";
 }
 
 /** Os nomes ligados, saneados: só os válidos, sem repetir, até o teto. */
