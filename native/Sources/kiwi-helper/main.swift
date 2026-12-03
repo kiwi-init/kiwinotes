@@ -21,9 +21,10 @@ usage: kiwi-helper --socket <path> [--dump-wav <dir>]
                     no session, no mic, no permission asks (for the app's OCR queue, which runs it at background priority)
   --export-pdf <in.html> <out.pdf>  print a note's HTML to PDF in an off-screen WebKit view (T2684), then exit;
                     no window, no network, no permission asks
-  --cat-probe <dir> [--backend auto|webgl2|none] [--blocked <url>] [--hold <s>] [--estado <e>]  load the Kiwi-cat
+  --cat-probe <dir> [--backend auto|webgl2|none] [--blocked <url>] [--hold <s>] [--estado <e>] [--glass-cpu <s>]  load the Kiwi-cat
                     overlay page (spec #9810) the way the app does, in a window outside every screen: the cold load,
                     show → first frame, and (with --blocked) a fetch, a WebSocket and a navigation that must be refused;
+                    (with --glass-cpu, spec #33) the helper's CPU with the bubble's glass off, still and moving;
                     one JSON line, then exit. No mic, no hotkey, no permission asks, nothing on screen
   --transcribe      transcribe 16 kHz mono WAV files the way a dictation is, one JSON line each, and exit
                     (--dictionary: one term per line; --ctc: also the CTC rescoring, on in the app since
@@ -143,6 +144,9 @@ while let arg = args.next() {
     case "--estado":
         guard let v = args.next(), catProbe != nil else { fail("--estado <state>, after --cat-probe") }
         catProbe?.estado = v
+    case "--glass-cpu":
+        guard let v = args.next(), let s = Double(v), s > 0, catProbe != nil else { fail("--glass-cpu <seconds>, after --cat-probe") }
+        catProbe?.glassCpu = s
     case "--ocr":
         guard let path = args.next() else { fail("--ocr needs a file") }
         ocrFiles.append(path)

@@ -34,6 +34,8 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
 
     private var panel: CatOverlayPanel?
     private var web: WKWebView?
+    /// O vidro atrás da página (spec #33, T539): só no macOS 26 ou mais novo. Sem ele, a janela tem só a página.
+    private var glass: CatGlassContent?
     private var gate = CatOverlayGate()
     private var estado = "acordou"
     private var fadeMs: Double = 180
@@ -96,7 +98,13 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
         view.setValue(false, forKey: "drawsBackground")
         web = view
         let panel = makePanel(size: size)
-        panel.contentView = view
+        if #available(macOS 26, *) {
+            let content = CatGlassContent(web: view, size: size) { [weak self] on in self?.script("window.kiwiOverlay?.set({glass: \(on)})") }
+            panel.contentView = content
+            glass = content
+        } else {
+            panel.contentView = view
+        }
         self.panel = panel
         // A página só roda numa janela na frente: fora dela, o WebKit suspende o processo da página, e ela nem fica
         // pronta. A janela fica estacionada fora de todas as telas, transparente, e a página não se acha coberta.
@@ -189,6 +197,8 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
         web?.configuration.userContentController.removeScriptMessageHandler(forName: CatPageMessages.name)
         web?.stopLoading()
         web = nil
+        glass?.model.clear()
+        glass = nil
         panel = nil
         pageLoaded = false
         pendingLoad = nil
@@ -246,6 +256,15 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
         updateMouse()
     }
 
+    /// A forma do balão para o vidro (spec #33, T539): a cada quadro em que ele muda; nil quando fecha. A página só
+    /// manda forma com o balão aberto, e o `dismiss` tira o balão dela e o vidro juntos.
+    fileprivate func pageGlass(_ shape: CatBubbleGlass?) {
+        glass?.page(shape)
+    }
+
+    /// O vidro na tela agora, para o `--cat-probe`.
+    var glassShape: CatBubbleGlass? { glass?.model.shown == true ? glass?.model.shape : nil }
+
     fileprivate func pageTouched() { if gate.shows { onTouch?() } }
     fileprivate func pageClosed() { if gate.shows { onClose?() } }
     fileprivate func pageLink(_ body: Any) {
@@ -261,6 +280,7 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
     }
 
     private func resetBubble() {
+        glass?.page(nil)
         bubbleRect = nil
         bubbleOpen = false
         closeRect = nil
@@ -457,6 +477,8 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
             pageLoaded = true
             // Pronta e pausada até o primeiro `show`.
             script("window.kiwiOverlay?.set({visible: false})")
+            // Com o vidro, a página tira o fundo e o rabicho do balão e manda a forma (spec #33, T539).
+            if glass != nil { script("window.kiwiOverlay?.set({glass: \(KiwiGlass.on)})") }
             // Uma paleta que chegou enquanto a página carregava (a URL leva a de antes).
             if let cor { script("window.kiwiOverlay?.set({cor: '\(cor)'})") }
             // E uma língua que mudou enquanto ela carregava (T29351).
@@ -489,6 +511,12 @@ final class CatPageMessages: NSObject, WKScriptMessageHandler {
         if let link = body?["link"] { return MainActor.assumeIsolated { overlay?.pageLink(link) } }
         // Um caminho da pasta (spec #17683): o `kiwi-file:` do balão, só se veio nos links dele; quem abre é o app.
         if let path = body?["openPath"] { return MainActor.assumeIsolated { overlay?.pageOpenPath(path) } }
+        // A forma do balão para o vidro (spec #33, T539), junto com as medidas ou sozinha: sozinha, as medidas ficam.
+        if let body, body.keys.contains("glass") {
+            let shape = CatBubbleGlass.parse(body["glass"])
+            MainActor.assumeIsolated { overlay?.pageGlass(shape) }
+            if !body.keys.contains("bubble") { return }
+        }
         let rect = CatOverlayBubble.rect(body?["bubble"])
         let open = body?["open"] as? Bool ?? false
         let close = CatOverlayBubble.rect(body?["close"])
