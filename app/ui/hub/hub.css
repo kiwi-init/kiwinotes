@@ -559,5 +559,7 @@
   opacity: 0; transform: scale(0.6); pointer-events: none;
   transition: opacity var(--fast, 140ms) var(--ease, ease), transform var(--fast, 140ms) var(--ease, ease);
 }
-.kn-hub[data-bubble-unseen="true"] > .kn-kiwicat-mark { opacity: 1; transform: none; }
+/* Só sem emote na cabeça (spec #70 D2, T997): o pensamento, as estrelas, as ondas, o zZ e a nuvem ficam no mesmo canto.
+   Quando o emote sai e o balão segue não visto, ela acende. */
+.kn-hub[data-bubble-unseen="true"]:not(:has(> .kn-kiwicat[data-emote-shown="true"])) > .kn-kiwicat-mark { opacity: 1; transform: none; }
 @media (prefers-reduced-motion: reduce) { .kn-bubble-shell:not(.kn-cat-ask), .kn-kiwicat-mark { transition: none; } }
