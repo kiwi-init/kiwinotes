@@ -82,7 +82,6 @@ final class MeetingPanel {
             let frame = OverlayLayout.frame(screen: screen.frame, visible: screen.visibleFrame, size: size, pillBottom: MeetingView.bottom)
             panel.setFrame(frame, display: false)
         }
-        state.glass = Self.glassOn()
         state.visible = true
         panel.orderFrontRegardless()
         trackMouse(true)
@@ -120,13 +119,6 @@ final class MeetingPanel {
         guard let panel else { return }
         let take = OverlayLayout.takesClick(panel: panel.frame, pill: state.pillFrame, mouse: NSEvent.mouseLocation)
         if panel.ignoresMouseEvents == take { panel.ignoresMouseEvents = !take }
-    }
-
-    /// The glass rule (spec #33): macOS 26 or newer, with "Reduce transparency" off.
-    // TODO(T533): swap for `KiwiGlass.on` when part A's `Glass.swift` lands on kn/S33-liquid-glass.
-    private static func glassOn() -> Bool {
-        guard #available(macOS 26, *) else { return false }
-        return !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
     }
 
     private static func targetScreen() -> NSScreen? {
@@ -176,9 +168,6 @@ final class MeetingViewState: ObservableObject {
     @Published var visible = false
     @Published var panel: MeetingDetector.Panel = .hidden
     @Published var elapsed = "0:00"
-    /// The liquid glass (spec #33, T533): one glass piece that changes shape between the states. False before macOS 26
-    /// and with "Reduce transparency" on: exactly today's look.
-    @Published var glass = false
     /// Snapshots: the dot doesn't breathe, so the PNG shows it at full color.
     var still = false
     /// Snapshots: tint the part that takes the click and outline the whole panel (spec #12845).
@@ -215,13 +204,17 @@ struct MeetingView: View {
     static let bottom: CGFloat = 14
 
     @ObservedObject var state: MeetingViewState
+    /// The liquid glass (spec #33, T533): one glass piece that changes shape between the states. Off before macOS 26,
+    /// with "Reduce transparency" on or with `KIWI_GLASS=off` (`GlassRule`): exactly today's look. It follows the
+    /// system setting live.
+    @ObservedObject private var kiwiGlass = KiwiGlass.shared
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack {
             Spacer(minLength: 0)
-            if #available(macOS 26, *), state.glass {
+            if glass, #available(macOS 26, *) {
                 GlassMeeting(state: state, piece: piece)
             } else {
                 piece
@@ -248,7 +241,7 @@ struct MeetingView: View {
             .overlay(state.showClicks ? Color.green.opacity(0.45) : Color.clear)
     }
 
-    private var glass: Bool { state.glass }
+    private var glass: Bool { kiwiGlass.on }
     private var text: Color { glass ? .primary : MeetingStyle.text(scheme) }
     private var text2: Color { glass ? .secondary : MeetingStyle.text2(scheme) }
     private var quiet: Color { glass ? Color.primary.opacity(0.1) : MeetingStyle.quiet(scheme) }
