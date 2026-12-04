@@ -7,9 +7,10 @@
 //
 // Por isso o roteiro remarca uma cópia do helper release com o SDK do runner (`vtool -set-build-version`, assinada ad
 // hoc). O comportamento novo vem a partir do SDK 26.2: com 26.0 e 26.1, o defeito some também (medido no T1965); o
-// padrão é o 26.5, o da v2026.12.3. Depois, o roteiro abre o balão do zero várias vezes pelo `kiwi-helper --glass-probe --opens` (o `CatOverlay` e a página de
-// verdade, fora de todas as telas, sem forçar o vidro, sem mic e nada na tela de ninguém). Cada abertura tem de sair com
-// a página e o vidro nativo no vidro. Sem a correção, as aberturas caem todas.
+// padrão é o 26.5, o da v2026.12.3. Depois, o roteiro abre o balão do zero várias vezes pelo
+// `kiwi-helper --glass-probe --opens` (o `CatOverlay` e a página de verdade, fora de todas as telas, sem forçar o vidro,
+// sem mic e nada na tela de ninguém). Cada abertura tem de sair com a página e o vidro nativo no vidro. Sem a correção,
+// as aberturas caem todas.
 //
 // Máquina compartilhada: pegue `kiwi lock bench --ttl 10m` antes (AGENTS.md). ~30 s com 10 aberturas.
 //
