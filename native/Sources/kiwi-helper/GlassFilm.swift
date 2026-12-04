@@ -2,8 +2,9 @@ import AppKit
 import KiwiHelperCore
 import SwiftUI
 
-/// O filme do vidro líquido (spec #1942, fase 2, T3021): `kiwi-helper --glass-probe <pasta> --film reuniao|cartao
-/// [--reduce-motion]`. A view de verdade do app (o `MeetingView` ou o `LearnView`), numa janela fora de todas as telas,
+/// O filme do vidro líquido (spec #1942, fase 2, T3021): `kiwi-helper --glass-probe <pasta> --film reuniao|cartao|pilula|balao
+/// [--reduce-motion]`. A view de verdade do app (o `MeetingView`, o `LearnView` ou a pílula do ditado; o balão é a
+/// página do gato de verdade, com o `--page`, T3020), numa janela fora de todas as telas,
 /// com uma janela de fundo logo atrás, percorre a cena num roteiro de tempo, e cada quadro vira um PNG em
 /// `<pasta>/<cena>[-reduzir]-<fundo>/`. Quem junta os quadros num vídeo é o `ffmpeg`, fora daqui.
 ///
@@ -22,14 +23,14 @@ import SwiftUI
 ///     não saem verdes; o último cartão e a pílula que sai, sim.
 @MainActor
 enum GlassFilm {
-    enum Scene: String, CaseIterable { case reuniao, cartao }
+    enum Scene: String, CaseIterable { case reuniao, cartao, pilula, balao }
 
     /// Quadros por segundo.
     static let fps = 30.0
     /// O canto de onde partem as janelas, longe de qualquer tela.
     static let origin = CGPoint(x: -30_000, y: -30_000)
 
-    static func run(_ scene: Scene, reduceMotion: Bool, into out: URL) async -> [String: Any] {
+    static func run(_ scene: Scene, reduceMotion: Bool, page: String? = nil, into out: URL) async -> [String: Any] {
         LiquidMotion.reduceInjected = reduceMotion
         defer { LiquidMotion.reduceInjected = false }
         var result: [String: Any] = ["cena": scene.rawValue, "reduzirMovimento": reduceMotion]
@@ -53,19 +54,26 @@ enum GlassFilm {
                 outlines += 1
             }
             LiquidTrace.press = { press = max(press, $0) }
-            let outcome = await film(scene, backdrop: backdrop, into: dir)
+            var checks: [String: Bool] = [:]
+            let outcome = await film(scene, backdrop: backdrop, page: page, checks: &checks, into: dir)
             LiquidTrace.aim = nil
             LiquidTrace.outline = nil
             LiquidTrace.press = nil
             switch outcome {
             case let .done(frames):
                 take["quadros"] = frames
-                let passed = (trace.overshoot * 10).rounded() / 10
-                let grew = (press * 1000).rounded() / 1000
-                take["movimento"] = ["passou": passed, "toque": grew, "molduras": outlines]
-                // Com o Reduzir, nada passa da forma nem cresce; sem ele, a mola passa e o toque cresce.
-                let motion = reduceMotion ? passed <= 0.5 && grew <= 1.001 : passed > 1 && grew > 1.05
-                take["ok"] = frames > 0 && outlines > 0 && motion
+                if scene == .reuniao || scene == .cartao {
+                    let passed = (trace.overshoot * 10).rounded() / 10
+                    let grew = (press * 1000).rounded() / 1000
+                    take["movimento"] = ["passou": passed, "toque": grew, "molduras": outlines]
+                    // Com o Reduzir, nada passa da forma nem cresce; sem ele, a mola passa e o toque cresce.
+                    let motion = reduceMotion ? passed <= 0.5 && grew <= 1.001 : passed > 1 && grew > 1.05
+                    take["ok"] = frames > 0 && outlines > 0 && motion
+                } else {
+                    // A pílula e o balão (T3020): a largura da peça nos PNGs e, no balão, o clique no gato que fecha.
+                    if !checks.isEmpty { take["confere"] = checks }
+                    take["ok"] = frames > 0 && !checks.values.contains(false)
+                }
                 if take["ok"] as? Bool != true { ok = false }
             case let .escaped(window):
                 take["ok"] = false
@@ -118,12 +126,24 @@ enum GlassFilm {
         return nil
     }
 
-    private static func film(_ scene: Scene, backdrop: GlassProbe.Backdrop, into dir: URL) async -> Outcome {
+    private static func film(_ scene: Scene, backdrop: GlassProbe.Backdrop, page: String?, checks: inout [String: Bool], into dir: URL) async -> Outcome {
         let appearance = NSAppearance(named: backdrop == .escuro ? .darkAqua : .aqua)
+        // O balão (T3020): a janela é a do próprio overlay do gato, com a página de verdade.
+        var bubble: CatOverlay?
+        if scene == .balao {
+            guard let page, let overlay = await catOverlay(page: page, appearance: appearance) else { return .done(0) }
+            bubble = overlay
+        }
+        defer { bubble?.unload() }
         // A reunião na janela do app, com o espaço da faixa e do ícone dos lados (`MeetingWindow`).
-        let size = scene == .reuniao ? MeetingWindow.size : LearnView.panelSize
-        let frame = CGRect(origin: origin, size: size)
-        let front = window(frame, opaque: false, appearance: appearance)
+        let size: CGSize = switch scene {
+        case .reuniao: MeetingWindow.size
+        case .cartao: LearnView.panelSize
+        case .pilula: Overlay.panelSize
+        case .balao: bubble?.probePanel?.frame.size ?? .zero
+        }
+        let frame = CGRect(origin: bubble?.probePanel?.frame.origin ?? origin, size: size)
+        let front: NSWindow = bubble?.probePanel ?? window(frame, opaque: false, appearance: appearance)
         let back = window(frame, opaque: true, appearance: appearance)
         let backView = NSImageView()
         backView.imageScaling = .scaleAxesIndependently
@@ -148,6 +168,13 @@ enum GlassFilm {
             front.contentView = host(LearnView(state: panel.viewState), size)
             steps = cardSteps(panel, front)
             end = { panel.show(nil) }
+        case .pilula:
+            let state = OverlayViewState()
+            front.contentView = host(OverlayView(state: state), size)
+            steps = pillSteps(state, front)
+        case .balao:
+            guard let bubble else { return .done(0) }
+            steps = bubbleSteps(bubble)
         }
         defer { end() }
         if let escaped = show([back, front]) { return .escaped(escaped) }
@@ -182,7 +209,88 @@ enum GlassFilm {
             let wait = due.timeIntervalSinceNow
             if wait > 0 { try? await Task.sleep(for: .milliseconds(Int(wait * 1000))) } else { await Task.yield() }
         }
+        if let bubble {
+            // O clique no gato mandou fechar (`{closed: true}`), como o × fazia (harry #3014, lead #3126).
+            checks["cliqueNoGatoFecha"] = bubbleClosed
+            bubbleClosed = false
+        }
         return .done(frames)
+    }
+
+    /// O helper recebeu o `{closed: true}` da página no filme do balão.
+    private static var bubbleClosed = false
+
+    /// A página do gato de verdade, carregada e pronta, com a janela fora da tela (como o `--glass-probe` faz).
+    private static func catOverlay(page: String, appearance: NSAppearance?) async -> CatOverlay? {
+        let overlay = CatOverlay()
+        overlay.log = { FileHandle.standardError.write(Data("glass-film: \($0)\n".utf8)) }
+        if let error = overlay.load(dir: page) {
+            FileHandle.standardError.write(Data("glass-film: a página do gato: \(error)\n".utf8)) // i18n-ok: sonda fora da tela, texto que a pessoa nunca vê
+            return nil
+        }
+        for _ in 0..<200 {
+            if (try? await overlay.evaluate("return window.kiwiCatReady === true")) as? Bool == true {
+                guard let window = overlay.probePanel, offscreen(window.frame) else { return nil }
+                window.appearance = appearance
+                return overlay
+            }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return nil
+    }
+
+    /// A pílula do ditado (T3020, harry #2995): sai de uma gota, as ondas, o toque no ✕ e no ✓, fecha nas reticências e
+    /// no ✓ verde, e volta à gota. Depois, o texto ao vivo (desligado de fábrica, #3093) como a peça de cima.
+    private static func pillSteps(_ state: OverlayViewState, _ w: NSWindow) -> [(t: Double, run: () -> Void)] {
+        var model = OverlayModel()
+        model.set(.listening, at: 0)
+        let f = { state.pillFrame }
+        var steps: [(t: Double, run: () -> Void)] = [
+            (0.3, { state.phase = .listening; state.visible = true }),
+            (3.0, { state.phase = .processing }),
+            (3.9, { state.phase = .done }),
+            (4.9, { state.visible = false }),
+            (5.9, { state.phase = .listening; state.live = nil; state.visible = true }),
+            (6.9, { state.live = "Vamos passar a reunião" }), // i18n-ok: sonda fora da tela, texto inventado que a pessoa nunca vê
+            (7.4, { state.live = "Vamos passar a reunião para quinta" }), // i18n-ok: sonda fora da tela, texto inventado que a pessoa nunca vê
+            (8.4, { state.phase = .done; state.live = nil }),
+            (9.4, { state.visible = false }),
+        ]
+        // As ondas, 20 vezes por segundo, enquanto ouve.
+        let levels: [Float] = [0.1, 0.5, 0.3, 0.8, 0.6, 1, 0.4, 0.7, 0.2, 0.9]
+        for (i, t) in stride(from: 0.3, through: 8.3, by: 0.05).enumerated() {
+            let level = levels[i % levels.count]
+            steps.append((t, { model.push(level: level); state.bars = model.bars }))
+        }
+        // O toque: o ✕ e o ✓ apertados (as ações não vão a lugar nenhum).
+        steps += tap(w, at: 1.4) { f().map { CGPoint(x: $0.minX + 6 + 14, y: $0.midY) } }
+        steps += tap(w, at: 2.3) { f().map { CGPoint(x: $0.maxX - 6 - 14, y: $0.midY) } }
+        return steps
+    }
+
+    /// O balão do Kiwi (T3020, lead #3214): o vidro nasce da gota na ponta do bico, com o bico junto, o "Ver mais" e o
+    /// "Ver menos", o mouse sai e o balão volta à gota, o mouse volta, e o clique no gato fecha tudo.
+    private static func bubbleSteps(_ overlay: CatOverlay) -> [(t: Double, run: () -> Void)] {
+        let text = CatOverlayBubble.script(text: "Li as três receitas da pasta Cozinha. A do bolo de laranja leva 3 ovos e vai ao forno por 40 minutos, e a de pão de queijo pede polvilho azedo, queijo meia cura e leite morno. Quer que eu monte a lista de compras para as duas?", error: false) // i18n-ok: sonda fora da tela, texto inventado que a pessoa nunca vê
+        func js(_ s: String) { Task { @MainActor in _ = try? await overlay.evaluate(s) } }
+        return [
+            (0.0, {
+                overlay.showOffscreen()
+                // O `{closed: true}` da página chega ao helper: o film faz o que o app faz, o gato e o balão saem.
+                overlay.onClose = {
+                    bubbleClosed = true
+                    js("window.kiwiOverlay.set({visible: false, bubble: null})")
+                }
+                js("window.kiwiOverlay.set({estado: 'pronto', visible: true, bubble: null})")
+            }),
+            (0.5, { js("window.kiwiOverlay.set({catHover: true, bubble: \(text)})") }),
+            (2.2, { js("document.getElementById('bubble-more').click()") }),
+            (3.6, { js("document.getElementById('bubble-more').click()") }),
+            (4.8, { js("window.kiwiOverlay.set({catHover: false})") }),
+            (5.9, { js("window.kiwiOverlay.set({catHover: true})") }),
+            // O clique no gato, com o mouse nele (o helper só deixa o clique chegar assim).
+            (7.4, { js("document.getElementById('cat').click()") }),
+        ]
     }
 
     private static func host<V: View>(_ view: V, _ size: CGSize) -> NSView {

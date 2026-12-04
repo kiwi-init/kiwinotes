@@ -40,6 +40,9 @@ usage: kiwi-helper --socket <path> [--dump-wav <dir>]
                     (spec #1957, T2439) in a window outside every screen, with an invented screen and a simulated pointer:
                     each scene as 30 fps PNGs; --checks: the hover timings, the click-through, the switch and the
                     accessibility rules; --island-cpu: the CPU of each still scene. One JSON line; exits 1 if a check fails
+                    --film reuniao|cartao|pilula|balao [--reduce-motion]: the meeting panel, the dictionary card,
+                    the dictation pill or the Kiwi bubble (with --page) on the glass, frame by frame (PNGs) on three
+                    backdrops (T3021, T3020); exits 1 if a window ever reaches a screen
   --transcribe      transcribe 16 kHz mono WAV files the way a dictation is, one JSON line each, and exit
                     (--dictionary: one term per line; --ctc: also the CTC rescoring, on in the app since
                     T1973; downloads the model the first time and waits for it)
@@ -204,7 +207,7 @@ while let arg = args.next() {
         guard let v = args.next(), let n = Int(v), n > 0, glassProbe != nil else { fail("--opens <n>, after --glass-probe") }
         glassProbe?.opens = n
     case "--film":
-        guard let v = args.next(), let scene = GlassFilm.Scene(rawValue: v), glassProbe != nil else { fail("--film reuniao|cartao, after --glass-probe") }
+        guard let v = args.next(), let scene = GlassFilm.Scene(rawValue: v), glassProbe != nil else { fail("--film reuniao|cartao|pilula|balao, after --glass-probe") }
         glassProbe?.film = scene
     case "--reduce-motion":
         guard glassProbe?.film != nil else { fail("--reduce-motion, after --film") }

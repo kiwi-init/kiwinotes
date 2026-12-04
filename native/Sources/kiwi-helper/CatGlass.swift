@@ -18,14 +18,32 @@ final class CatGlassModel: ObservableObject {
     @Published private(set) var shown = false
 
     /// The page's `glass` field: a shape shows it (or moves it, without animation); nil takes it out.
+    ///
+    /// The first shape goes in as the drop and comes out of it a frame or two later (T3020): a view that is born
+    /// already shown has nothing to grow from.
     func set(_ glass: CatBubbleGlass?) {
         if let glass {
+            let fresh = shape == nil
             if glass != shape { shape = glass }
-            if !shown { shown = true }
-        } else if shown {
-            shown = false
+            guard !shown else { return }
+            if fresh {
+                // Not `async`: it can run before SwiftUI draws the drop, and the two changes become one frame.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
+                    guard let self, self.shape != nil, self.wanted else { return }
+                    self.shown = true
+                }
+                wanted = true
+            } else {
+                shown = true
+            }
+        } else {
+            wanted = false
+            if shown { shown = false }
         }
     }
+
+    /// A shape came and no nil after it: the glass is coming out of the drop.
+    private var wanted = false
 
     /// No glass, at once (the cat left, the page unloaded or the glass turned off).
     func clear() {
@@ -35,6 +53,7 @@ final class CatGlassModel: ObservableObject {
             shown = false
             shape = nil
         }
+        wanted = false
     }
 }
 
@@ -90,7 +109,8 @@ struct CatGlassBackdrop: View {
         glass.strokesOutline ? errorColor : nil
     }
 
-    static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    /// The Mac's "Reduce motion", or the one the `--film … --reduce-motion` probe injects (`LiquidMotion.reduceInjected`).
+    static var reduceMotion: Bool { LiquidMotion.reduced(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) }
 }
 
 /// The page's shape as a SwiftUI shape. Only the way out of the drop animates (`progress`); the bubble's own size,

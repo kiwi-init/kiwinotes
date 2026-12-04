@@ -395,7 +395,9 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
     var glassShape: CatBubbleGlass? { glass?.model.shown == true ? glass?.model.shape : nil }
 
     fileprivate func pageTouched() { if gate.shows { onTouch?() } }
-    fileprivate func pageClosed() { if gate.shows { onClose?() } }
+    /// O × do balão, o [Parar] e o clique no gato (T3020). Também na janela fora da tela do `--glass-probe --film balao`,
+    /// que confere o fechar.
+    fileprivate func pageClosed() { if gate.shows || probeShown { onClose?() } }
     fileprivate func pageLink(_ body: Any) {
         guard gate.shows, let url = CatOverlayBubble.link(body) else { return }
         NSWorkspace.shared.open(url)

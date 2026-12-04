@@ -69,7 +69,7 @@ enum GlassProbe {
                 result["film"] = "pulado: o vidro já está desligado neste Mac (macOS < 26, Reduzir transparência ou KIWI_GLASS=off)" // i18n-ok: sondagem fora da tela (spec #33), texto inventado que a pessoa nunca vê
                 ok = false
             } else {
-                let film = await GlassFilm.run(scene, reduceMotion: o.reduceMotion, into: out)
+                let film = await GlassFilm.run(scene, reduceMotion: o.reduceMotion, page: o.page, into: out)
                 result["film"] = film
                 ok = (film["ok"] as? Bool ?? false) && ok
             }

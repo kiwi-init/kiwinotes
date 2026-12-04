@@ -191,10 +191,11 @@ final class Overlay {
         }
         state.visible = false
         onVisibleChange?(false)
-        // Let the fade-out play, then take the panel off screen so it costs nothing while idle.
+        // Let the way out play (on the glass, back into the drop, T3020), then take the panel off screen so it costs
+        // nothing while idle.
         let work = DispatchWorkItem { [weak self] in self?.panel?.orderOut(nil) }
         orderOutWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
     }
 
     /// The screen the person is looking at: the one with the mouse.
@@ -406,18 +407,56 @@ enum GlassPillStyle {
     static func cancelFill(_ s: ColorScheme) -> Color { Color.primary.opacity(0.12) }
     /// How close the live text and the pill get before their glass melts into one (`GlassEffectContainer`).
     static let fuse: CGFloat = 14
+    /// The drop the pill comes out of and goes back into (spec #1942, T3020; the lab's `PilulaInteirica`).
+    static let drop: CGFloat = 16
+}
+
+/// The pill's glass at its size, or squeezed into the drop (spec #1942, T3020): the frame, the clip and the glass are one
+/// piece, so the glass itself grows out of the drop and goes back into it. The content keeps its size inside and is
+/// cut by the glass, so nothing ever shows outside it. `shown` false: no frame for the clicks.
+///
+/// The size is the content's, measured and set as a frame with `motion`: a size that only follows the content changes
+/// at once, and the piece has to close on the ✓ (or open for a message) with the spring.
+@available(macOS 26, *)
+private struct PillGlass: ViewModifier {
+    let drop: Bool
+    let shown: Bool
+    let motion: Animation
+    @State private var size: CGSize?
+
+    func body(content: Content) -> some View {
+        content
+            .fixedSize()
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { new in
+                if size == nil { size = new } else if new != size { withAnimation(motion) { size = new } }
+            }
+            .opacity(drop ? 0 : 1)
+            .frame(width: drop ? GlassPillStyle.drop : size?.width, height: drop ? GlassPillStyle.drop : size?.height)
+            .clipShape(Capsule(style: .continuous))
+            .glassEffect(.regular.interactive(), in: Capsule(style: .continuous))
+            .background(GeometryReader { g in
+                Color.clear.preference(key: PillFrameKey.self, value: shown ? g.frame(in: .named("panel")) : nil)
+            })
+    }
 }
 
 /// The pill on the glass, macOS 26 (harry #511): the same sizes, buttons and states as today, on the `regular` glass of
-/// the system, which follows the Mac's theme. The live text is a second piece of the same glass: it comes out of the pill
-/// and goes back into it (`glassEffectID`), with today's spring (`glide`). The error has a red outline, because a red tint
-/// hardly shows on the glass.
+/// the system, which follows the Mac's theme. The error has a red outline, because a red tint hardly shows on the glass.
+///
+/// The liquid glass of spec #1942 (harry #2995, lead #3124, T3020), with the approved springs (`LiquidMotion`):
+/// - one piece, with ✕, the waves and ✓ inside; it comes out of a drop (`surgir`) and goes back into it (`fechar`);
+/// - the ✓ of the end: the piece closes on it, a 40 pt circle (`fechar`);
+/// - the buttons have the touch (`LiquidPress`): they grow a little, light up and come back with a bounce;
+/// - the live text (off by default, #3093) stays its own piece over the pill, as before, and comes out with the spring;
+/// - "Reduce motion": everything fades in place, in 0.2 s, without bounce (harry #3012).
 @available(macOS 26, *)
 struct GlassOverlayView: View {
     @ObservedObject var state: OverlayViewState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     @Namespace private var glass
+
+    private var still: Bool { LiquidMotion.reduced(reduceMotion) }
 
     var body: some View {
         GlassEffectContainer(spacing: GlassPillStyle.fuse) {
@@ -426,27 +465,52 @@ struct GlassOverlayView: View {
                 if state.visible, let live = state.live, state.phase == .listening {
                     GlassLiveCaption(text: live)
                         .glassEffectID("live", in: glass)
-                        .transition(.opacity)
+                        .glassEffectTransition(.identity)
+                        .transition(still ? .opacity : .scale(scale: 0.5, anchor: .bottom).combined(with: .opacity))
                 }
-                if state.visible {
-                    pill
-                        .glassEffectID("pill", in: glass)
-                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.86, anchor: .bottom)))
-                }
+                // Always here: hidden, it is the drop, out of sight (the panel leaves the screen after the way back).
+                pill
+                    .modifier(PillGlass(drop: Self.drop(visible: state.visible, reduceMotion: still), shown: state.visible,
+                                        motion: Self.phaseMotion(state.phase, reduceMotion: still)))
+                    .glassEffectID("pill", in: glass)
+                    .animation(Self.fade(state.visible, reduceMotion: still)) { $0.opacity(state.visible ? 1 : 0) }
             }
             .padding(.bottom, Overlay.pillBottom)
         }
         .frame(width: Overlay.panelSize.width, height: Overlay.panelSize.height)
         .coordinateSpace(name: "panel")
         .onPreferenceChange(PillFrameKey.self) { state.pillFrame = $0 }
-        .animation(reduceMotion ? nil : OverlayStyle.glide, value: state.phase)
-        .animation(reduceMotion ? nil : OverlayStyle.glide, value: state.live == nil)
-        .animation(state.visible ? (reduceMotion ? OverlayStyle.fade : OverlayStyle.pop) : OverlayStyle.fade, value: state.visible)
+        .animation(Self.phaseMotion(state.phase, reduceMotion: still), value: state.phase)
+        .animation(LiquidMotion.anim(state.live == nil ? LiquidMotion.fechar : LiquidMotion.surgir, reduceMotion: still), value: state.live == nil)
+        .animation(Self.visibleMotion(state.visible, reduceMotion: still), value: state.visible)
     }
+
+    /// Hidden, the pill is the drop; with "Reduce motion", it stays at its size and only fades (harry #3012).
+    static func drop(visible: Bool, reduceMotion: Bool) -> Bool { !visible && !reduceMotion }
+
+    /// The drop shows at once coming out; going back, it fades at the end of the way, into nothing.
+    static func fade(_ visible: Bool, reduceMotion: Bool) -> Animation {
+        if reduceMotion { return LiquidMotion.esmaecer }
+        return visible ? .easeOut(duration: 0.1) : .easeIn(duration: 0.16).delay(0.22)
+    }
+
+    /// Out of the drop with `surgir`, back into it with `fechar`; "Reduce motion", the short fade.
+    static func visibleMotion(_ visible: Bool, reduceMotion: Bool) -> Animation {
+        LiquidMotion.anim(visible ? LiquidMotion.surgir : LiquidMotion.fechar, reduceMotion: reduceMotion)
+    }
+
+    /// The piece closing on the ✓ or the dots: `fechar`; growing again (a message, an error): `crescer`.
+    static func phaseMotion(_ phase: OverlayPhase, reduceMotion: Bool) -> Animation {
+        LiquidMotion.anim(phase == .done || phase == .processing ? LiquidMotion.fechar : LiquidMotion.crescer, reduceMotion: reduceMotion)
+    }
+
+    /// The ✓ of the end with no message: the piece closes on it, a circle as tall as the pill.
+    private var closesOnTheCheck: Bool { state.phase == .done && state.message == nil }
 
     private var pill: some View {
         content
-            .padding(.horizontal, state.phase == .listening ? 6 : 14)
+            .padding(.horizontal, state.phase == .listening ? 6 : (closesOnTheCheck ? 0 : 14))
+            .frame(minWidth: closesOnTheCheck ? OverlayStyle.height : nil)
             .frame(height: OverlayStyle.height)
             // The outline goes with the content, over the glass: after the `glassEffect`, it fell under it and hardly showed.
             .overlay {
@@ -454,10 +518,6 @@ struct GlassOverlayView: View {
                     Capsule(style: .continuous).strokeBorder(GlassPillStyle.danger(scheme), lineWidth: 1.5)
                 }
             }
-            .glassEffect(.regular.interactive(), in: Capsule(style: .continuous))
-            .background(GeometryReader { g in
-                Color.clear.preference(key: PillFrameKey.self, value: g.frame(in: .named("panel")))
-            })
     }
 
     @ViewBuilder
@@ -467,15 +527,16 @@ struct GlassOverlayView: View {
             HStack(spacing: 10) {
                 RoundButton(
                     symbol: "xmark", fill: GlassPillStyle.cancelFill(scheme), mark: .primary,
-                    label: OverlayText.cancel, action: state.onCancel
+                    label: OverlayText.cancel, liquid: true, action: state.onCancel
                 )
                 Waveform(bars: state.bars, reduceMotion: reduceMotion, color: GlassPillStyle.wave(scheme))
                 RoundButton(
                     symbol: "checkmark", fill: GlassPillStyle.accent(scheme), mark: GlassPillStyle.finishMark(scheme),
-                    label: OverlayText.finish, action: state.onFinish
+                    label: OverlayText.finish, liquid: true, action: state.onFinish
                 )
             }
-            .transition(.opacity)
+            // Going, it leaves at once: it doesn't stay inside the piece closing on the ✓ (the lab's `PilulaInteirica`).
+            .transition(.asymmetric(insertion: .opacity, removal: .identity))
         case .processing:
             ThinkingDots(reduceMotion: reduceMotion, color: .primary)
                 .transition(.opacity)
@@ -496,7 +557,9 @@ struct GlassOverlayView: View {
                 Image(systemName: "checkmark")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(GlassPillStyle.accent(scheme))
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.4).combined(with: .opacity))
+                    .frame(width: OverlayStyle.height, height: OverlayStyle.height)
+                    // Only a fade: the piece is what closes on it. A scale here took the glass down with it (T3020).
+                    .transition(.opacity)
             }
         case .error:
             HStack(spacing: 8) {
@@ -565,10 +628,20 @@ struct RoundButton: View {
     let fill: Color
     let mark: Color
     let label: String
+    /// On the glass pill (spec #1942, T3020): the touch of the liquid glass (`LiquidPress`), not today's press.
+    var liquid = false
     let action: () -> Void
     @State private var pressed = false
 
     var body: some View {
+        if liquid {
+            button.buttonStyle(LiquidPress(on: true, shape: AnyShape(Circle()), grow: 1.12))
+        } else {
+            button.buttonStyle(PressScale())
+        }
+    }
+
+    private var button: some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .bold))
@@ -577,7 +650,6 @@ struct RoundButton: View {
                 .background(Circle().fill(fill))
                 .contentShape(Circle())
         }
-        .buttonStyle(PressScale())
         .accessibilityLabel(label)
     }
 }
