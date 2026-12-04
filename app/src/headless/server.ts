@@ -18,6 +18,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, rmSync, statSync, wri
 import { statusLabel } from "../bun/session-status.ts";
 import { memReport } from "../bun/memory.ts";
 import { LineWriter } from "./lineWriter.ts";
+import { releaseSdkHelper } from "./release-sdk.ts";
 import path from "node:path";
 import type { Socket } from "bun";
 
@@ -120,18 +121,22 @@ export async function startHeadless(o: HeadlessOptions): Promise<{ stop(): Promi
   process.env.KIWI_DATA_DIR = data;
   process.env.KIWI_VAULT_DIR = path.join(data, "vault");
   if (o.helper) {
-    const helper = o.helperPath ?? process.env.KIWI_HELPER ?? defaultHelper(path.resolve(import.meta.dirname, "..", ".."));
-    if (!helper || !existsSync(helper)) throw new Error("no kiwi-helper: run `swift build` in native/, or start with --no-helper");
-    process.env.KIWI_HELPER = helper;
+    const found = o.helperPath ?? process.env.KIWI_HELPER ?? defaultHelper(path.resolve(import.meta.dirname, "..", ".."));
+    if (!found || !existsSync(found)) throw new Error("no kiwi-helper: run `swift build` in native/, or start with --no-helper");
+    // Marcado com o SDK do release (spec #2980): o WebKit e o AppKit se comportam como no app publicado.
+    const helper = releaseSdkHelper(found);
+    process.env.KIWI_HELPER = helper.path;
     // Qual helper roda (T7684): no log e no `status`, para ninguém medir um binário velho sem saber.
-    console.log(`[headless] helper: ${helper}`);
+    console.log(`[headless] helper: ${helper.path} (${helper.note})`);
   }
 
   const { stores } = await import("../bun/stores.ts");
   // O OCR (T2709) usa o helper só no `--ocr`, que lê e sai: sem sessão, sem mic e sem pedir permissão. Então vale
   // também com --no-helper, quando o helper existe.
   {
-    const ocrHelper = o.helperPath ?? process.env.KIWI_HELPER ?? defaultHelper(path.resolve(import.meta.dirname, "..", ".."));
+    const ocrFound = o.helperPath ?? process.env.KIWI_HELPER ?? defaultHelper(path.resolve(import.meta.dirname, "..", ".."));
+    // O PDF passa pelo WebKit: o mesmo SDK do release (spec #2980).
+    const ocrHelper = ocrFound && existsSync(ocrFound) ? releaseSdkHelper(ocrFound).path : undefined;
     if (ocrHelper && existsSync(ocrHelper)) stores.folders.setOcrRunner((await import("../notes/ocr.ts")).helperRunner(ocrHelper));
     // O PDF do exportar (T2684) também: o `--export-pdf` imprime fora da tela e sai.
     if (ocrHelper && existsSync(ocrHelper)) stores.folders.setPdf((await import("../notes/export.ts")).helperPdf(ocrHelper));

@@ -9,9 +9,11 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
+import { helperForScripts } from "../src/headless/release-sdk.ts";
 
 const app = path.resolve(import.meta.dirname, "..");
-const helper = process.env.KIWI_HELPER ?? path.join(app, "..", "native", ".build", "debug", "kiwi-helper");
+// O SDK do release (spec #2980); KIWI_HELPER_SDK=local desliga.
+const helper = helperForScripts(process.env.KIWI_HELPER ?? path.join(app, "..", "native", ".build", "debug", "kiwi-helper"));
 if (!existsSync(helper)) throw new Error(`sem o helper em ${helper}: rode \`swift build\` em native/`);
 const page = path.join(app, "dist", "catoverlay");
 const build = spawnSync("bun", ["x", "vite", "build"], { cwd: app, stdio: "ignore", env: { ...process.env, KIWI_UI_WINDOW: "catoverlay" } });

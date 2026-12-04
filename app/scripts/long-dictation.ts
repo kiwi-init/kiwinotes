@@ -11,6 +11,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { helperForScripts } from "../src/headless/release-sdk.ts";
 
 export const WINDOW_S = 15;
 
@@ -84,8 +85,9 @@ function main(): void {
   const args = process.argv.slice(2);
   const rate = args.includes("--rate") ? Number(args[args.indexOf("--rate") + 1]) : 175;
   const vad = args.includes("--vad");
-  const helper = process.env.KIWI_HELPER ?? path.resolve(import.meta.dirname, "..", "..", "native", ".build", "release", "kiwi-helper");
-  if (!existsSync(helper)) throw new Error(`no kiwi-helper at ${helper}: run \`swift build -c release\` in native/`);
+  const found = process.env.KIWI_HELPER ?? path.resolve(import.meta.dirname, "..", "..", "native", ".build", "release", "kiwi-helper");
+  if (!existsSync(found)) throw new Error(`no kiwi-helper at ${found}: run \`swift build -c release\` in native/`);
+  const helper = helperForScripts(found); // o SDK do release (spec #2980)
   const textsDir = path.resolve(import.meta.dirname, "..", "test", "dictation", "longos");
   const out = args.includes("--out") ? path.resolve(args[args.indexOf("--out") + 1]!) : mkdtempSync(path.join(tmpdir(), "kiwi-longos-"));
   mkdirSync(out, { recursive: true });

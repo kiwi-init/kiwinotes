@@ -256,6 +256,13 @@ jobs:
         working-directory: native
         run: swift build --product kiwi-helper
 
+      # O SDK do helper daqui contra o do release (spec #2980). O runner é o mesmo `macos-latest` do release, então ele
+      # já deve sair com o SDK do native/release-sdk.txt; se não, o headless e os roteiros remarcam uma cópia sozinhos
+      # (src/headless/release-sdk.ts), e o aviso diz que o release vai parar na guarda dele.
+      - name: kiwi-helper SDK
+        if: ${{ !cancelled() && steps.helper.outcome == 'success' }}
+        run: bun scripts/helper-release-sdk.ts --check ../native/.build/debug/kiwi-helper || echo "::warning::o helper do CI não tem o SDK do native/release-sdk.txt; os roteiros rodam com a cópia remarcada"
+
       # O modelo de voz do helper (o Parakeet do FluidAudio): o helper o baixa e compila ao abrir, e sem o cache o
       # repouso esperou 282 s por ele (T25655, run 44934881016). A versão do modelo vem da versão do FluidAudio, que
       # está no Package.resolved; a escolha do modelo (`.ultra`) fica no Transcriber.swift. O par restore/save, e não o
