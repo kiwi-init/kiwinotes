@@ -2,6 +2,8 @@
 
 A ilha do Kiwi, construída em **sala limpa**. A única base foi a descrição de comportamento do T1968 (`evidence/T1968/descricao.md`, só texto e números) e as molas do #1942 (o `Estilo` do T1964). Quem construiu nunca abriu o código do Atoll nem o lab de quem leu. O gato é o do app: os quadros saem do `createKiwiCat` pela página de teste que o app já tem.
 
+**Cada vídeo tem um `.mp4` com o mesmo nome ao lado** (na [pasta](https://github.com/kiwi-init/kiwinotes/tree/evidence/T1969)). O WebP com perdas deixa um resto fraco dos quadros anteriores nos fundos claros, e o MP4 sai limpo.
+
 Tudo roda fora da tela. As janelas ficam longe de todos os monitores, sem mic, sem diálogo e sem nada na tela do harry. O vídeo sai da composição das janelas do próprio lab, a 30 quadros por segundo. Como não há câmera fora da tela, **o notch é desenhado** no fundo (o tamanho vem do `NSScreen` deste Mac, 189 × 32 pt). A barra de menus, a data (`qui., 4 de dez.`), a bateria (82%) e os textos são inventados.
 
 ## Para decidir
@@ -70,8 +72,12 @@ Cada vídeo mostra a sequência inteira: ouvindo, o texto ao vivo, processando e
 ![](ditado-asas-sem-notch-claro-vidro.webp)
 ![](ditado-gota-sem-notch-claro-vidro.webp)
 ![](ditado-centro-sem-notch-claro-vidro.webp)
+![](ditado-asas-com-notch-escuro-preta.webp)
+![](ditado-gota-com-notch-escuro-preta.webp)
+![](ditado-centro-com-notch-escuro-preta.webp)
 ![](ditado-asas-com-notch-foto-preta-reduzir.webp)
 ![](ditado-gota-com-notch-foto-preta-reduzir.webp)
+![](ditado-centro-com-notch-foto-preta-reduzir.webp)
 </details>
 
 ## 3. A gravação
@@ -80,11 +86,12 @@ O ponto vermelho e o tempo ficam nas asas. No hover, a ilha mostra **Pausar** e 
 
 ![Gravação](gravacao-com-notch-foto-preta.webp)
 
-<details><summary>Escuro, vidro e sem notch</summary>
+<details><summary>Escuro, vidro, sem notch e reduzir movimento</summary>
 
 ![](gravacao-com-notch-escuro-preta.webp)
 ![](gravacao-com-notch-foto-vidro.webp)
 ![](gravacao-sem-notch-claro-vidro.webp)
+![](gravacao-com-notch-foto-preta-reduzir.webp)
 </details>
 
 ## 4. O Kiwi (escolha A ou B)
@@ -99,13 +106,16 @@ O atalho **Kiwi** abre o campo na própria ilha. A ilha só pegaria o teclado ne
 
 ![Kiwi B](kiwi-gato-com-notch-foto-preta.webp)
 
-<details><summary>Vidro, sem notch e reduzir movimento</summary>
+<details><summary>Vidro, escuro, sem notch e reduzir movimento</summary>
 
 ![](kiwi-cresce-com-notch-foto-vidro.webp)
 ![](kiwi-gato-com-notch-foto-vidro.webp)
 ![](kiwi-cresce-sem-notch-claro-vidro.webp)
 ![](kiwi-gato-sem-notch-claro-vidro.webp)
+![](kiwi-cresce-com-notch-escuro-vidro.webp)
+![](kiwi-gato-com-notch-escuro-vidro.webp)
 ![](kiwi-gato-com-notch-foto-preta-reduzir.webp)
+![](kiwi-cresce-com-notch-foto-preta-reduzir.webp)
 </details>
 
 ## 5. A CPU
