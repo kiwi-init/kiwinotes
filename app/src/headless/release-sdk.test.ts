@@ -55,19 +55,24 @@ describe.skipIf(!mac)("a cópia remarcada (spec #2980)", () => {
     expect(buildVersion(picked.path)).toEqual({ minos, sdk: SDK });
     expect(buildVersion(bin).sdk).not.toBe(SDK); // o original fica como estava
     expect(spawnSync("codesign", ["-v", picked.path]).status).toBe(0);
-    expect(spawnSync(picked.path).status).toBe(7);
+    expect(spawnSync(picked.path).status).toBe(spawnSync(bin).status);
   });
 
-  test("a cópia em dia é reaproveitada; o helper recompilado a refaz", () => {
+  test("a cópia em dia é reaproveitada; o helper recompilado a refaz, mesmo com uma data mais antiga", () => {
     const first = markWithSdk(bin, SDK);
-    const made = statSync(first).mtimeMs;
+    const made = statSync(first).ino;
     expect(markWithSdk(bin, SDK)).toBe(first);
-    expect(statSync(first).mtimeMs).toBe(made);
+    expect(statSync(first).ino).toBe(made);
 
-    const later = new Date(Date.now() + 5_000);
-    utimesSync(bin, later, later); // o `swift build` reescreveu o helper
+    // O `swift build` reescreveu o helper, e a data dele ficou para trás da cópia: vale o conteúdo, não a data.
+    const src = path.join(dir, "exemplo2.c");
+    writeFileSync(src, "int main(void) { return 8; }\n");
+    expect(spawnSync("xcrun", ["clang", "-mmacosx-version-min=14.0", "-o", bin, src]).status).toBe(0);
+    const past = new Date(Date.now() - 3_600_000);
+    utimesSync(bin, past, past);
     markWithSdk(bin, SDK);
-    expect(statSync(first).mtimeMs).toBeGreaterThan(made);
+    expect(statSync(first).ino).not.toBe(made);
+    expect(spawnSync(first).status).toBe(8);
     expect(buildVersion(first).sdk).toBe(SDK);
   });
 

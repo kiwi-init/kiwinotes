@@ -13,7 +13,8 @@
 // `KIWI_HELPER_SDK=local` desliga (o comportamento antigo, o SDK que o build deu). O `swift test` não passa por aqui:
 // ele roda dentro do `xctest` do Xcode, e é o SDK dele que conta.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, readFileSync, renameSync, rmSync, statSync, utimesSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { copyFileSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 export const RELEASE_SDK_FILE = path.resolve(import.meta.dirname, "..", "..", "..", "native", "release-sdk.txt");
@@ -39,12 +40,18 @@ export function buildVersion(file: string): { minos?: string; sdk?: string } {
   return { minos: /minos (\S+)/.exec(block)?.[1], sdk: /sdk (\S+)/.exec(block)?.[1] };
 }
 
-/** A cópia de `helper` com o `sdk`, ao lado dele; refeita só quando falta, está velha ou tem outro SDK. */
+const sha256 = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
+
+/**
+ * A cópia de `helper` com o `sdk`, ao lado dele; refeita quando falta, tem outro SDK ou veio de outro helper. "Outro
+ * helper" é pelo conteúdo (o sha256 ao lado, em `<cópia>.src`), não pela data: um build que deixa uma data antiga
+ * faria o roteiro rodar a cópia do helper anterior sem ninguém ver.
+ */
 export function markWithSdk(helper: string, sdk: string): string {
   const copy = `${helper}-sdk${sdk}`;
-  const src = statSync(helper);
-  const old = statSync(copy, { throwIfNoEntry: false });
-  if (old && old.mtimeMs >= src.mtimeMs && buildVersion(copy).sdk === sdk) return copy;
+  const stamp = `${copy}.src`;
+  const source = sha256(helper);
+  if (existsSync(copy) && existsSync(stamp) && readFileSync(stamp, "utf8").trim() === source && buildVersion(copy).sdk === sdk) return copy;
   const { minos } = buildVersion(helper);
   if (!minos) throw new Error(`sem o LC_BUILD_VERSION em ${helper}`);
   // Dois roteiros ao mesmo tempo: cada um escreve a sua e troca pelo rename, que é atômico.
@@ -53,9 +60,9 @@ export function markWithSdk(helper: string, sdk: string): string {
     copyFileSync(helper, tmp);
     run("vtool", ["-set-build-version", "macos", minos, sdk, "-replace", "-output", tmp, tmp]);
     run("codesign", ["-f", "-s", "-", tmp]);
-    const now = new Date();
-    utimesSync(tmp, now, now);
     renameSync(tmp, copy);
+    writeFileSync(`${stamp}.tmp-${process.pid}`, `${source}\n`);
+    renameSync(`${stamp}.tmp-${process.pid}`, stamp);
   } finally {
     rmSync(tmp, { force: true });
   }
