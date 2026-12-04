@@ -1,0 +1,417 @@
+import AppKit
+import IOKit.ps
+import KiwiHelperCore
+import SwiftUI
+
+/// A ilha do Kiwi no notch (spec #1957, fase 2, T2439). Sala limpa: escrita só a partir da descrição de comportamento do
+/// T1968 e do lab `lab/ilha/` do T1969, por quem nunca viu o código de referência.
+///
+/// Um painel sem borda que não ativa o app, de tamanho fixo, centrado no alto da tela escolhida. Só a forma anima dentro
+/// dele, e só ela pega o hover e o clique: o resto deixa passar para a barra de menus e o app da frente.
+///
+/// **Parada, nada roda:** o ponteiro chega pelos avisos do sistema (`NSEvent` global e local, só quando ele se mexe), a
+/// bateria pelo aviso do IOKit, a data pelo aviso da virada do dia. O único relógio é o do hover (0,3 s, 0,1 s), e só
+/// enquanto há um prazo. Fora isso, o tempo da gravação anda no próprio `Text(_:style: .timer)`.
+///
+/// Na tela cheia, onde a barra de menus some, a ilha não aparece (sem o `fullScreenAuxiliary`): só APIs públicas.
+///
+/// Tudo na thread principal.
+@MainActor
+final class Island {
+    /// Um atalho apertado (o `Helper` faz a ação de hoje).
+    var onShortcut: ((IslandShortcut) -> Void)?
+    /// O Pausar e o Parar da gravação.
+    var onPauseMine: (() -> Void)?
+    var onStopRecording: (() -> Void)?
+    /// A ilha apareceu ou saiu (ligada e desligada nos Ajustes).
+    var onVisibleChange: ((Bool) -> Void)?
+
+    /// False no `--headless` (T1739): nada chega à tela.
+    var enabled = true
+
+    let state = IslandViewState()
+    private(set) var settings = IslandSettings.defaults
+    private var panel: IslandPanel?
+    private var hover = IslandHover()
+    private var monitors: [Any] = []
+    private var observers: [NSObjectProtocol] = []
+    private var deadline: Timer?
+    private var batterySource: CFRunLoopSource?
+    /// As atividades, a do topo por último.
+    private var scenes: [IslandScene] = []
+    private var recording: IslandRecording?
+    private var savedTimer: Timer?
+    /// A próxima gravação que começar é só o áudio do Mac (o atalho da ilha).
+    var nextIsMacAudio = false
+    /// Só para a sondagem fora da tela: a tela inventada, e o painel onde ela o põe.
+    var fixedScreen: IslandScreen?
+    var placeWindow: ((NSWindow, CGRect) -> Void)?
+    /// O ponteiro, para a sondagem (o de verdade, fora dela).
+    var pointer: () -> CGPoint = { NSEvent.mouseLocation }
+
+    init() {
+        state.onShapeTap = { [weak self] in self?.click() }
+        state.onShortcut = { [weak self] s in self?.shortcut(s) }
+        state.onPress = { [weak self] id in self?.press(id) }
+    }
+
+    var isShowing: Bool { running && panel?.isVisible == true }
+    var stage: IslandStage { hover.stage }
+    var isOn: Bool { enabled && settings.on }
+
+    // MARK: - Os Ajustes
+
+    /// O `config.set {island}`. Ligada, a ilha aparece; desligada, sai, e a pílula e a janela do Kiwi seguem como hoje.
+    func apply(_ next: IslandSettings) {
+        settings = next
+        refreshAppearance()
+        if isOn, !running { start() }
+        if !isOn, running { stop() }
+    }
+
+    /// A ilha está de pé. Só depois do primeiro `config.set {island}`: um app que não manda o campo nunca a vê, e uma ilha
+    /// desligada nos Ajustes não pisca na abertura.
+    private(set) var running = false
+
+    /// A aparência que vale agora: o vidro sem o vidro do sistema (o "Reduzir transparência", o macOS antes do 26) é a preta.
+    func refreshAppearance() {
+        let rules = IslandAccessibility(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, glass: KiwiGlass.on)
+        state.appearance = rules.appearance(settings.appearance)
+        state.reduceMotion = rules.reduceMotion || ProcessInfo.processInfo.environment["KIWI_REDUCE_MOTION"] == "1"
+    }
+
+    // MARK: - A API das atividades (partes B e C)
+
+    /// Põe uma atividade na ilha, ou troca a de mesmo id. A forma vai ao tamanho que ela pede, com a mola de crescer.
+    func present(_ scene: IslandScene, animation: Animation = IslandStyle.crescer) {
+        if let i = scenes.firstIndex(where: { $0.id == scene.id }) { scenes[i] = scene } else { scenes.append(scene) }
+        publish(animation)
+    }
+
+    /// Tira a atividade; a forma volta ao repouso (ou à de baixo, se houver outra).
+    func dismiss(id: String, animation: Animation = IslandStyle.fechar) {
+        guard scenes.contains(where: { $0.id == id }) else { return }
+        scenes.removeAll { $0.id == id }
+        publish(animation)
+    }
+
+    /// Fecha o painel aberto, sem esperar o ponteiro sair (depois de um atalho, o ✓ do ditado).
+    func closePanel() {
+        hover.close(now: Self.now)
+        publish(IslandStyle.contentOut)
+        schedule()
+    }
+
+    // MARK: - A gravação, pelo detector das reuniões
+
+    /// O detector diz a gravação de agora (`nil`: nenhuma). Quem começou não importa: a ilha, o atalho, o pop-up, o app.
+    func meetingRecording(_ now: (since: TimeInterval, minePaused: Bool)?) {
+        let t = Self.now
+        if let now {
+            if var r = recording, r.isRecording {
+                r.setMinePaused(now.minePaused)
+                recording = r
+            } else {
+                let kind: IslandRecording.Kind = nextIsMacAudio ? .macAudio : .meeting
+                nextIsMacAudio = false
+                recording = IslandRecording(kind: kind, since: now.since, minePaused: now.minePaused)
+                savedTimer?.invalidate()
+            }
+        } else if var r = recording, r.isRecording {
+            r.stop(now: t)
+            recording = r
+            // Os controles somem com a forma, e a ilha volta às asas com o "Salva", que fica 1,2 s.
+            if hover.stage == .open { hover.collapse(inside: hits(pointer())) }
+            schedule()
+            savedTimer?.invalidate()
+            savedTimer = Timer.scheduledTimer(withTimeInterval: IslandRecording.savedFor, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.savedGone() }
+            }
+        } else {
+            return
+        }
+        state.recording = recording?.isRecording == true
+        showRecording(animation: IslandStyle.surgir)
+    }
+
+    private func savedGone() {
+        savedTimer = nil
+        guard let r = recording, r.gone(now: Self.now + 0.01) else { return }
+        recording = nil
+        state.recording = false
+        dismiss(id: IslandRecordingScene.id)
+    }
+
+    private func showRecording(animation: Animation) {
+        guard let r = recording else { return }
+        let scene = IslandRecordingScene.make(r, now: Self.now, notch: state.screen.hasNotch, state: state,
+                                              onPause: { [weak self] in self?.onPauseMine?() },
+                                              onStop: { [weak self] in self?.onStopRecording?() })
+        present(scene, animation: animation)
+    }
+
+    // MARK: - Aparecer e sair
+
+    private func start() {
+        running = true
+        let panel = self.panel ?? makePanel()
+        self.panel = panel
+        place()
+        readBattery()
+        readDate()
+        watch()
+        state.contentShown = false
+        state.stage = .rest
+        hover = IslandHover()
+        publish(nil)
+        panel.orderFrontRegardless() // aparece sem ativar o app nem pegar o teclado
+        onVisibleChange?(true)
+    }
+
+    private func stop() {
+        running = false
+        unwatch()
+        deadline?.invalidate()
+        deadline = nil
+        panel?.orderOut(nil)
+        onVisibleChange?(false)
+    }
+
+    /// A tela e a janela de novo: no começo e a cada mudança de monitor (cada tela tem o seu notch).
+    private func place() {
+        guard let panel else { return }
+        let screen: IslandScreen
+        if let fixedScreen {
+            screen = fixedScreen
+        } else {
+            let screens = NSScreen.screens
+            let infos = screens.map(Self.info)
+            // A escolhida é a do próprio Mac (a do notch); senão a principal, e assim por diante (T1968, seção 5).
+            let chosen = infos.firstIndex(where: \.hasNotch)
+            let main = NSScreen.main.flatMap { m in screens.firstIndex(of: m) }
+            guard let i = IslandLayout.pickScreen(infos, chosen: chosen, main: main) else { return }
+            screen = infos[i]
+        }
+        state.screen = screen
+        let frame = IslandLayout.windowFrame(on: screen)
+        if let placeWindow { placeWindow(panel, frame) } else { panel.setFrame(frame, display: false) }
+        publish(nil)
+    }
+
+    static func info(_ s: NSScreen) -> IslandScreen {
+        IslandScreen(frame: s.frame, visibleFrame: s.visibleFrame, safeTop: s.safeAreaInsets.top,
+                     leftArea: s.auxiliaryTopLeftArea, rightArea: s.auxiliaryTopRightArea)
+    }
+
+    // MARK: - O ponteiro, o clique e os botões
+
+    private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    /// O ponteiro se mexeu: está na forma? Só ela pega o mouse; fora dela, a janela deixa passar.
+    func pointerMoved() {
+        guard running else { return }
+        let inside = hits(pointer())
+        panel?.ignoresMouseEvents = !inside
+        if inside, !hover.inside {
+            hover.enter(now: Self.now)
+            publish(IslandStyle.surgir)
+        } else if !inside, hover.inside {
+            hover.exit(now: Self.now)
+        }
+        schedule()
+    }
+
+    private func hits(_ p: CGPoint) -> Bool {
+        IslandLayout.hits(p, shape: state.shape, screen: state.screen, extra: scenes.last?.outsideFrame)
+    }
+
+    func click() {
+        guard hover.stage != .open else { return }
+        hover.click(now: Self.now)
+        publish(IslandStyle.crescer)
+        schedule()
+    }
+
+    private func press(_ id: String?) {
+        withAnimation(IslandStyle.anim(id == nil ? IslandStyle.soltar : IslandStyle.apertar, reduceMotion: state.reduceMotion)) {
+            state.pressed = id
+        }
+    }
+
+    private func shortcut(_ s: IslandShortcut) {
+        guard s.available(recording: recording?.isRecording == true) else { return }
+        closePanel()
+        if s == .macAudio { nextIsMacAudio = true }
+        onShortcut?(s)
+    }
+
+    // MARK: - O relógio do hover
+
+    /// Um timer só para o próximo prazo do hover; sem prazo, nenhum.
+    private func schedule() {
+        deadline?.invalidate()
+        deadline = nil
+        guard let at = hover.nextDeadline else { return }
+        let timer = Timer(timeInterval: max(0.005, at - Self.now), repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.fire() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        deadline = timer
+    }
+
+    private func fire() {
+        deadline = nil
+        let before = (hover.stage, hover.contentShown)
+        let inside = hits(pointer())
+        if hover.tick(now: Self.now, inside: inside) {
+            let anim: Animation
+            switch (before, hover.stage, hover.contentShown) {
+            case ((.peek, _), .open, _): anim = IslandStyle.crescer
+            case ((.open, false), .open, true): anim = IslandStyle.content
+            case ((.open, true), .open, false): anim = IslandStyle.contentOut
+            default: anim = IslandStyle.fechar
+            }
+            panel?.ignoresMouseEvents = !hits(pointer())
+            publish(anim)
+        }
+        schedule()
+    }
+
+    // MARK: - Publicar
+
+    /// A forma e o conteúdo de agora, na view, com a mola dada (nil: sem animação).
+    private func publish(_ animation: Animation?) {
+        let top = scenes.last
+        let shape = IslandLayout.shape(state.screen, stage: hover.stage, activity: top?.size)
+        let apply = { [state, hover] in
+            state.scene = top
+            state.stage = hover.stage
+            state.contentShown = hover.contentShown
+            state.shape = shape
+        }
+        if let animation {
+            withAnimation(IslandStyle.anim(animation, reduceMotion: state.reduceMotion), apply)
+        } else {
+            apply()
+        }
+    }
+
+    // MARK: - Os avisos do sistema
+
+    private func watch() {
+        guard monitors.isEmpty else { return }
+        if fixedScreen == nil {
+            if let m = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged], handler: { [weak self] _ in
+                MainActor.assumeIsolated { self?.pointerMoved() }
+            }) { monitors.append(m) }
+            if let m = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .mouseExited], handler: { [weak self] e in
+                MainActor.assumeIsolated { self?.pointerMoved() }
+                return e
+            }) { monitors.append(m) }
+        }
+        let center = NotificationCenter.default
+        let ws = NSWorkspace.shared.notificationCenter
+        observers = [
+            center.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.place() }
+            },
+            center.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.readDate() }
+            },
+            ws.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+                // O `KiwiGlass` lê o mesmo aviso; a ilha lê depois dele.
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.refreshAppearance() } }
+            },
+        ]
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        if let source = IOPSNotificationCreateRunLoopSource({ context in
+            guard let context else { return }
+            let island = Unmanaged<Island>.fromOpaque(context).takeUnretainedValue()
+            MainActor.assumeIsolated { island.readBattery() }
+        }, context)?.takeRetainedValue() {
+            CFRunLoopAddSource(CFRunLoopGetMain(), source, .defaultMode)
+            batterySource = source
+        }
+    }
+
+    private func unwatch() {
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
+        observers.forEach { NotificationCenter.default.removeObserver($0); NSWorkspace.shared.notificationCenter.removeObserver($0) }
+        observers = []
+        if let batterySource { CFRunLoopRemoveSource(CFRunLoopGetMain(), batterySource, .defaultMode) }
+        batterySource = nil
+    }
+
+    /// A língua do app mudou: a data e os textos de novo.
+    func localeChanged() {
+        readDate()
+        if recording != nil { showRecording(animation: IslandStyle.content) }
+    }
+
+    /// Só a sondagem fora da tela: valores inventados no lugar dos do Mac.
+    var fakeInfo: (date: String, battery: IslandBattery?)?
+
+    private func readDate() {
+        if let fakeInfo { state.date = fakeInfo.date; return }
+        state.date = IslandInfo.date(Date(), locale: HelperLocale.code)
+    }
+
+    private func readBattery() {
+        if let fakeInfo { state.battery = fakeInfo.battery; return }
+        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else { state.battery = nil; return }
+        state.battery = list.lazy.compactMap { source in
+            (IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any]).flatMap(IslandBattery.init(description:))
+        }.first
+    }
+
+    // MARK: - Para a sondagem (`--island-probe`)
+
+    var panelForProbe: NSWindow? { panel }
+    /// Há um prazo do hover esperando (parada, não pode haver).
+    var hasDeadline: Bool { deadline != nil }
+
+    /// Um "saiu" como o que o macOS manda quando a forma muda debaixo do ponteiro parado.
+    func pointerMovedFalseExit() {
+        hover.exit(now: Self.now)
+        schedule()
+    }
+
+    // MARK: - O painel
+
+    private func makePanel() -> IslandPanel {
+        let panel = IslandPanel(contentRect: CGRect(origin: .zero, size: IslandLayout.window),
+                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false // a forma desenha a própria, só quando cresce
+        panel.ignoresMouseEvents = true // até o ponteiro estar na forma
+        panel.acceptsMouseMovedEvents = true
+        panel.isFloatingPanel = true
+        panel.hidesOnDeactivate = false
+        panel.becomesKeyOnlyIfNeeded = true
+        // Um pouco acima da barra de menus, para ficar por cima dela e do notch.
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
+        // Em todas as mesas, parada no Mission Control, fora do ⌘Tab. Sem `fullScreenAuxiliary`: na tela cheia, não aparece.
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        panel.isReleasedWhenClosed = false
+        panel.animationBehavior = .none
+        let host = IslandHostingView(rootView: IslandView(state: state))
+        host.frame = CGRect(origin: .zero, size: IslandLayout.window)
+        panel.contentView = host
+        return panel
+    }
+}
+
+final class IslandPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+    /// O AppKit afasta as janelas da barra de menus; a ilha fica em cima dela, de propósito.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}
+
+/// O painel nunca é a janela de teclado: sem isso, o primeiro clique só "acordaria" a janela, e o botão pediria outro.
+private final class IslandHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}

@@ -17,6 +17,8 @@ final class MeetingController {
     var setMinePaused: ((Bool) -> Void)?
     /// An event to the app (ADR 0001).
     var emit: ((String, [String: Any]) -> Void)?
+    /// A gravação de agora, a cada mudança (a ilha, spec #1957, T2439): desde quando e se o mic da pessoa está pausado.
+    var onRecording: (((since: TimeInterval, minePaused: Bool)?) -> Void)?
 
     private var detector: MeetingDetector
     private let listener = MicListener()
@@ -119,6 +121,7 @@ final class MeetingController {
             }
         }
         panel.show(detector.panel)
+        onRecording?(detector.recordingNow)
         schedule()
     }
 

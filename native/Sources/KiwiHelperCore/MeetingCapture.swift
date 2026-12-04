@@ -39,12 +39,14 @@ public final class MeetingCapture {
         for chunk in try MeetingBuffer.recover(root: root) { pending[chunk.id] = chunk }
     }
 
+    /// `mine: false`: só o áudio do Mac (a ilha, spec #1957, T2439). O mic da pessoa nem abre: a gravação começa com o canal
+    /// "você" pausado, e só um `resumeMine` o abriria.
     @discardableResult
-    public func start(chunkDuration: Double) throws -> String {
+    public func start(chunkDuration: Double, mine withMine: Bool = true) throws -> String {
         guard session == nil else { throw MeetingFailure.alreadyRecording }
         let spool = try MeetingBuffer(root: root, chunkDuration: chunkDuration)
         session = spool.session
-        minePaused = false
+        minePaused = !withMine
         queue.sync {
             buffer = spool
             nextFrame = [:]
@@ -56,7 +58,9 @@ public final class MeetingCapture {
         let token = generation, mineToken = mineGeneration
         do {
             try system.start { [weak self] samples, time in self?.receive(samples, at: time, channel: .system, token: token, mineToken: 0) }
-            try mine.start { [weak self] samples, time in self?.receive(samples, at: time, channel: .mine, token: token, mineToken: mineToken) }
+            if withMine {
+                try mine.start { [weak self] samples, time in self?.receive(samples, at: time, channel: .mine, token: token, mineToken: mineToken) }
+            }
         } catch {
             try? stop()
             throw error

@@ -104,6 +104,10 @@ public struct MeetingDetector: Sendable {
 
     public var isRecording: Bool { recording != nil }
 
+    /// A gravação de agora, para a ilha (spec #1957, T2439): desde quando (o relógio do detector) e se o mic da pessoa está
+    /// pausado. Ao contrário do `panel`, uma pergunta na frente não a esconde.
+    public var recordingNow: (since: TimeInterval, minePaused: Bool)? { recording.map { ($0.since, $0.minePaused) } }
+
     public var panel: Panel {
         if let askingEnded { return .askEnded(askingEnded) }
         if let suggestion { return .suggest(suggestion.app) }

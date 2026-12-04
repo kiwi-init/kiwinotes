@@ -31,6 +31,11 @@ usage: kiwi-helper --socket <path> [--dump-wav <dir>]
                     screen; --shots: prints with the glass, with "Reduce transparency" switched on and off while they
                     are open (injected, the Mac's setting untouched) and as on macOS 25, and how much the backdrop
                     shows through; --cpu: the CPU of each scene, with the glass of the current rule (KIWI_GLASS=off)
+  --island-probe <dir> [--scenes abrir,clique,gravacao,audio-do-mac] [--screens notch,no-notch] [--backdrops foto,claro,escuro]
+                    [--appearances black,glass] [--reduce-motion] [--checks] [--island-cpu <s>]  the island in the notch
+                    (spec #1957, T2439) in a window outside every screen, with an invented screen and a simulated pointer:
+                    each scene as 30 fps PNGs; --checks: the hover timings, the click-through, the switch and the
+                    accessibility rules; --island-cpu: the CPU of each still scene. One JSON line; exits 1 if a check fails
   --transcribe      transcribe 16 kHz mono WAV files the way a dictation is, one JSON line each, and exit
                     (--dictionary: one term per line; --ctc: also the CTC rescoring, on in the app since
                     T1973; downloads the model the first time and waits for it)
@@ -59,6 +64,7 @@ var ocrFiles: [String] = []
 var exportPDF: (String, String)?
 var catProbe: CatOverlayProbe.Options?
 var glassProbe: GlassProbe.Options?
+var islandProbe: IslandProbe.Options?
 var dictionaryFile: String?
 var language = TranscriptionLanguage.auto
 var useVAD = false
@@ -165,6 +171,27 @@ while let arg = args.next() {
     case "--cpu":
         guard let v = args.next(), let s = Double(v), s > 0, glassProbe != nil else { fail("--cpu <seconds>, after --glass-probe") }
         glassProbe?.cpu = s
+    case "--island-probe":
+        guard let dir = args.next() else { fail("--island-probe needs an output folder") }
+        islandProbe = IslandProbe.Options(dir: dir)
+    case "--scenes", "--screens", "--backdrops", "--appearances":
+        guard let v = args.next(), islandProbe != nil else { fail("\(arg) <a,b>, after --island-probe") }
+        let list = v.split(separator: ",").map(String.init)
+        switch arg {
+        case "--scenes": islandProbe?.scenes = list
+        case "--screens": islandProbe?.screens = list
+        case "--backdrops": islandProbe?.backdrops = list
+        default: islandProbe?.appearances = list
+        }
+    case "--reduce-motion":
+        guard islandProbe != nil else { fail("--reduce-motion, after --island-probe") }
+        islandProbe?.reduceMotion = true
+    case "--checks":
+        guard islandProbe != nil else { fail("--checks, after --island-probe") }
+        islandProbe?.checks = true
+    case "--island-cpu":
+        guard let v = args.next(), let s = Double(v), s > 0, islandProbe != nil else { fail("--island-cpu <seconds>, after --island-probe") }
+        islandProbe?.cpu = s
     case "--ocr":
         guard let path = args.next() else { fail("--ocr needs a file") }
         ocrFiles.append(path)
@@ -229,6 +256,13 @@ if !ocrFiles.isEmpty {
     exit(OCRFiles.run(ocrFiles))
 }
 
+if let islandProbe {
+    // T2439: a ilha fora da tela.
+    let app = NSApplication.shared
+    app.setActivationPolicy(.prohibited)
+    Task { @MainActor in exit(await IslandProbe.run(islandProbe)) }
+    app.run()
+}
 if let glassProbe {
     // T1298: o vidro ligado e desligado, fora da tela.
     let app = NSApplication.shared
