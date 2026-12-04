@@ -14,6 +14,11 @@ final class LearnPanel {
     var onAsk: ((LearnAskAnswer) -> Void)?
     /// False in `--headless`: nothing reaches the screen.
     var enabled = true
+    /// The probe's film (`--glass-probe --film`, T3021): the panel's own logic (what it shows, "Adicionar" and its ✓),
+    /// without its window. The film shows the view in a window of its own, outside every screen.
+    var windowless = false
+    /// The view's state, for the film's window.
+    var viewState: LearnViewState { state }
     /// How far above the pill's place the card goes (the meeting panel's height while it is up).
     var lift: () -> CGFloat = { 0 }
 
@@ -52,10 +57,16 @@ final class LearnPanel {
 
     private func present(keyboard: Bool) {
         orderOutWork?.cancel()
+        // Whatever shows now is new: the green ✓ of the card before it (the next one in the queue, shown right after
+        // "Adicionar") doesn't carry into it (T3021, rodada 1).
+        state.done = false
+        guard !windowless else {
+            state.visible = true
+            return
+        }
         let panel = self.panel ?? makePanel()
         self.panel = panel
         panel.takesKeyboard = keyboard
-        if !state.visible { state.done = false }
         if let screen = Self.targetScreen() {
             var frame = OverlayLayout.frame(screen: screen.frame, visible: screen.visibleFrame, size: LearnView.panelSize, pillBottom: LearnView.bottom)
             frame.origin.y += lift()
@@ -77,6 +88,7 @@ final class LearnPanel {
         guard state.visible else { return }
         state.visible = false
         trackMouse(false)
+        guard !windowless else { return }
         // The keyboard goes back to the app the person was in.
         if let panel, panel.takesKeyboard {
             panel.takesKeyboard = false
@@ -213,11 +225,12 @@ struct LearnView: View {
         }
         .background(alignment: .topLeading) {
             if liquid, #available(macOS 26, *) {
-                LiquidGlass(shape: shell, fill: state.done ? MeetingStyle.done : nil) {
+                LiquidGlass(shape: shell, fill: state.done && !state.visible ? MeetingStyle.done : nil) {
                     if state.done && !state.visible {
                         Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
                     }
                 }
+                .modifier(LiquidTraced(name: "cartao", rect: shell.rect))
                 .opacity(shellOut ? 1 : 0)
                 .animation(shellOut ? nil : .easeOut(duration: 0.2).delay(state.done ? 0.55 : 0.2), value: shellOut)
             }
@@ -254,19 +267,23 @@ struct LearnView: View {
                 shellOut = true
                 var still = Transaction()
                 still.disablesAnimations = true
-                withTransaction(still) { shell = .drop(at: target.rect, side: LiquidPlan.dropSide) }
+                let drop = LiquidShape.drop(at: target.rect, side: LiquidPlan.dropSide)
+                LiquidTrace.aim?("cartao", drop.rect, false)
+                withTransaction(still) { shell = drop }
                 DispatchQueue.main.async {
+                    LiquidTrace.aim?("cartao", target.rect, true)
                     withAnimation(LiquidMotion.anim(.surgir, reduceMotion: reduceMotion)) { shell = target }
                 }
             } else if target != shell {
                 let step = LiquidStep.reshape(from: shell.rect.size, to: target.rect.size, reduceMotion: reduceMotion)
+                LiquidTrace.aim?("cartao", target.rect, true)
                 withAnimation(LiquidMotion.anim(step, reduceMotion: reduceMotion)) { shell = target }
             }
         } else if shellOut {
             shellOut = false
-            withAnimation(LiquidMotion.anim(.fechar, reduceMotion: reduceMotion)) {
-                shell = LiquidPlan.leaving(from: shell, done: state.done)
-            }
+            let leaving = LiquidPlan.leaving(from: shell, done: state.done)
+            LiquidTrace.aim?("cartao", leaving.rect, true)
+            withAnimation(LiquidMotion.anim(.fechar, reduceMotion: reduceMotion)) { shell = leaving }
         }
     }
 

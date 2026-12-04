@@ -12,6 +12,14 @@ import SwiftUI
 /// - **Nada na tela de ninguém:** antes de mostrar cada janela e antes de cada quadro, ela tem de estar fora de todas
 ///   as telas. Se uma escapa, a janela some na hora, nada mais é mostrado, e a sonda sai com 1 (`escapou`).
 /// - `--reduce-motion`: o "Reduzir movimento" injetado (`LiquidMotion.reduceInjected`), sem mexer no ajuste do Mac.
+/// - **A lógica é a dos painéis** (rodada 1): o `MeetingPanel` e o `LearnPanel` de verdade, sem a janela deles
+///   (`windowless`); o filme só mostra a view numa janela sua. O ✓, o minimizar, o expandir, o mic e o relógio passam
+///   por eles.
+/// - **O que ele confere**, além de gravar (rodada 1):
+///   - o movimento, quadro a quadro (`LiquidTrace`): com o "Reduzir movimento", a moldura nunca passa da forma nova e o
+///     botão não cresce; sem ele, a mola passa e o botão cresce (senão, a conferência não estaria vendo nada);
+///   - o ✓ verde (`checks`): o cartão seguinte, mostrado logo depois do "Adicionar", e a pílula que fica depois do ✓
+///     não saem verdes; o último cartão e a pílula que sai, sim.
 @MainActor
 enum GlassFilm {
     enum Scene: String, CaseIterable { case reuniao, cartao }
@@ -25,7 +33,9 @@ enum GlassFilm {
         LiquidMotion.reduceInjected = reduceMotion
         defer { LiquidMotion.reduceInjected = false }
         var result: [String: Any] = ["cena": scene.rawValue, "reduzirMovimento": reduceMotion]
-        var ok = true
+        let checked = checks()
+        result["conferencias"] = checked
+        var ok = checked.allSatisfy { $0["ok"] as? Bool == true }
         var takes: [[String: Any]] = []
         for backdrop in GlassProbe.Backdrop.allCases {
             let name = "\(scene.rawValue)\(reduceMotion ? "-reduzir" : "")-\(backdrop.rawValue)"
@@ -33,11 +43,30 @@ enum GlassFilm {
             try? FileManager.default.removeItem(at: dir)
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             var take: [String: Any] = ["fundo": backdrop.rawValue, "pasta": dir.path]
-            switch await film(scene, backdrop: backdrop, into: dir) {
+            // O movimento, quadro a quadro.
+            var trace = MotionTrace()
+            var outlines = 0
+            var press: CGFloat = 1
+            LiquidTrace.aim = { _, rect, animated in trace.aim(rect, animated: animated) }
+            LiquidTrace.outline = { _, rect in
+                trace.sample(rect)
+                outlines += 1
+            }
+            LiquidTrace.press = { press = max(press, $0) }
+            let outcome = await film(scene, backdrop: backdrop, into: dir)
+            LiquidTrace.aim = nil
+            LiquidTrace.outline = nil
+            LiquidTrace.press = nil
+            switch outcome {
             case let .done(frames):
                 take["quadros"] = frames
-                take["ok"] = frames > 0
-                if frames == 0 { ok = false }
+                let passed = (trace.overshoot * 10).rounded() / 10
+                let grew = (press * 1000).rounded() / 1000
+                take["movimento"] = ["passou": passed, "toque": grew, "molduras": outlines]
+                // Com o Reduzir, nada passa da forma nem cresce; sem ele, a mola passa e o toque cresce.
+                let motion = reduceMotion ? passed <= 0.5 && grew <= 1.001 : passed > 1 && grew > 1.05
+                take["ok"] = frames > 0 && outlines > 0 && motion
+                if take["ok"] as? Bool != true { ok = false }
             case let .escaped(window):
                 take["ok"] = false
                 take["escapou"] = window
@@ -105,19 +134,22 @@ enum GlassFilm {
             back.orderOut(nil)
         }
 
-        // A cena: o estado da view de verdade e os passos no tempo.
+        // A cena: o painel de verdade, sem a janela dele, e os passos no tempo.
         var steps: [(t: Double, run: () -> Void)] = []
+        var end: () -> Void = {}
         switch scene {
         case .reuniao:
-            let state = MeetingViewState()
-            state.still = false
-            front.contentView = host(MeetingWindowView(state: state), size)
-            steps = meetingSteps(state, front)
+            let panel = meetingPanel()
+            front.contentView = host(MeetingWindowView(state: panel.viewState), size)
+            steps = meetingSteps(panel, front)
+            end = { panel.show(.hidden) }
         case .cartao:
-            let state = LearnViewState()
-            front.contentView = host(LearnView(state: state), size)
-            steps = cardSteps(state, front)
+            let panel = learnPanel()
+            front.contentView = host(LearnView(state: panel.viewState), size)
+            steps = cardSteps(panel, front)
+            end = { panel.show(nil) }
         }
+        defer { end() }
         if let escaped = show([back, front]) { return .escaped(escaped) }
         back.order(.below, relativeTo: front.windowNumber)
         try? await Task.sleep(for: .milliseconds(400))
@@ -180,27 +212,51 @@ enum GlassFilm {
         ]
     }
 
+    /// O painel da reunião de verdade, sem janela, e sem ler nem gravar o lugar guardado.
+    private static func meetingPanel() -> MeetingPanel {
+        let panel = MeetingPanel()
+        panel.windowless = true
+        panel.loadSpot = { nil }
+        panel.saveSpot = { _ in }
+        panel.viewState.still = false
+        return panel
+    }
+
+    /// O cartão do dicionário de verdade, sem janela.
+    private static func learnPanel() -> LearnPanel {
+        let panel = LearnPanel()
+        panel.windowless = true
+        return panel
+    }
+
+    private static let app = MeetingApp(bundleId: "com.exemplo.reuniao", name: "Exemplo Meet") // i18n-ok: sonda fora da tela, texto inventado que a pessoa nunca vê
+
     /// A reunião, como no T2030: o convite sai de uma gota, "Gravar" escorre para a pílula, a faixa do hover,
-    /// minimizar e expandir, pausar e retomar o mic, e o ✓ que fecha num ✓ verde.
-    private static func meetingSteps(_ state: MeetingViewState, _ w: NSWindow) -> [(t: Double, run: () -> Void)] {
-        let app = MeetingApp(bundleId: "com.exemplo.reuniao", name: "Exemplo Meet") // i18n-ok: sonda fora da tela, texto inventado que a pessoa nunca vê
+    /// minimizar e expandir, pausar e retomar o mic, e o ✓ que fecha num ✓ verde. O "Gravar" não grava nada: a pílula
+    /// chega quando a gravação "começa", 0,2 s depois; o mic e o ✓ voltam ao painel como o detector faria.
+    private static func meetingSteps(_ panel: MeetingPanel, _ w: NSWindow) -> [(t: Double, run: () -> Void)] {
+        let state = panel.viewState
+        final class Meeting { var since: TimeInterval = 0; var paused = false }
+        let meeting = Meeting()
+        func recording() -> MeetingDetector.Panel { .recording(app: app, since: meeting.since, minePaused: meeting.paused) }
+        panel.onTogglePause = {
+            meeting.paused.toggle()
+            panel.show(recording())
+        }
+        panel.onStop = { panel.show(.hidden) }
         let c = { state.contentFrame }
         var steps: [(t: Double, run: () -> Void)] = [
-            (0.3, { state.panel = .suggest(app) }),
-            (0.35, { state.visible = true }),
-            (1.75, { state.panel = .recording(app: app, since: 0, minePaused: false) }),
+            (0.3, { panel.show(.suggest(app)) }),
+            (1.75, {
+                meeting.since = ProcessInfo.processInfo.systemUptime
+                panel.show(recording())
+            }),
             (2.9, { state.chrome.hover = true }),
-            (4.0, { state.chrome.minimize(); state.chrome.hover = false }),
+            (4.2, { state.chrome.hover = false }),
             (4.7, { state.chrome.hover = true }),
-            (5.65, { state.chrome.expand(); state.chrome.hover = false }),
-            (6.65, { state.panel = .recording(app: app, since: 0, minePaused: true) }),
-            (7.55, { state.panel = .recording(app: app, since: 0, minePaused: false) }),
-            (8.55, { state.done = true; state.visible = false }),
+            (5.85, { state.chrome.hover = false }),
         ]
-        for (i, t) in stride(from: 1.75, through: 8.5, by: 1.0).enumerated() {
-            steps.append((t, { state.elapsed = MeetingText.elapsed(Double(i)) }))
-        }
-        // O botão principal, o minimizar da faixa, o expandir do ícone, o mic e o ✓.
+        // O botão principal, o minimizar da faixa, o expandir do ícone, o mic duas vezes e o ✓.
         steps += tap(w, at: 1.4, dx: MeetingWindow.side) { c().map { CGPoint(x: $0.maxX - 10 - 22, y: $0.midY) } }
         steps += tap(w, at: 3.65, dx: MeetingWindow.side) { c().map { CGPoint(x: $0.minX - 22, y: $0.midY) } }
         steps += tap(w, at: 5.3, dx: MeetingWindow.side) { c().map { CGPoint(x: $0.minX - MeetingChrome.bandWidth + MeetingChrome.icon + 13, y: $0.midY) } }
@@ -211,14 +267,15 @@ enum GlassFilm {
     }
 
     /// O cartão, como no T2030: a oferta sai de uma gota e "Adicionar" fecha num ✓ verde; depois o pedido do Serviço,
-    /// com as letras entrando no campo, e "Adicionar" de novo.
-    private static func cardSteps(_ state: LearnViewState, _ w: NSWindow) -> [(t: Double, run: () -> Void)] {
+    /// com as letras entrando no campo, e "Adicionar" de novo. A fila está vazia: cada "Adicionar" fecha o cartão.
+    private static func cardSteps(_ panel: LearnPanel, _ w: NSWindow) -> [(t: Double, run: () -> Void)] {
+        let state = panel.viewState
+        panel.onAnswer = { _ in panel.show(nil) }
+        panel.onAsk = { _ in panel.show(nil) }
         let c = { state.cardFrame }
         var steps: [(t: Double, run: () -> Void)] = [
-            (0.3, { state.offer = LearnOffer(from: "Cilo", to: "SILO"); state.visible = true }),
-            (2.05, { state.done = true; state.visible = false }),
-            (3.2, { state.done = false; state.text = ""; state.ask = LearnAsk(word: "Cilo", prefill: ""); state.visible = true }),
-            (6.45, { state.done = true; state.visible = false }),
+            (0.3, { panel.show(.offer(LearnOffer(from: "Cilo", to: "SILO"))) }),
+            (3.2, { panel.show(.ask(LearnAsk(word: "Cilo", prefill: ""))) }),
         ]
         for (i, word) in ["S", "SI", "SIL", "SILO"].enumerated() {
             steps.append((3.9 + Double(i) * 0.3, { state.text = word }))
@@ -226,6 +283,40 @@ enum GlassFilm {
         steps += tap(w, at: 1.7) { c().map { CGPoint(x: $0.maxX - 10 - 25, y: $0.midY) } }
         steps += tap(w, at: 6.1) { c().map { CGPoint(x: $0.maxX - 10 - 25, y: $0.midY) } }
         return steps
+    }
+
+    /// O ✓ verde pelos painéis de verdade (rodada 1), sem janela nem quadro: o que aparece logo depois de um ✓ ou de um
+    /// "Adicionar", no mesmo painel, não sai verde; o que sai, sim.
+    static func checks() -> [[String: Any]] {
+        var out: [[String: Any]] = []
+        func check(_ name: String, _ ok: Bool, _ detail: String) {
+            out.append(["nome": name, "ok": ok, "detalhe": detail])
+        }
+
+        // O cartão: "Adicionar" com o pedido do Serviço na fila, que aparece no mesmo painel; depois, o último.
+        let learn = learnPanel()
+        let card = learn.viewState
+        learn.onAnswer = { _ in learn.show(.ask(LearnAsk(word: "Cilo", prefill: ""))) }
+        learn.onAsk = { _ in learn.show(nil) }
+        learn.show(.offer(LearnOffer(from: "Cilo", to: "SILO")))
+        card.onAnswer(.add)
+        check("cartao-seguinte-sem-verde", card.visible && card.ask != nil && !card.done,
+              "visível \(card.visible), pedido \(card.ask != nil), verde \(card.done)")
+        card.onAsk(.add("SILO"))
+        check("cartao-ultimo-verde", !card.visible && card.done, "visível \(card.visible), verde \(card.done)")
+
+        // A reunião: o ✓ com a pílula que fica (o parar que falhou) e o ✓ que fecha.
+        let meeting = meetingPanel()
+        let pill = meeting.viewState
+        let recording = MeetingDetector.Panel.recording(app: app, since: ProcessInfo.processInfo.systemUptime, minePaused: false)
+        meeting.onStop = { meeting.show(recording) }
+        meeting.show(recording)
+        pill.onStop()
+        check("reuniao-pilula-fica-sem-verde", pill.visible && !pill.done, "visível \(pill.visible), verde \(pill.done)")
+        meeting.onStop = { meeting.show(.hidden) }
+        pill.onStop()
+        check("reuniao-fim-verde", !pill.visible && pill.done, "visível \(pill.visible), verde \(pill.done)")
+        return out
     }
 
     static func flat(_ gray: UInt8) -> NSImage {

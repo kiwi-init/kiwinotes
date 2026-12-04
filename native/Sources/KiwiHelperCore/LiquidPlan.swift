@@ -111,3 +111,37 @@ public enum ProbeWindows {
         !screens.contains { $0.intersects(frame) }
     }
 }
+
+/// The probe's record of a piece's outline, frame by frame (`--film`, T3021): how far it went past the shape it was
+/// going to. With "Reduce motion" the ease goes straight there and never passes it; the springs do, with their bounce.
+public struct MotionTrace: Sendable {
+    /// The most any side went past its new place, in points.
+    public private(set) var overshoot: CGFloat = 0
+    private var from: CGRect?
+    private var target: CGRect?
+    private var last: CGRect?
+
+    public init() {}
+
+    /// A new shape to go to: from where the outline is now, or there at once (`animated` false: the drop it comes out
+    /// of).
+    public mutating func aim(_ to: CGRect, animated: Bool) {
+        from = animated ? (last ?? to) : to
+        target = to
+        if !animated { last = to }
+    }
+
+    /// The outline as drawn in one frame.
+    public mutating func sample(_ rect: CGRect) {
+        last = rect
+        guard let from, let target else { return }
+        let sides: [(CGRect) -> CGFloat] = [{ $0.minX }, { $0.minY }, { $0.maxX }, { $0.maxY }]
+        for side in sides {
+            let move = side(target) - side(from)
+            // A side that barely moves has no direction to pass.
+            guard abs(move) >= 1 else { continue }
+            let past = (side(rect) - side(target)) * (move > 0 ? 1 : -1)
+            overshoot = max(overshoot, past)
+        }
+    }
+}

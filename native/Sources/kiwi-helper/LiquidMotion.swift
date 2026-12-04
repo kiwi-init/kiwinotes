@@ -35,6 +35,12 @@ enum LiquidMotion {
         animation(LiquidStep.step(step, reduceMotion: reduced(reduceMotion)))
     }
 
+    /// A piece's content giving way to the next one (the invitation to the pill) while the outline moves: in the time of
+    /// the spring, or of the short ease with "Reduce motion" (T3021, rodada 1).
+    static func crossfade(reduceMotion: Bool) -> Animation {
+        .easeInOut(duration: reduced(reduceMotion) ? LiquidStep.easeDuration : 0.32)
+    }
+
     /// `animation`, or the short ease with "Reduce motion" (the first version of this file, 747e1036).
     static func anim(_ animation: Animation, reduceMotion: Bool) -> Animation {
         reduced(reduceMotion) ? esmaecer : animation
@@ -59,9 +65,11 @@ struct LiquidPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let pressed = on && configuration.isPressed
         let still = LiquidMotion.reduced(reduceMotion)
+        let scale = pressed && !still ? grow : 1
         configuration.label
             .overlay(shape.fill(.white.opacity(pressed ? 0.3 : 0)).blendMode(.plusLighter).allowsHitTesting(false))
-            .scaleEffect(pressed && !still ? grow : 1)
+            .scaleEffect(scale)
+            .modifier(LiquidPressTraced(scale: scale))
             .animation(LiquidMotion.anim(pressed ? .apertar : .soltar, reduceMotion: reduceMotion), value: pressed)
     }
 }

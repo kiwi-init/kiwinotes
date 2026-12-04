@@ -19,6 +19,11 @@ final class MeetingPanel {
 
     /// False in `--headless`: nothing reaches the screen.
     var enabled = true
+    /// The probe's film (`--glass-probe --film`, T3021): the panel's own logic (what it shows, ✓, minimize, the clock),
+    /// without its window. The film shows the view in a window of its own, outside every screen.
+    var windowless = false
+    /// The view's state, for the film's window.
+    var viewState: MeetingViewState { state }
 
     private let state = MeetingViewState()
     private var panel: NSPanel?
@@ -106,22 +111,29 @@ final class MeetingPanel {
         orderOutWork?.cancel()
         // A drag left from before (its gesture never ended) doesn't carry into this panel.
         drag = nil
-        let panel = self.panel ?? makePanel()
-        self.panel = panel
         // Placed when it shows up: where it was left (D3), or today's place; while it's on screen it stays put (no
         // jumping to the mouse's screen mid-meeting).
-        if !state.visible, let screen = Self.targetScreen() {
+        if !state.visible {
             let spot = MeetingPlacement.decode(loadSpot())
-            let frame = MeetingPlacement.frame(
-                spot: spot, screens: NSScreen.screens.map(Self.info), current: Self.info(screen),
-                size: MeetingWindow.size, insets: MeetingWindow.insets(state, minimized: spot?.minimized ?? false),
-                standard: MeetingWindow.standard
-            )
-            panel.setFrame(frame, display: false)
+            if !windowless, let screen = Self.targetScreen() {
+                let panel = self.panel ?? makePanel()
+                self.panel = panel
+                let frame = MeetingPlacement.frame(
+                    spot: spot, screens: NSScreen.screens.map(Self.info), current: Self.info(screen),
+                    size: MeetingWindow.size, insets: MeetingWindow.insets(state, minimized: spot?.minimized ?? false),
+                    standard: MeetingWindow.standard
+                )
+                panel.setFrame(frame, display: false)
+            }
             state.chrome = MeetingChrome(minimized: spot?.minimized ?? false)
-            state.done = false
         }
+        // Whatever shows now is new: the green ✓ of a ✓ before it (a stop that failed, the pill that stayed) doesn't
+        // carry into it (T3021, rodada 1).
+        state.done = false
         state.visible = true
+        guard !windowless else { return }
+        let panel = self.panel ?? makePanel()
+        self.panel = panel
         panel.orderFrontRegardless()
         trackMouse(true)
     }
@@ -133,6 +145,7 @@ final class MeetingPanel {
         // where it got to is remembered.
         endDrag()
         trackMouse(false)
+        guard !windowless else { return }
         let work = DispatchWorkItem { [weak self] in self?.panel?.orderOut(nil) }
         orderOutWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + LiquidPlan.orderOutDelay(glass: KiwiGlass.on && !state.noGlass, done: state.done), execute: work)
@@ -391,11 +404,12 @@ struct MeetingView: View {
         }
         .background(alignment: .topLeading) {
             if liquid, #available(macOS 26, *) {
-                LiquidGlass(shape: shell, fill: state.done ? MeetingStyle.done : nil) {
+                LiquidGlass(shape: shell, fill: state.done && !state.visible ? MeetingStyle.done : nil) {
                     if state.done && !state.visible {
                         Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
                     }
                 }
+                .modifier(LiquidTraced(name: "reuniao", rect: shell.rect))
                 .opacity(shellOut ? 1 : 0)
                 .animation(shellOut ? nil : .easeOut(duration: 0.2).delay(state.done ? 0.55 : 0.2), value: shellOut)
             }
@@ -428,19 +442,23 @@ struct MeetingView: View {
                 shellOut = true
                 var still = Transaction()
                 still.disablesAnimations = true
-                withTransaction(still) { shell = .drop(at: target.rect, side: LiquidPlan.dropSide) }
+                let drop = LiquidShape.drop(at: target.rect, side: LiquidPlan.dropSide)
+                LiquidTrace.aim?("reuniao", drop.rect, false)
+                withTransaction(still) { shell = drop }
                 DispatchQueue.main.async {
+                    LiquidTrace.aim?("reuniao", target.rect, true)
                     withAnimation(LiquidMotion.anim(.surgir, reduceMotion: reduceMotion)) { shell = target }
                 }
             } else if target != shell {
                 let step = LiquidStep.reshape(from: shell.rect.size, to: target.rect.size, band: state.chrome.showsBand, reduceMotion: reduceMotion)
+                LiquidTrace.aim?("reuniao", target.rect, true)
                 withAnimation(LiquidMotion.anim(step, reduceMotion: reduceMotion)) { shell = target }
             }
         } else if shellOut {
             shellOut = false
-            withAnimation(LiquidMotion.anim(.fechar, reduceMotion: reduceMotion)) {
-                shell = LiquidPlan.leaving(from: shell, done: state.done)
-            }
+            let leaving = LiquidPlan.leaving(from: shell, done: state.done)
+            LiquidTrace.aim?("reuniao", leaving.rect, true)
+            withAnimation(LiquidMotion.anim(.fechar, reduceMotion: reduceMotion)) { shell = leaving }
         }
     }
 
@@ -475,9 +493,40 @@ struct MeetingView: View {
     }
 
     private var measured: some View {
-        content.background(GeometryReader { g in
+        shownContent.background(GeometryReader { g in
             Color.clear.preference(key: MeetingPillFrameKey.self, value: g.frame(in: .named("meeting")))
         })
+    }
+
+    /// On the glass, a new state's content (the invitation that becomes the pill) gives way to the next one while the
+    /// outline moves, instead of in one frame (T3021, rodada 1). The place and the measure come from the new content
+    /// alone, hidden; on top, the old one fades out and the new one in. Off the glass, today's: the content itself.
+    @ViewBuilder
+    private var shownContent: some View {
+        if liquid {
+            content
+                .hidden()
+                .overlay(alignment: .bottom) {
+                    ZStack(alignment: .bottom) {
+                        content
+                            .id(contentKind)
+                            .transition(.opacity)
+                    }
+                    .animation(LiquidMotion.crossfade(reduceMotion: reduceMotion), value: contentKind)
+                }
+        } else {
+            content
+        }
+    }
+
+    /// Which content shows: a new one fades in (the clock and the paused mic change inside the same one).
+    private var contentKind: String {
+        switch state.panel {
+        case .hidden: return "hidden"
+        case .suggest: return "suggest"
+        case .askEnded: return "askEnded"
+        case .recording: return "recording"
+        }
     }
 
     /// The window follows the mouse (`MeetingPanel.dragged`); the buttons keep their clicks, their gestures come first.

@@ -41,3 +41,46 @@ struct LiquidOutline: View {
             .offset(x: shape.rect.minX, y: shape.rect.minY)
     }
 }
+
+/// The probe's eye on the motion (`--glass-probe --film`, T3021): every drawn frame of a piece's outline and of a pressed
+/// button, to check "Reduce motion" (no spring past the new shape, no button that grows). Nil in the app: nothing is
+/// recorded.
+enum LiquidTrace {
+    /// A new outline for the piece `name`: animated, or there at once (`false`, the drop it comes out of).
+    static var aim: ((_ name: String, _ to: CGRect, _ animated: Bool) -> Void)?
+    /// The outline of the piece `name`, as drawn in this frame.
+    static var outline: ((_ name: String, _ rect: CGRect) -> Void)?
+    /// The scale of a pressed button, as drawn in this frame.
+    static var press: ((CGFloat) -> Void)?
+}
+
+/// Hands each drawn frame of the outline to `LiquidTrace.outline` (its animatable value is the in-between one).
+struct LiquidTraced: ViewModifier, Animatable {
+    let name: String
+    var rect: CGRect
+
+    var animatableData: CGRect.AnimatableData {
+        get { rect.animatableData }
+        set { rect.animatableData = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let _ = LiquidTrace.outline?(name, rect)
+        content
+    }
+}
+
+/// Hands each drawn frame of a button's scale to `LiquidTrace.press`.
+struct LiquidPressTraced: ViewModifier, Animatable {
+    var scale: CGFloat
+
+    var animatableData: CGFloat {
+        get { scale }
+        set { scale = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let _ = LiquidTrace.press?(scale)
+        content
+    }
+}
