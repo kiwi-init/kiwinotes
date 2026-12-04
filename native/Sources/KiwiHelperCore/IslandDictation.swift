@@ -168,7 +168,8 @@ public enum IslandDictation {
         l.controls = state.phase == .listening
         let strip = notch == nil ? IslandLayout.pillActive : 0
         if l.controls {
-            l.size.hover = CGSize(width: controls.width, height: controls.height + strip)
+            // As wide as the text under the camera, if any: the island doesn't shrink under the pointer.
+            l.size.hover = CGSize(width: max(controls.width, l.size.belowWidth), height: controls.height + strip)
         } else {
             l.size.hover = CGSize(width: l.size.belowWidth, height: l.size.below + strip)
         }

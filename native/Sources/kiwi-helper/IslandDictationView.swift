@@ -58,11 +58,7 @@ enum IslandDictationScene {
             let rest = IslandLayout.shape(island.screen, stage: .rest, activity: l.size)
             let frame = drop.frame(under: rest, screen: island.screen)
             scene.outsideFrame = frame
-            scene.outside = AnyView(
-                IslandDrop(drop: drop, dictation: d, island: island)
-                    .frame(width: frame.width, height: frame.height)
-                    .offset(x: frame.minX - (IslandLayout.window.width - frame.width) / 2, y: frame.minY)
-            )
+            scene.outside = AnyView(IslandDrop(drop: drop, dictation: d, island: island))
         }
         scene.version = version
         return (scene, l)
@@ -112,6 +108,8 @@ struct IslandMarks: View {
                 .lineLimit(1)
                 .truncationMode(.head)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // Clear of the round corner of the open island (T2439's shoulders grow when it opens).
+                .padding(.trailing, 12)
                 .animation(nil, value: text)
                 .accessibilityAddTraits(.updatesFrequently)
         case .doneLabel:
@@ -158,6 +156,8 @@ struct IslandDrop: View {
 
     var body: some View {
         let glass = island.appearance == .glass
+        // Under the shape of now: when the island opens under the pointer, the drop goes down with it, with the same spring.
+        let frame = drop.frame(under: island.shape, screen: island.screen)
         IslandMarks(marks: drop.marks, dictation: dictation, island: island, bars: IslandDictation.wideBars)
             .frame(width: drop.width, height: IslandDictationDrop.height)
             .background { if !glass { Capsule(style: .continuous).fill(.black) } }
@@ -167,6 +167,8 @@ struct IslandDrop: View {
             .offset(y: out || island.reduceMotion ? 0 : -(IslandDictationDrop.gap + IslandDictationDrop.height))
             .opacity(out || island.reduceMotion ? 1 : 0)
             .animation(IslandStyle.anim(IslandStyle.crescer, reduceMotion: island.reduceMotion), value: drop.width)
+            .frame(width: frame.width, height: frame.height)
+            .offset(x: frame.minX - (IslandLayout.window.width - frame.width) / 2, y: frame.minY)
             .onAppear {
                 guard !island.reduceMotion else { out = true; return }
                 withAnimation(IslandStyle.surgir) { out = true }

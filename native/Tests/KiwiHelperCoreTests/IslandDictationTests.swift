@@ -160,6 +160,11 @@ final class IslandDictationTests: XCTestCase {
         }
     }
 
+    func testTheHoverDoesNotShrinkTheIslandWithTheLiveText() {
+        let l = layout(state(.listening, live: "Vamos passar a reunião"), .wings)
+        XCTAssertGreaterThanOrEqual(shape(l, stage: .open).width, shape(l).width)
+    }
+
     func testOutsideListeningTheHoverKeepsTheIslandAsItIs() {
         let l = layout(state(.processing, live: "Vamos"), .wings)
         XCTAssertFalse(l.controls)
