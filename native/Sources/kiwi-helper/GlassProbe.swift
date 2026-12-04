@@ -35,7 +35,7 @@ enum GlassProbe {
         var ok = true
         if o.shots {
             if !KiwiGlass.on {
-                result["shots"] = "pulado: o vidro já está desligado neste Mac (macOS < 26, Reduzir transparência ou KIWI_GLASS=off)"
+                result["shots"] = "pulado: o vidro já está desligado neste Mac (macOS < 26, Reduzir transparência ou KIWI_GLASS=off)" // i18n-ok: sondagem fora da tela (spec #33), texto inventado que a pessoa nunca vê
                 ok = false
             } else {
                 var rows: [[String: Any]] = []
@@ -114,7 +114,7 @@ enum GlassProbe {
                 ok = ok && fine
             } else {
                 row["ok"] = false
-                row["erro"] = rect == nil ? "sem o retângulo da superfície" : "sem o print"
+                row["erro"] = rect == nil ? "sem o retângulo da superfície" : "sem o print" // i18n-ok: sondagem fora da tela (spec #33), texto inventado que a pessoa nunca vê
                 ok = false
             }
             if let extra = await surface.checks(condition.glass) {
@@ -341,7 +341,7 @@ final class Stage {
             [0.1, 0.5, 0.3, 0.8, 0.6, 1, 0.4].forEach { model.push(level: $0) }
             pillState.phase = .listening
             pillState.bars = model.bars
-            pillState.live = "Vamos passar a reunião para"
+            pillState.live = "Vamos passar a reunião para" // i18n-ok: sondagem fora da tela (spec #33), texto inventado que a pessoa nunca vê
             let pillWindow = host(OverlayView(state: pillState), Overlay.panelSize)
             pillState.visible = true
             stage.pill = (pillState, pillWindow)
@@ -360,7 +360,7 @@ final class Stage {
         // O painel da reunião gravando.
         if want("reuniao") {
             let meeting = MeetingViewState()
-            meeting.panel = .recording(app: MeetingApp(bundleId: "com.exemplo.reuniao", name: "Reunião"), since: 0, minePaused: false)
+            meeting.panel = .recording(app: MeetingApp(bundleId: "com.exemplo.reuniao", name: "Reunião"), since: 0, minePaused: false) // i18n-ok: sondagem fora da tela (spec #33), texto inventado que a pessoa nunca vê
             meeting.elapsed = "12:05"
             meeting.still = true
             let meetingWindow = host(MeetingView(state: meeting), MeetingView.panelSize)
@@ -381,7 +381,7 @@ final class Stage {
         let overlay = CatOverlay()
         overlay.log = { FileHandle.standardError.write(Data("glass-probe: \($0)\n".utf8)) }
         if let error = overlay.load(dir: page) {
-            FileHandle.standardError.write(Data("glass-probe: a página do gato: \(error)\n".utf8))
+            FileHandle.standardError.write(Data("glass-probe: a página do gato: \(error)\n".utf8)) // i18n-ok: sondagem fora da tela (spec #33), texto inventado que a pessoa nunca vê
             return nil
         }
         var ready = false
@@ -392,7 +392,7 @@ final class Stage {
         guard ready, let window = overlay.probePanel else { return nil }
         window.appearance = appearance
         overlay.showOffscreen()
-        let bubble = CatOverlayBubble.script(text: "Li as três receitas da pasta Cozinha. A do bolo de laranja leva 3 ovos e vai ao forno por 40 minutos.", error: false)
+        let bubble = CatOverlayBubble.script(text: "Li as três receitas da pasta Cozinha. A do bolo de laranja leva 3 ovos e vai ao forno por 40 minutos.", error: false) // i18n-ok: sondagem fora da tela (spec #33), texto inventado que a pessoa nunca vê
         _ = try? await overlay.evaluate("window.kiwiOverlay.set({estado: 'pronto', visible: true, catHover: true, bubble: \(bubble)})")
         let surface = ProbeSurface(name: "balao", window: window, rect: {
             guard let r = (try? await overlay.evaluate("const r = document.querySelector('#bubble').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]")) as? [Double],
