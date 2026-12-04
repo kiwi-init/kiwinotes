@@ -1182,7 +1182,10 @@ final class Helper {
                 ["on": island.settings.on, "appearance": island.settings.appearance.rawValue, "running": island.running,
                  "enabled": island.enabled, "stage": island.stage.rawValue]
             }
-            reply(id, ok: true, fields)
+            // T2440: a forma do ditado na ilha.
+            var withDictation = fields
+            withDictation["dictation"] = overlay.island.style.rawValue
+            reply(id, ok: true, withDictation)
         case "learn.offer":
             // L26: the app found a correction after a paste and asks the person, on the card, before learning it.
             guard let offer = LearnOffer.parse(message.fields) else { return reply(id, ok: false, error: "invalid_value") }

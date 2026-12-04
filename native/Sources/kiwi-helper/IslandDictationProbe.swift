@@ -61,36 +61,36 @@ enum IslandDictationProbe {
         for screenName in ["notch", "no-notch"] {
             let rig = await Rig.open(IslandProbe.screen(screenName), backdrop: "escuro", appearance: .black)
             let island = rig.island, d = driver(rig)
-            let tag = screenName == "notch" ? "com notch" : "sem notch" // i18n-ok: sondagem fora da tela
+            let tag = screenName
 
             d.start(.wings)
             try? await Task.sleep(for: .milliseconds(150))
-            check("\(tag): o ditado vai para a ilha", island.state.scene?.id == IslandDictationScene.id && d.overlay.inIsland)
-            check("\(tag): a pílula não abre", !d.overlay.pillOnScreen)
+            check("\(tag).in-island", island.state.scene?.id == IslandDictationScene.id && d.overlay.inIsland)
+            check("\(tag).pill-stays-closed", !d.overlay.pillOnScreen)
             let asked = d.overlay.island.layout(notch: rig.screen.notch).size
-            check("\(tag): a forma é a que o ditado pede", island.state.shape == IslandLayout.shape(rig.screen, stage: .rest, activity: asked))
+            check("\(tag).shape-as-asked", island.state.shape == IslandLayout.shape(rig.screen, stage: .rest, activity: asked))
             d.live(sentence[2])
             try? await Task.sleep(for: .milliseconds(150))
-            check("\(tag): asas: o texto ao vivo desce abaixo da câmera", island.state.shape.wide && island.state.scene?.below != nil)
+            check("\(tag).wings-live-text-below", island.state.shape.wide && island.state.scene?.below != nil)
 
             // The hover: ✕ and ✓, not the shortcuts.
             rig.pointer(inside: true)
             try? await Task.sleep(for: .milliseconds(450))
-            check("\(tag): no hover, o ✕ e o ✓", island.stage == .open && island.state.scene?.hover != nil, island.stage.rawValue)
+            check("\(tag).hover-cancel-finish", island.stage == .open && island.state.scene?.hover != nil, island.stage.rawValue)
             d.overlay.island.onFinish()
             try? await Task.sleep(for: .milliseconds(200))
-            check("\(tag): o ✓ termina e fecha o painel", d.overlay.island.dictation.phase == .processing && island.stage != .open,
+            check("\(tag).finish-closes-panel", d.overlay.island.dictation.phase == .processing && island.stage != .open,
                   "\(d.overlay.island.dictation.phase) \(island.stage.rawValue)")
             rig.pointer(inside: false)
             try? await Task.sleep(for: .milliseconds(300))
             rig.pointer(inside: true)
             try? await Task.sleep(for: .milliseconds(450))
-            check("\(tag): processando, o hover não abre os atalhos", island.state.scene?.id == IslandDictationScene.id && island.state.scene?.hover != nil)
+            check("\(tag).processing-hover-no-shortcuts", island.state.scene?.id == IslandDictationScene.id && island.state.scene?.hover != nil)
             rig.pointer(inside: false)
             d.done()
             try? await Task.sleep(for: .milliseconds(Int((OverlayModel.doneLinger + 0.6) * 1000)))
-            check("\(tag): depois do pronto, volta ao ponto", island.state.scene == nil && !d.overlay.inIsland)
-            check("\(tag): parada, sem relógio", !island.hasDeadline)
+            check("\(tag).done-back-to-dot", island.state.scene == nil && !d.overlay.inIsland)
+            check("\(tag).idle-no-timer", !island.hasDeadline)
 
             // An error, in each form.
             for style in IslandDictationStyle.allCases {
@@ -99,7 +99,7 @@ enum IslandDictationProbe {
                 try? await Task.sleep(for: .milliseconds(150))
                 let l = d.overlay.island.layout(notch: rig.screen.notch)
                 let shown = style == .drop ? l.drop?.marks.contains(.error) == true : l.below == .message("Sem microfone", error: true) // i18n-ok: sondagem
-                check("\(tag): \(style.rawValue): o erro aparece", shown && island.state.scene?.id == IslandDictationScene.id)
+                check("\(tag).\(style.rawValue).error-shown", shown && island.state.scene?.id == IslandDictationScene.id)
                 try? await Task.sleep(for: .milliseconds(Int((OverlayModel.errorLinger + 0.4) * 1000)))
             }
 
@@ -107,21 +107,21 @@ enum IslandDictationProbe {
             d.start(.drop)
             try? await Task.sleep(for: .milliseconds(200))
             let frame = island.state.scene?.outsideFrame ?? .null
-            check("\(tag): gota: fora da forma, dentro da janela", !frame.isNull && frame.minY >= IslandLayout.shapeRect(island.state.shape, screen: rig.screen).maxY
+            check("\(tag).drop-outside-in-window", !frame.isNull && frame.minY >= IslandLayout.shapeRect(island.state.shape, screen: rig.screen).maxY
                   && frame.maxY <= IslandLayout.window.height, "\(frame)")
             let window = IslandLayout.windowFrame(on: rig.screen)
             rig.pointer(at: CGPoint(x: window.minX + frame.midX, y: window.maxY - frame.midY))
-            check("\(tag): gota: pega o clique", rig.panel?.ignoresMouseEvents == false)
+            check("\(tag).drop-takes-click", rig.panel?.ignoresMouseEvents == false)
             rig.pointer(inside: false)
             d.cancel()
             try? await Task.sleep(for: .milliseconds(500))
-            check("\(tag): o ✕ cancela e a ilha volta ao ponto", island.state.scene == nil)
+            check("\(tag).cancel-back-to-dot", island.state.scene == nil)
 
             // The choice counts from the next dictation, and a change mid-dictation redraws in the new form.
             d.start(.wings)
             d.overlay.applyIsland(["dictation": "center"])
             try? await Task.sleep(for: .milliseconds(150))
-            check("\(tag): trocar a forma no meio redesenha", d.overlay.island.style == .center
+            check("\(tag).style-change-redraws", d.overlay.island.style == .center
                   && island.state.shape.width == IslandLayout.shape(rig.screen, stage: .rest, activity: d.overlay.island.layout(notch: rig.screen.notch).size).width)
             d.cancel()
             try? await Task.sleep(for: .milliseconds(300))
@@ -155,7 +155,7 @@ enum IslandDictationProbe {
             }
             RunLoop.main.add(timer, forMode: .common)
             try? await Task.sleep(for: .seconds(1))
-            out["ouvindo, a pílula de hoje"] = await measure(seconds)
+            out["pill-today-listening"] = await measure(seconds)
             timer.invalidate()
             panel.orderOut(nil)
             panel.contentView = nil
@@ -167,10 +167,10 @@ enum IslandDictationProbe {
             d.start(style)
             d.live(sentence[3])
             try? await Task.sleep(for: .seconds(1))
-            out["ouvindo, \(style.rawValue)"] = await measure(seconds)
+            out["listening-\(style.rawValue)"] = await measure(seconds)
             d.cancel()
             try? await Task.sleep(for: .seconds(1))
-            out["depois, parada, \(style.rawValue)"] = await measure(seconds)
+            out["idle-after-\(style.rawValue)"] = await measure(seconds)
             rig.close()
             try? await Task.sleep(for: .milliseconds(300))
         }

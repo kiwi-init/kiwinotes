@@ -351,7 +351,7 @@ export interface CommandResults {
   "debug.meetingMicUsers": Record<string, never>;
   "debug.agentRecording": Record<string, never>;
   "debug.pasteEdit": { watching: boolean };
-  "debug.island": { on: boolean; appearance: "black" | "glass"; running: boolean; enabled: boolean; stage: "rest" | "peek" | "open" };
+  "debug.island": { on: boolean; appearance: "black" | "glass"; running: boolean; enabled: boolean; stage: "rest" | "peek" | "open"; dictation: "wings" | "drop" | "center" };
 }
 
 // ---------------------------------------------------------- sidecar → Bun
