@@ -39,17 +39,20 @@ final class Overlay {
     /// the island instead, and ✕/✓ come back here. Off, nothing changes.
     let island = IslandDictationViewState()
     private var islandChoice = IslandDictationChoice()
-    /// Whether the island is on now (the island, T2439). Read once when a dictation shows up: it stays where it began.
+    /// Whether the island is on screen now (T2439). Read once when a dictation shows up: it stays where it began.
     var islandOn: () -> Bool = { false }
-    /// The dictation came into the island (true) or left it (false): the island presents or dismisses it.
-    var onIsland: ((Bool) -> Void)?
+    /// The dictation in the island changed (it came, its phase or text changed, it left): the island presents it again,
+    /// or dismisses it once `island.dictation` is hidden.
+    var onIslandChange: (() -> Void)?
     /// The dictation showing now is in the island.
     private(set) var inIsland = false
 
-    /// `config.set {islandDictation}`: the form, from the next thing drawn.
-    func applyIsland(_ fields: [String: Any]) {
-        islandChoice.apply(fields)
-        if island.style != islandChoice.style { island.style = islandChoice.style }
+    /// `config.set {island: {dictation}}`: the form, from the next thing drawn.
+    func applyIsland(_ value: Any?) {
+        islandChoice.apply(value)
+        guard island.style != islandChoice.style else { return }
+        island.style = islandChoice.style
+        if inIsland { onIslandChange?() }
     }
 
     /// False in `--headless` (T1739): the pill never shows, nothing reaches the screen.
@@ -73,7 +76,10 @@ final class Overlay {
     func setLive(_ text: String?) {
         guard enabled, model.setLive(text) else { return }
         state.live = model.live
-        if inIsland { island.dictation.setLive(model.live) }
+        if inIsland {
+            island.dictation.setLive(model.live)
+            onIslandChange?()
+        }
     }
 
     /// `audio.level`; any thread.
@@ -97,6 +103,7 @@ final class Overlay {
             island.dictation.set(model.phase, message: model.message)
             island.dictation.setLive(model.live)
             island.bars = model.bars
+            onIslandChange?()
         }
     }
 
@@ -144,10 +151,7 @@ final class Overlay {
 
     private func show() {
         orderOutWork?.cancel()
-        if inIsland {
-            onIsland?(true)
-            return
-        }
+        if inIsland { return } // `publish` already put it in the island
         let panel = self.panel ?? makePanel()
         self.panel = panel
         if let screen = Self.targetScreen() {
@@ -166,7 +170,7 @@ final class Overlay {
         if inIsland {
             inIsland = false
             island.dictation.set(.hidden, message: nil)
-            onIsland?(false)
+            onIslandChange?()
             return
         }
         state.visible = false

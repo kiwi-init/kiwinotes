@@ -5,10 +5,11 @@ import Foundation
 // Clean room (harry #1987): built only from the behavior description of T1968, the videos of T1969 and the clean lab of
 // phase 1. Nothing here comes from another project's code.
 //
-// Pure: what the island shows and how big it is, for each phase of the dictation, with and without a notch. The views
-// (`IslandDictationView`) only draw what this says, so `swift test` covers every case without a screen.
+// Pure: what the island shows and what it asks of the shape (`IslandActivitySize`, the island's API from T2439), for each
+// phase of the dictation, with and without a notch. The views only draw what this says, so `swift test` covers every case
+// without a screen.
 
-/// The three forms (Ajustes › Ilha): the person picks one.
+/// The three forms (Ajustes › A ilha): the person picks one.
 public enum IslandDictationStyle: String, CaseIterable, Sendable {
     /// A: the island grows wings on both sides of the camera (the mic on the left, the waves on the right), and the
     /// live text drops below the camera.
@@ -22,23 +23,24 @@ public enum IslandDictationStyle: String, CaseIterable, Sendable {
     public static let `default`: IslandDictationStyle = .wings
 }
 
-/// `config.set {islandDictation}`: the form the person picked. Like the other switches, a change counts from the next
-/// thing drawn; nothing restarts.
+/// `config.set {island: {dictation}}`: the form the person picked, in the island's own settings object (T2439). It counts
+/// from the next thing drawn; nothing restarts.
 public struct IslandDictationChoice: Sendable, Equatable {
-    public static let field = "islandDictation"
+    public static let field = "dictation"
     public private(set) var style: IslandDictationStyle = .default
 
     public init() {}
 
-    /// Checked before anything changes: absent is fine, anything but one of the three names isn't.
-    public static func validate(_ fields: [String: Any]) -> String? {
-        guard let value = fields[field] else { return nil }
+    /// `config.set`'s `island`, checked before anything changes: absent is fine, anything but one of the three names isn't.
+    public static func validate(_ island: Any?) -> String? {
+        guard let fields = island as? [String: Any], let value = fields[field] else { return nil }
         guard let name = value as? String, IslandDictationStyle(rawValue: name) != nil else { return "invalid_value" }
         return nil
     }
 
     /// Takes the field, after `validate`. Without it, the choice stays as it was.
-    public mutating func apply(_ fields: [String: Any]) {
+    public mutating func apply(_ island: Any?) {
+        guard let fields = island as? [String: Any] else { return }
         if let name = fields[Self.field] as? String, let style = IslandDictationStyle(rawValue: name) { self.style = style }
     }
 }
@@ -57,9 +59,6 @@ public enum IslandDictationMark: Equatable, Sendable {
     case error
     /// The island's own dot: it breathes while listening (form B).
     case dot(active: Bool)
-    /// ✕ and ✓ under the pointer (the same actions as the pill's buttons).
-    case cancel
-    case finish
     /// The last words, one line, the head cut (form C, and the drop).
     case words(String, dim: Bool)
     /// "Pronto", in the drop.
@@ -80,26 +79,30 @@ public struct IslandDictationDrop: Equatable, Sendable {
     public static let height: CGFloat = 38
     /// The gap between the island and the drop.
     public static let gap: CGFloat = 8
+
+    /// Where the drop goes in the island's window (origin top-left): centered on the camera, `gap` under the shape at
+    /// rest. It is also where the island takes the hover and the click (`IslandScene.outsideFrame`).
+    public func frame(under shape: IslandShape, screen: IslandScreen) -> CGRect {
+        let r = IslandLayout.shapeRect(shape, screen: screen)
+        return CGRect(x: (IslandLayout.window.width - width) / 2, y: r.maxY + Self.gap, width: width, height: Self.height)
+    }
 }
 
-/// The island during a dictation: its size and what each zone shows.
-public struct IslandDictationLayout: Equatable, Sendable {
-    /// The island's shape, centered on the camera. `shift` moves it right (only the dot's wing, on the right).
-    public var width: CGFloat
-    public var height: CGFloat
-    public var shift: CGFloat = 0
-    /// Wide: the open corners and shoulders (T1968 §2), and the content under the camera.
-    public var wide = false
-    /// Left and right of the camera. Without a notch the pill has no camera in the middle: everything is in `left`, and
-    /// `right` is empty.
+/// The island during a dictation: what it asks of the shape, and what each zone shows.
+public struct IslandDictationLayout: Equatable {
+    /// The wings, the room under the camera and the hover (T2439's API).
+    public var size: IslandActivitySize
+    /// Left and right of the camera. Without a notch, the island draws both in one pill, side by side.
     public var left: [IslandDictationMark] = []
     public var right: [IslandDictationMark] = []
     public var below: IslandDictationBelow?
+    /// ✕ and ✓ under the pointer: only while listening. Otherwise the hover keeps what is under the camera, so it never
+    /// opens the shortcuts in the middle of a dictation.
+    public var controls = false
     public var drop: IslandDictationDrop?
 }
 
-/// The dictation as the island sees it. `Overlay` feeds it the same phases as the pill (`OverlayModel`), plus whether the
-/// pointer is over the island.
+/// The dictation as the island sees it. `Overlay` feeds it the same phases as the pill (`OverlayModel`).
 public struct IslandDictationState: Equatable, Sendable {
     public private(set) var phase: OverlayPhase = .hidden
     public private(set) var live: String?
@@ -107,7 +110,6 @@ public struct IslandDictationState: Equatable, Sendable {
     /// drops it on any change of phase; the island keeps its own copy, until the next dictation or the end.
     public private(set) var lastLive: String?
     public private(set) var message: String?
-    public var hovering = false
 
     public init() {}
 
@@ -116,7 +118,7 @@ public struct IslandDictationState: Equatable, Sendable {
     public mutating func set(_ phase: OverlayPhase, message: String?) {
         switch phase {
         case .listening:
-            if self.phase != .listening { lastLive = nil; live = nil }
+            if self.phase != .listening { lastLive = nil }
         case .processing:
             break
         case .hidden, .done, .error:
@@ -138,14 +140,12 @@ public struct IslandDictationState: Equatable, Sendable {
 public enum IslandDictation {
     /// The width of a wing beside the camera (T1968 §4: the notch height minus 12, plus room for a mark).
     public static let wing: CGFloat = 44
-    /// The dot's wing, at rest and in form B.
-    public static let dotWing: CGFloat = 26
     /// The wide island: at least this wide, and this much under the camera for the text.
     public static let wideWidth: CGFloat = 440
     public static let belowHeight: CGFloat = 40
-    /// Without a notch: the floating pill's height, and its width in each form.
-    public static let pillHeight: CGFloat = 30
-    public static let dotPill = CGSize(width: 44, height: 22)
+    /// ✕ and ✓ under the camera, in the hover.
+    public static let controls = CGSize(width: 300, height: 64)
+    /// Without a notch: the floating pill's width in each form (the island's `pillActive` is its height).
     public static let wingsPillWidth: CGFloat = 132
     public static let centerPillWidth: CGFloat = 300
     /// The drop's widths: only marks, with text, done.
@@ -158,11 +158,21 @@ public enum IslandDictation {
 
     /// The island for `state` in `style`. `notch` is the camera's size (nil without one).
     public static func layout(_ state: IslandDictationState, style: IslandDictationStyle, notch: CGSize?) -> IslandDictationLayout {
+        var l: IslandDictationLayout
         switch style {
-        case .wings: return wings(state, notch: notch)
-        case .drop: return drop(state, notch: notch)
-        case .center: return center(state, notch: notch)
+        case .wings: l = wings(state, notch: notch)
+        case .drop: l = drop(state, notch: notch)
+        case .center: l = center(state, notch: notch)
         }
+        // The hover: ✕ and ✓ while listening; otherwise the island stays as it is (the room under the camera, if any).
+        l.controls = state.phase == .listening
+        let strip = notch == nil ? IslandLayout.pillActive : 0
+        if l.controls {
+            l.size.hover = CGSize(width: controls.width, height: controls.height + strip)
+        } else {
+            l.size.hover = CGSize(width: l.size.belowWidth, height: l.size.below + strip)
+        }
+        return l
     }
 
     /// The `count` bars in the middle of `bars` (the newest level is in the middle, `OverlayModel.bars`), so a narrow
@@ -176,21 +186,22 @@ public enum IslandDictation {
     // MARK: - The forms
 
     private static func wings(_ s: IslandDictationState, notch: CGSize?) -> IslandDictationLayout {
-        let gap = notch?.width ?? 0
-        let width = notch != nil ? gap + wing * 2 : wingsPillWidth
-        let height = notch?.height ?? pillHeight
-        var l = IslandDictationLayout(width: width, height: height)
-        let (left, right) = marks(s)
-        if notch != nil { (l.left, l.right) = (left, right) } else { l.left = left + right }
-        l.below = below(s)
-        if l.below != nil { widen(&l) }
+        let side = notch != nil ? wing : wingsPillWidth / 2
+        var l = IslandDictationLayout(size: IslandActivitySize(left: side, right: side))
+        switch s.phase {
+        case .listening: (l.left, l.right) = ([.mic(active: true)], [.waves])
+        case .processing: (l.left, l.right) = ([.mic(active: false)], [.dots])
+        case .done: l.left = [.done]
+        case .error: l.left = [.error]
+        case .hidden: break
+        }
+        setBelow(&l, below(s))
         return l
     }
 
     private static func center(_ s: IslandDictationState, notch: CGSize?) -> IslandDictationLayout {
-        let gap = notch?.width ?? 0
-        let width = notch != nil ? max(gap + wing * 2, wideWidth) : centerPillWidth
-        var l = IslandDictationLayout(width: width, height: notch?.height ?? pillHeight)
+        let side = notch.map { max(wing, (wideWidth - $0.width) / 2) } ?? centerPillWidth / 2
+        var l = IslandDictationLayout(size: IslandActivitySize(left: side, right: side))
         let words: IslandDictationMark? = {
             switch s.phase {
             case .listening: return .words(s.live ?? "", dim: false)
@@ -198,49 +209,34 @@ public enum IslandDictation {
             default: return nil
             }
         }()
-        var left: [IslandDictationMark]
-        var right: [IslandDictationMark] = words.map { [$0] } ?? []
         switch s.phase {
-        case .listening: left = [.mic(active: true), .waves]
-        case .processing: left = [.mic(active: false), .dots]
-        case .done: left = [.done]
-        case .error: left = [.error]
-        case .hidden: left = []
+        case .listening: l.left = [.mic(active: true), .waves]
+        case .processing: l.left = [.mic(active: false), .dots]
+        case .done: l.left = [.done]
+        case .error: l.left = [.error]
+        case .hidden: break
         }
-        if s.hovering, s.phase == .listening {
-            left.insert(.cancel, at: 0)
-            right.append(.finish)
-        }
-        if notch != nil {
-            (l.left, l.right) = (left, right)
-        } else {
-            // The pill has one zone: the words take the place of the waves once there are words.
-            if case .words(let text, _)? = words, !text.isEmpty { left.removeAll { $0 == .waves } }
-            l.left = left + right
-        }
+        l.right = words.map { [$0] } ?? []
+        // The pill without a notch is one zone: the words take the place of the waves once there are words.
+        if notch == nil, case .words(let text, _)? = words, !text.isEmpty { l.left.removeAll { $0 == .waves } }
         // The message (the clipboard note, an error) doesn't fit beside the camera: it goes under it.
-        if s.message != nil, let b = below(s) { l.below = b; widen(&l) }
+        if s.message != nil || s.phase == .error { setBelow(&l, below(s)) }
         return l
     }
 
     private static func drop(_ s: IslandDictationState, notch: CGSize?) -> IslandDictationLayout {
-        var l: IslandDictationLayout
         let active = s.phase == .listening
-        if let notch {
-            l = IslandDictationLayout(width: notch.width + dotWing, height: notch.height, shift: dotWing / 2)
-            l.right = [.dot(active: active)]
-        } else {
-            l = IslandDictationLayout(width: dotPill.width, height: dotPill.height)
-            l.left = [.dot(active: active)]
-        }
-        guard s.phase != .hidden else { return l }
+        // With a notch, only the dot's wing, on the right of the camera (the island's rest). Without one, the small pill.
+        var l = notch != nil
+            ? IslandDictationLayout(size: IslandActivitySize(left: 0, right: IslandLayout.dotWing))
+            : IslandDictationLayout(size: IslandActivitySize(left: IslandLayout.pill.width / 2, right: IslandLayout.pill.width / 2))
+        l.right = [.dot(active: active)]
         var marks: [IslandDictationMark]
         var width = dropWidth
         switch s.phase {
         case .listening:
             marks = [.waves]
             if let live = s.live { marks.append(.words(live, dim: false)); width = dropTextWidth }
-            if s.hovering { marks.insert(.cancel, at: 0); marks.append(.finish) }
         case .processing:
             marks = [.dots]
             if let last = s.lastLive { marks.append(.words(last, dim: true)); width = dropTextWidth }
@@ -250,24 +246,13 @@ public enum IslandDictation {
             marks = [.error, .words(s.message ?? "", dim: false)]
             width = dropTextWidth
         case .hidden:
-            marks = []
+            return l
         }
         l.drop = IslandDictationDrop(width: width, marks: marks)
         return l
     }
 
     // MARK: - Shared
-
-    /// Forms A's marks beside the camera.
-    private static func marks(_ s: IslandDictationState) -> ([IslandDictationMark], [IslandDictationMark]) {
-        switch s.phase {
-        case .listening: return s.hovering ? ([.cancel], [.finish]) : ([.mic(active: true)], [.waves])
-        case .processing: return ([.mic(active: false)], [.dots])
-        case .done: return ([.done], [])
-        case .error: return ([.error], [])
-        case .hidden: return ([], [])
-        }
-    }
 
     /// What goes under the camera, if anything.
     private static func below(_ s: IslandDictationState) -> IslandDictationBelow? {
@@ -280,9 +265,10 @@ public enum IslandDictation {
         }
     }
 
-    private static func widen(_ l: inout IslandDictationLayout) {
-        l.width = max(l.width, wideWidth)
-        l.height += belowHeight
-        l.wide = true
+    private static func setBelow(_ l: inout IslandDictationLayout, _ below: IslandDictationBelow?) {
+        l.below = below
+        guard below != nil else { return }
+        l.size.below = belowHeight
+        l.size.belowWidth = wideWidth
     }
 }

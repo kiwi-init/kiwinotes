@@ -7,10 +7,11 @@ import SwiftUI
 //
 // The island is dark in both looks (black, or the glass tinted dark under the camera), so the marks are light.
 
-/// The dictation's view state: what the island shows now, the bars and the two actions. `Overlay` owns it.
+/// The dictation in the island: what it shows now, the bars and the two actions. `Overlay` owns it.
 final class IslandDictationViewState: ObservableObject {
     @Published var dictation = IslandDictationState()
     @Published var style: IslandDictationStyle = .default
+    /// The bars change at the pace of `audio.level`; only the waves read them, so nothing else redraws.
     @Published var bars: [Float] = Array(repeating: 0, count: 13)
     var onCancel: () -> Void = {}
     var onFinish: () -> Void = {}
@@ -20,29 +21,69 @@ final class IslandDictationViewState: ObservableObject {
     }
 }
 
-enum IslandDictationStyleSheet {
-    static let accent = OverlayStyle.accent
+enum IslandDictationColors {
+    static let accent = IslandStyle.kiwi
     static let danger = OverlayStyle.danger
     static let text = Color.white.opacity(0.92)
     static let dim = Color.white.opacity(0.5)
-    /// "Reduce motion": no springs, no growing; each thing fades in its place (T1968 §3).
-    static let reducedFade = Animation.easeInOut(duration: 0.15)
+}
+
+/// The dictation as one of the island's activities (T2439's API): the wings, under the camera, the drop outside and the
+/// ✕/✓ of the hover.
+@MainActor
+enum IslandDictationScene {
+    static let id = "dictation"
+
+    static func make(_ d: IslandDictationViewState, island: IslandViewState, version: Int) -> (IslandScene, IslandDictationLayout) {
+        let l = d.layout(notch: island.screen.notch)
+        var scene = IslandScene(id: id, size: l.size)
+        if !l.left.isEmpty { scene.left = AnyView(IslandMarks(marks: l.left, dictation: d, island: island).frame(maxWidth: .infinity)) }
+        if !l.right.isEmpty { scene.right = AnyView(IslandMarks(marks: l.right, dictation: d, island: island).frame(maxWidth: .infinity)) }
+        if let below = l.below { scene.below = AnyView(IslandBelow(below: below)) }
+        if l.controls {
+            scene.hover = AnyView(
+                HStack(spacing: 28) {
+                    IslandButton(id: "dictation.cancel", symbol: "xmark", title: OverlayText.cancel, state: island, small: true,
+                                 action: d.onCancel)
+                    IslandButton(id: "dictation.finish", symbol: "checkmark", title: OverlayText.finish, state: island, small: true,
+                                 fill: IslandStyle.kiwi, action: d.onFinish)
+                }
+                .padding(.bottom, 4)
+            )
+        } else if let below = l.below {
+            // Outside listening the hover keeps the island as it is: the same text under the camera, no shortcuts.
+            scene.hover = AnyView(IslandBelow(below: below))
+        }
+        if let drop = l.drop {
+            let rest = IslandLayout.shape(island.screen, stage: .rest, activity: l.size)
+            let frame = drop.frame(under: rest, screen: island.screen)
+            scene.outsideFrame = frame
+            scene.outside = AnyView(
+                IslandDrop(drop: drop, dictation: d, island: island)
+                    .frame(width: frame.width, height: frame.height)
+                    .offset(x: frame.minX - (IslandLayout.window.width - frame.width) / 2, y: frame.minY)
+            )
+        }
+        scene.version = version
+        return (scene, l)
+    }
 }
 
 /// The marks of one zone, side by side.
 struct IslandMarks: View {
     let marks: [IslandDictationMark]
-    @ObservedObject var state: IslandDictationViewState
+    @ObservedObject var dictation: IslandDictationViewState
+    @ObservedObject var island: IslandViewState
     /// How many bars the waves get here (a wing is narrow).
     var bars = IslandDictation.wingBars
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 8) {
             ForEach(Array(marks.enumerated()), id: \.offset) { _, mark in
-                view(mark).transition(reduceMotion ? .opacity : AnyTransition(.blurReplace))
+                view(mark)
             }
         }
+        .padding(.horizontal, 10)
         .foregroundStyle(.white)
     }
 
@@ -51,26 +92,23 @@ struct IslandMarks: View {
         switch mark {
         case .mic(let active):
             Image(systemName: "mic.fill").font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(active ? IslandDictationStyleSheet.accent : IslandDictationStyleSheet.dim)
+                .foregroundStyle(active ? IslandDictationColors.accent : IslandDictationColors.dim)
         case .waves:
-            IslandWaves(bars: IslandDictation.bars(state.bars, count: bars), reduceMotion: reduceMotion)
+            IslandWaves(bars: IslandDictation.bars(dictation.bars, count: bars), reduceMotion: island.reduceMotion)
         case .dots:
-            ThinkingDots(reduceMotion: reduceMotion, color: .white)
+            ThinkingDots(reduceMotion: island.reduceMotion, color: .white)
+                .scaleEffect(0.8)
         case .done:
-            Image(systemName: "checkmark.circle.fill").font(.system(size: 15)).foregroundStyle(IslandDictationStyleSheet.accent)
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 15)).foregroundStyle(IslandDictationColors.accent)
+                .accessibilityLabel(IslandDictationText.done)
         case .error:
-            Image(systemName: "exclamationmark.circle.fill").font(.system(size: 15)).foregroundStyle(IslandDictationStyleSheet.danger)
+            Image(systemName: "exclamationmark.circle.fill").font(.system(size: 15)).foregroundStyle(IslandDictationColors.danger)
         case .dot(let active):
-            IslandDot(active: active && !reduceMotion)
-        case .cancel:
-            RoundButton(symbol: "xmark", fill: OverlayStyle.cancelFill, mark: .white, label: OverlayText.cancel, action: state.onCancel)
-        case .finish:
-            RoundButton(symbol: "checkmark", fill: IslandDictationStyleSheet.accent, mark: OverlayStyle.finishMark,
-                        label: OverlayText.finish, action: state.onFinish)
+            IslandDot(active: active && !island.reduceMotion)
         case .words(let text, let dim):
             Text(text.isEmpty ? " " : text)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(dim ? IslandDictationStyleSheet.dim : IslandDictationStyleSheet.text)
+                .foregroundStyle(dim ? IslandDictationColors.dim : IslandDictationColors.text)
                 .lineLimit(1)
                 .truncationMode(.head)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -92,7 +130,7 @@ struct IslandBelow: View {
             case .live(let text, let dim):
                 Text(text)
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(dim ? IslandDictationStyleSheet.dim : IslandDictationStyleSheet.text)
+                    .foregroundStyle(dim ? IslandDictationColors.dim : IslandDictationColors.text)
                     .lineLimit(2)
                     .truncationMode(.head)
                     .animation(nil, value: text)
@@ -100,63 +138,52 @@ struct IslandBelow: View {
             case .message(let text, let error):
                 Text(text.isEmpty ? OverlayText.generic : text)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(error ? IslandDictationStyleSheet.danger : IslandDictationStyleSheet.text)
+                    .foregroundStyle(error ? IslandDictationColors.danger : IslandDictationColors.text)
                     .lineLimit(1)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(.horizontal, 26)
-        .padding(.bottom, 8)
+        .padding(.top, 4)
     }
 }
 
-/// Form B: the pill that comes out of the island, just below it. In the glass look, it is the same glass as the
-/// island, so the two melt together while they are close (the island's `GlassEffectContainer`).
+/// Form B: the pill that comes out of the island, just below it, black or of the same dark glass as the island. It is
+/// born small, hidden behind the island, and slides down into place; with "Reduce motion" it only fades (the island's).
 struct IslandDrop: View {
     let drop: IslandDictationDrop
-    @ObservedObject var state: IslandDictationViewState
-    let glass: Bool
+    @ObservedObject var dictation: IslandDictationViewState
+    @ObservedObject var island: IslandViewState
+    @State private var out = false
 
     var body: some View {
-        IslandMarks(marks: drop.marks, state: state, bars: IslandDictation.wideBars)
-            .padding(.horizontal, 12)
+        let glass = island.appearance == .glass
+        IslandMarks(marks: drop.marks, dictation: dictation, island: island, bars: IslandDictation.wideBars)
             .frame(width: drop.width, height: IslandDictationDrop.height)
             .background { if !glass { Capsule(style: .continuous).fill(.black) } }
-            .modifier(IslandGlass(on: glass, shape: Capsule(style: .continuous)))
+            .modifier(IslandDropGlass(on: glass))
             .shadow(color: .black.opacity(0.3), radius: 10, y: 4)
-            .environment(\.colorScheme, .dark)
+            .scaleEffect(out || island.reduceMotion ? 1 : 0.4, anchor: .top)
+            .offset(y: out || island.reduceMotion ? 0 : -(IslandDictationDrop.gap + IslandDictationDrop.height))
+            .opacity(out || island.reduceMotion ? 1 : 0)
+            .animation(IslandStyle.anim(IslandStyle.crescer, reduceMotion: island.reduceMotion), value: drop.width)
+            .onAppear {
+                guard !island.reduceMotion else { out = true; return }
+                withAnimation(IslandStyle.surgir) { out = true }
+            }
     }
 }
 
-/// The glass of the island's dark look, only where it exists (macOS 26 and the glass on).
-private struct IslandGlass<S: Shape>: ViewModifier {
+/// The dark glass of the island, where it exists (macOS 26 and the glass on; otherwise the look is already the black).
+private struct IslandDropGlass: ViewModifier {
     let on: Bool
-    let shape: S
 
     func body(content: Content) -> some View {
         if on, #available(macOS 26, *) {
-            content.glassEffect(.regular.tint(.black.opacity(0.45)), in: shape)
+            content.glassEffect(.regular.tint(.black.opacity(0.45)), in: Capsule(style: .continuous))
         } else {
             content
         }
-    }
-}
-
-/// The drop coming out of the island: it starts small, hidden behind it, and slides down into place. With "Reduce
-/// motion", it only fades.
-struct IslandDropTransition: ViewModifier {
-    let offset: CGFloat
-    let scale: CGFloat
-
-    func body(content: Content) -> some View {
-        content.scaleEffect(scale, anchor: .top).offset(y: offset).opacity(scale < 1 ? 0 : 1)
-    }
-
-    static func transition(islandHeight: CGFloat, reduceMotion: Bool) -> AnyTransition {
-        reduceMotion ? .opacity : .modifier(
-            active: IslandDropTransition(offset: -(islandHeight + IslandDictationDrop.gap + IslandDictationDrop.height), scale: 0.4),
-            identity: IslandDropTransition(offset: 0, scale: 1)
-        )
     }
 }
 
@@ -170,7 +197,7 @@ struct IslandWaves: View {
         HStack(alignment: .center, spacing: 2.5) {
             ForEach(bars.indices, id: \.self) { i in
                 Capsule(style: .continuous)
-                    .fill(IslandDictationStyleSheet.accent)
+                    .fill(IslandDictationColors.accent)
                     .frame(width: 3, height: max(4, CGFloat(bars[i]) * height))
             }
         }
@@ -185,8 +212,8 @@ struct IslandDot: View {
     @State private var big = false
 
     var body: some View {
-        Circle().fill(IslandDictationStyleSheet.accent).frame(width: 8, height: 8)
-            .scaleEffect(active && big ? 1.25 : 1)
+        Circle().fill(IslandDictationColors.accent).frame(width: 8, height: 8)
+            .scaleEffect(big ? 1.3 : 1)
             .animation(active ? .easeInOut(duration: 0.6).repeatForever(autoreverses: true) : .default, value: big)
             .onAppear { big = active }
             .onChange(of: active) { _, on in big = on }
@@ -196,4 +223,35 @@ struct IslandDot: View {
 enum IslandDictationText {
     /// "Pronto", in the drop of form B.
     static var done: String { HelperLocale.text("island.dictation.done") }
+}
+
+/// Puts the dictation in the island and keeps it there while it changes: a new scene only when what it shows changed (not
+/// at every level of the mic: the waves read the bars on their own).
+@MainActor
+final class IslandDictationPresenter {
+    private var last: IslandDictationLayout?
+    private var lastPhase: OverlayPhase = .hidden
+    private var version = 0
+
+    func update(_ d: IslandDictationViewState, island: Island) {
+        let phase = d.dictation.phase
+        guard d.dictation.isVisible else {
+            if last != nil { island.dismiss(id: IslandDictationScene.id) }
+            last = nil
+            lastPhase = .hidden
+            return
+        }
+        let l = d.layout(notch: island.state.screen.notch)
+        guard l != last || phase != lastPhase else { return }
+        let first = last == nil
+        // "Reduce motion" fades the whole shape when the version changes: only when the shape or the phase does, not
+        // with each new word.
+        if first || l.size != last?.size || phase != lastPhase { version += 1 }
+        let (scene, _) = IslandDictationScene.make(d, island: island.state, version: version)
+        island.present(scene, animation: first ? IslandStyle.surgir : IslandStyle.crescer)
+        // ✓ or ✕ pressed in the hover: the controls are gone, so the panel closes without waiting for the pointer.
+        if lastPhase == .listening, phase != .listening, island.stage == .open { island.closePanel() }
+        last = l
+        lastPhase = phase
+    }
 }

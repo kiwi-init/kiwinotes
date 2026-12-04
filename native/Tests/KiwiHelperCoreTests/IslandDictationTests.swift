@@ -5,18 +5,29 @@ import XCTest
 /// Spec #1957, phase 2 (T2440): the dictation in the island, in the three forms (harry #2413). Clean room.
 final class IslandDictationTests: XCTestCase {
     private let notch = CGSize(width: 189, height: 32)
+    /// A made-up 14" screen with the notch, and a monitor without one.
+    private lazy var withNotch = IslandScreen(frame: CGRect(x: 0, y: 0, width: 1512, height: 982), notch: notch, menuBar: 32)
+    private let noNotch = IslandScreen(frame: CGRect(x: 0, y: 0, width: 1920, height: 1080), notch: nil, menuBar: 24)
 
-    private func state(_ phase: OverlayPhase, live: String? = nil, message: String? = nil, hovering: Bool = false) -> IslandDictationState {
+    private func state(_ phase: OverlayPhase, live: String? = nil, message: String? = nil) -> IslandDictationState {
         var s = IslandDictationState()
         s.set(.listening, message: nil)
         if let live { s.setLive(live) }
         if phase != .listening { s.set(phase, message: message) }
-        s.hovering = hovering
         return s
     }
 
-    private func fields(_ json: String) throws -> [String: Any] {
-        try InboundMessage.decode(Data(#"{"type":"config.set",\#(json)}"#.utf8)).fields
+    private func layout(_ s: IslandDictationState, _ style: IslandDictationStyle, notch: Bool = true) -> IslandDictationLayout {
+        IslandDictation.layout(s, style: style, notch: notch ? self.notch : nil)
+    }
+
+    /// The shape the island draws for it (T2439's pure layout).
+    private func shape(_ l: IslandDictationLayout, notch: Bool = true, stage: IslandStage = .rest) -> IslandShape {
+        IslandLayout.shape(notch ? withNotch : noNotch, stage: stage, activity: l.size)
+    }
+
+    private func island(_ json: String) throws -> Any? {
+        try InboundMessage.decode(Data(#"{"type":"config.set","island":\#(json)}"#.utf8)).fields["island"]
     }
 
     // MARK: - The choice
@@ -25,7 +36,7 @@ final class IslandDictationTests: XCTestCase {
         var c = IslandDictationChoice()
         XCTAssertEqual(c.style, .wings)
         for style in IslandDictationStyle.allCases {
-            let f = try fields(#""islandDictation":"\#(style.rawValue)""#)
+            let f = try island(#"{"dictation":"\#(style.rawValue)"}"#)
             XCTAssertNil(IslandDictationChoice.validate(f))
             c.apply(f)
             XCTAssertEqual(c.style, style)
@@ -34,11 +45,18 @@ final class IslandDictationTests: XCTestCase {
 
     func testAnUnknownChoiceIsRefusedAndAMissingOneKeepsIt() throws {
         var c = IslandDictationChoice()
-        c.apply(try fields(#""islandDictation":"center""#))
-        XCTAssertEqual(IslandDictationChoice.validate(try fields(#""islandDictation":"bolha""#)), "invalid_value")
-        XCTAssertEqual(IslandDictationChoice.validate(try fields(#""islandDictation":true"#)), "invalid_value")
-        c.apply(try fields(#""liveText":false"#))
-        XCTAssertEqual(c.style, .center, "a config.set without the field keeps the choice")
+        c.apply(try island(#"{"dictation":"center"}"#))
+        XCTAssertEqual(IslandDictationChoice.validate(try island(#"{"dictation":"bolha"}"#)), "invalid_value")
+        XCTAssertEqual(IslandDictationChoice.validate(try island(#"{"dictation":true}"#)), "invalid_value")
+        XCTAssertNil(IslandDictationChoice.validate(try island(#"{"on":false}"#)))
+        XCTAssertNil(IslandDictationChoice.validate(nil))
+        c.apply(try island(#"{"on":false,"appearance":"glass"}"#))
+        XCTAssertEqual(c.style, .center, "an island object without the field keeps the choice")
+    }
+
+    func testTheIslandSettingsLetTheFieldThrough() throws {
+        // T2439 reads the same object: the dictation's field is not an error there.
+        XCTAssertNotNil(IslandSettings.defaults.applying(try island(#"{"on":true,"dictation":"drop"}"#)))
     }
 
     // MARK: - The state
@@ -72,122 +90,157 @@ final class IslandDictationTests: XCTestCase {
     // MARK: - A: the wings
 
     func testWingsListeningSitBesideTheCamera() {
-        let l = IslandDictation.layout(state(.listening), style: .wings, notch: notch)
-        XCTAssertEqual(l.width, 189 + 2 * IslandDictation.wing)
-        XCTAssertEqual(l.height, 32, "as tall as the notch: nothing below the camera")
-        XCTAssertFalse(l.wide)
+        let l = layout(state(.listening), .wings)
+        XCTAssertEqual(l.size.left, IslandDictation.wing)
+        XCTAssertEqual(l.size.right, IslandDictation.wing)
         XCTAssertEqual(l.left, [.mic(active: true)])
         XCTAssertEqual(l.right, [.waves])
         XCTAssertNil(l.below)
         XCTAssertNil(l.drop)
+        let s = shape(l)
+        XCTAssertEqual(s.width, 189 + 2 * IslandDictation.wing)
+        XCTAssertEqual(s.height, 32, "as tall as the notch: nothing below the camera")
+        XCTAssertEqual(s.offsetX, 0, "centered on the camera")
+        XCTAssertFalse(s.wide)
     }
 
     func testWingsLiveTextDropsBelowTheCamera() {
-        let l = IslandDictation.layout(state(.listening, live: "Vamos passar a reunião"), style: .wings, notch: notch)
-        XCTAssertTrue(l.wide)
-        XCTAssertEqual(l.width, IslandDictation.wideWidth)
-        XCTAssertEqual(l.height, 32 + IslandDictation.belowHeight)
+        let l = layout(state(.listening, live: "Vamos passar a reunião"), .wings)
         XCTAssertEqual(l.below, .live("Vamos passar a reunião", dim: false))
+        let s = shape(l)
+        XCTAssertTrue(s.wide)
+        XCTAssertEqual(s.width, IslandDictation.wideWidth)
+        XCTAssertEqual(s.height, 32 + IslandDictation.belowHeight)
     }
 
     func testWingsProcessingDimsTheTextAndShowsTheDots() {
-        let l = IslandDictation.layout(state(.processing, live: "Vamos"), style: .wings, notch: notch)
+        let l = layout(state(.processing, live: "Vamos"), .wings)
         XCTAssertEqual(l.left, [.mic(active: false)])
         XCTAssertEqual(l.right, [.dots])
         XCTAssertEqual(l.below, .live("Vamos", dim: true))
     }
 
     func testWingsDoneIsTheCheckAndShrinksBack() {
-        let l = IslandDictation.layout(state(.done, live: "Vamos"), style: .wings, notch: notch)
+        let l = layout(state(.done, live: "Vamos"), .wings)
         XCTAssertEqual(l.left, [.done])
-        XCTAssertFalse(l.wide, "no text left under the camera")
-        XCTAssertEqual(l.width, 189 + 2 * IslandDictation.wing)
-    }
-
-    func testWingsHoverSwapsTheMarksForCancelAndFinish() {
-        let l = IslandDictation.layout(state(.listening, hovering: true), style: .wings, notch: notch)
-        XCTAssertEqual(l.left, [.cancel])
-        XCTAssertEqual(l.right, [.finish])
-        let p = IslandDictation.layout(state(.processing, hovering: true), style: .wings, notch: notch)
-        XCTAssertFalse(p.left.contains(.cancel), "nothing to cancel once the text is being made")
+        XCTAssertNil(l.below, "no text left under the camera")
+        XCTAssertFalse(shape(l).wide)
     }
 
     func testWingsWithoutANotchAreOnePill() {
-        let l = IslandDictation.layout(state(.listening), style: .wings, notch: nil)
-        XCTAssertEqual(l.width, IslandDictation.wingsPillWidth)
-        XCTAssertEqual(l.height, IslandDictation.pillHeight)
-        XCTAssertEqual(l.left, [.mic(active: true), .waves])
-        XCTAssertEqual(l.right, [], "no camera in the middle: one zone")
+        let l = layout(state(.listening), .wings, notch: false)
+        XCTAssertEqual(l.left, [.mic(active: true)])
+        XCTAssertEqual(l.right, [.waves])
+        let s = shape(l, notch: false)
+        XCTAssertEqual(s.width, IslandDictation.wingsPillWidth)
+        XCTAssertEqual(s.height, IslandLayout.pillActive)
+    }
+
+    // MARK: - The hover
+
+    func testTheHoverShowsCancelAndFinishOnlyWhileListening() {
+        for style in IslandDictationStyle.allCases {
+            let l = layout(state(.listening), style)
+            XCTAssertTrue(l.controls, "\(style)")
+            let open = shape(l, stage: .open)
+            XCTAssertEqual(open.height, 32 + IslandDictation.controls.height, "\(style): the controls under the camera")
+            XCTAssertGreaterThanOrEqual(open.width, IslandDictation.controls.width)
+        }
+    }
+
+    func testTheHoverNeverOpensTheShortcutsMidDictation() {
+        // Without `size.hover`, the island would open the 4 shortcuts (T2439). In every phase there is one.
+        for style in IslandDictationStyle.allCases {
+            for phase in [OverlayPhase.listening, .processing, .done, .error] {
+                for n in [true, false] {
+                    let l = layout(state(phase, live: "Vamos", message: "Sem microfone"), style, notch: n)
+                    XCTAssertNotNil(l.size.hover, "\(style) \(phase) notch:\(n)")
+                }
+            }
+        }
+    }
+
+    func testOutsideListeningTheHoverKeepsTheIslandAsItIs() {
+        let l = layout(state(.processing, live: "Vamos"), .wings)
+        XCTAssertFalse(l.controls)
+        let rest = shape(l), open = shape(l, stage: .open)
+        XCTAssertEqual(open.height, rest.height, "the dimmed text stays; no shortcuts, no controls")
+        let quiet = layout(state(.processing), .wings, notch: false)
+        XCTAssertEqual(shape(quiet, notch: false, stage: .open).height, IslandLayout.pillActive, "the pill keeps its height")
     }
 
     // MARK: - B: the drop
 
     func testDropKeepsTheIslandAtItsDotAndPutsThePillOutside() {
-        let l = IslandDictation.layout(state(.listening), style: .drop, notch: notch)
-        XCTAssertEqual(l.width, 189 + IslandDictation.dotWing)
-        XCTAssertEqual(l.shift, IslandDictation.dotWing / 2, "the dot's wing is on the right")
+        let l = layout(state(.listening), .drop)
         XCTAssertEqual(l.right, [.dot(active: true)])
+        XCTAssertEqual(l.left, [])
         XCTAssertEqual(l.drop, IslandDictationDrop(width: IslandDictation.dropWidth, marks: [.waves]))
+        let s = shape(l)
+        XCTAssertEqual(s, IslandLayout.shape(withNotch, stage: .rest, activity: nil), "the same shape as the island at rest")
+    }
+
+    func testTheDropSitsUnderTheShapeCenteredOnTheCamera() throws {
+        let l = layout(state(.listening, live: "Vamos"), .drop)
+        let drop = try XCTUnwrap(l.drop)
+        let s = shape(l)
+        let f = drop.frame(under: s, screen: withNotch)
+        XCTAssertEqual(f.midX, IslandLayout.window.width / 2, "under the camera")
+        XCTAssertEqual(f.minY, IslandLayout.shapeRect(s, screen: withNotch).maxY + IslandDictationDrop.gap)
+        XCTAssertLessThanOrEqual(f.maxY, IslandLayout.window.height, "inside the island's window")
+        let pill = drop.frame(under: shape(layout(state(.listening), .drop, notch: false), notch: false), screen: noNotch)
+        XCTAssertGreaterThan(pill.minY, IslandLayout.spill + IslandLayout.pillDrop + IslandLayout.pill.height, "under the floating pill")
     }
 
     func testDropGrowsWithTheTextAndShrinksOnDone() {
-        let live = IslandDictation.layout(state(.listening, live: "Vamos"), style: .drop, notch: notch)
+        let live = layout(state(.listening, live: "Vamos"), .drop)
         XCTAssertEqual(live.drop?.width, IslandDictation.dropTextWidth)
         XCTAssertEqual(live.drop?.marks, [.waves, .words("Vamos", dim: false)])
-        let processing = IslandDictation.layout(state(.processing, live: "Vamos"), style: .drop, notch: notch)
+        let processing = layout(state(.processing, live: "Vamos"), .drop)
         XCTAssertEqual(processing.drop?.marks, [.dots, .words("Vamos", dim: true)])
         XCTAssertEqual(processing.right, [.dot(active: false)], "the dot stops breathing")
-        let done = IslandDictation.layout(state(.done), style: .drop, notch: notch)
+        let done = layout(state(.done), .drop)
         XCTAssertEqual(done.drop, IslandDictationDrop(width: IslandDictation.dropDoneWidth, marks: [.done, .doneLabel]))
     }
 
-    func testDropHoverPutsCancelAndFinishOnThePill() {
-        let l = IslandDictation.layout(state(.listening, hovering: true), style: .drop, notch: notch)
-        XCTAssertEqual(l.drop?.marks.first, .cancel)
-        XCTAssertEqual(l.drop?.marks.last, .finish)
-    }
-
     func testDropWithoutANotchIsTheSmallPill() {
-        let l = IslandDictation.layout(state(.listening), style: .drop, notch: nil)
-        XCTAssertEqual(CGSize(width: l.width, height: l.height), IslandDictation.dotPill)
-        XCTAssertEqual(l.left, [.dot(active: true)])
+        let l = layout(state(.listening), .drop, notch: false)
+        XCTAssertEqual(shape(l, notch: false).width, IslandLayout.pill.width)
         XCTAssertNotNil(l.drop)
     }
 
     func testNothingOutsideOnceHidden() {
         var s = state(.listening)
         s.set(.hidden, message: nil)
-        XCTAssertNil(IslandDictation.layout(s, style: .drop, notch: notch).drop)
+        XCTAssertNil(layout(s, .drop).drop)
     }
 
     // MARK: - C: the middle
 
     func testCenterWidensBesideTheCameraWithTheLastWords() {
-        let l = IslandDictation.layout(state(.listening, live: "Vamos passar"), style: .center, notch: notch)
-        XCTAssertEqual(l.width, IslandDictation.wideWidth)
-        XCTAssertEqual(l.height, 32, "one line, beside the camera")
-        XCTAssertFalse(l.wide)
+        let l = layout(state(.listening, live: "Vamos passar"), .center)
         XCTAssertEqual(l.left, [.mic(active: true), .waves])
         XCTAssertEqual(l.right, [.words("Vamos passar", dim: false)])
         XCTAssertNil(l.below)
+        let s = shape(l)
+        XCTAssertEqual(s.width, IslandDictation.wideWidth)
+        XCTAssertEqual(s.height, 32, "one line, beside the camera")
+        XCTAssertFalse(s.wide)
     }
 
-    func testCenterProcessingAndHover() {
-        let p = IslandDictation.layout(state(.processing, live: "Vamos"), style: .center, notch: notch)
+    func testCenterProcessingDimsTheWords() {
+        let p = layout(state(.processing, live: "Vamos"), .center)
         XCTAssertEqual(p.left, [.mic(active: false), .dots])
         XCTAssertEqual(p.right, [.words("Vamos", dim: true)])
-        let h = IslandDictation.layout(state(.listening, hovering: true), style: .center, notch: notch)
-        XCTAssertEqual(h.left.first, .cancel)
-        XCTAssertEqual(h.right.last, .finish)
     }
 
     func testCenterWithoutANotchTradesTheWavesForTheWords() {
-        let quiet = IslandDictation.layout(state(.listening), style: .center, notch: nil)
-        XCTAssertEqual(quiet.width, IslandDictation.centerPillWidth)
+        let quiet = layout(state(.listening), .center, notch: false)
+        XCTAssertEqual(shape(quiet, notch: false).width, IslandDictation.centerPillWidth)
         XCTAssertTrue(quiet.left.contains(.waves))
-        let talking = IslandDictation.layout(state(.listening, live: "Vamos"), style: .center, notch: nil)
+        let talking = layout(state(.listening, live: "Vamos"), .center, notch: false)
         XCTAssertFalse(talking.left.contains(.waves))
-        XCTAssertEqual(talking.left.last, .words("Vamos", dim: false))
+        XCTAssertEqual(talking.right, [.words("Vamos", dim: false)])
     }
 
     // MARK: - Messages and errors, in every form
@@ -195,31 +248,39 @@ final class IslandDictationTests: XCTestCase {
     func testAnErrorShowsItsMessageInEveryForm() {
         let s = state(.error, message: "Sem microfone")
         for style in [IslandDictationStyle.wings, .center] {
-            for n in [notch, nil] as [CGSize?] {
-                let l = IslandDictation.layout(s, style: style, notch: n)
-                XCTAssertEqual(l.below, .message("Sem microfone", error: true), "\(style) \(String(describing: n))")
-                XCTAssertTrue(l.wide)
+            for n in [true, false] {
+                let l = layout(s, style, notch: n)
+                XCTAssertEqual(l.below, .message("Sem microfone", error: true), "\(style) notch:\(n)")
+                XCTAssertTrue(shape(l, notch: n).wide)
                 XCTAssertTrue((l.left + l.right).contains(.error))
             }
         }
-        let drop = IslandDictation.layout(s, style: .drop, notch: notch)
-        XCTAssertEqual(drop.drop?.marks, [.error, .words("Sem microfone", dim: false)])
+        XCTAssertEqual(layout(s, .drop).drop?.marks, [.error, .words("Sem microfone", dim: false)])
     }
 
     func testDoneWithANoteShowsIt() {
         let s = state(.done, message: "O texto também ficou no clipboard")
-        XCTAssertEqual(IslandDictation.layout(s, style: .wings, notch: notch).below, .message("O texto também ficou no clipboard", error: false))
-        XCTAssertEqual(IslandDictation.layout(s, style: .center, notch: notch).below, .message("O texto também ficou no clipboard", error: false))
-        XCTAssertEqual(IslandDictation.layout(s, style: .drop, notch: notch).drop?.marks, [.done, .words("O texto também ficou no clipboard", dim: false)])
+        XCTAssertEqual(layout(s, .wings).below, .message("O texto também ficou no clipboard", error: false))
+        XCTAssertEqual(layout(s, .center).below, .message("O texto também ficou no clipboard", error: false))
+        XCTAssertEqual(layout(s, .drop).drop?.marks, [.done, .words("O texto também ficou no clipboard", dim: false)])
     }
 
-    func testEveryFormFitsAWideNotchWithoutCoveringTheCamera() {
-        // A wider camera (a made-up 16" with a wider notch): the wings never shrink under their size.
-        let wide = CGSize(width: 240, height: 38)
-        for style in IslandDictationStyle.allCases {
-            let l = IslandDictation.layout(state(.listening), style: style, notch: wide)
-            XCTAssertGreaterThanOrEqual(l.width, wide.width + (style == .drop ? IslandDictation.dotWing : 2 * IslandDictation.wing), "\(style)")
-            XCTAssertGreaterThanOrEqual(l.height, wide.height)
+    func testNoFormCoversTheCamera() {
+        // A wider camera too (a made-up notch): the content zones never shrink to nothing beside it.
+        for n in [notch, CGSize(width: 240, height: 38)] {
+            let screen = IslandScreen(frame: CGRect(x: 0, y: 0, width: 1728, height: 1117), notch: n, menuBar: n.height)
+            for style in IslandDictationStyle.allCases {
+                for phase in [OverlayPhase.listening, .processing, .done, .error] {
+                    let l = IslandDictation.layout(state(phase, live: "Vamos", message: "Sem microfone"), style: style, notch: n)
+                    let s = IslandLayout.shape(screen, stage: .rest, activity: l.size)
+                    let cam = IslandLayout.camera(s, screen: screen)
+                    XCTAssertEqual(cam.width, n.width)
+                    if !l.left.isEmpty { XCTAssertGreaterThanOrEqual(cam.left, IslandDictation.wing - 0.5, "\(style) \(phase) left") }
+                    if !l.right.isEmpty {
+                        XCTAssertGreaterThanOrEqual(s.width - cam.left - cam.width, IslandLayout.dotWing - 0.5, "\(style) \(phase) right")
+                    }
+                }
+            }
         }
     }
 
