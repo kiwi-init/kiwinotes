@@ -4,6 +4,8 @@ A ilha inteira no `4073e037` (`kn/S1957-ilha` com o T3098), **pelo app empacotad
 - o `bun run build` de uma worktree dentro de uma pasta `.noindex`;
 - o `kiwi-helper` de dentro do `Kiwi Notes.app` que o build tirou do `.tar.zst`, e a página do gato também de dentro do `.app`.
 
+**As cenas `-glass` vêm de outro helper:** o release do `d751c5c5`, marcado `sdk 26.5` (o do release), e não o de dentro do `.app`. As primeiras saíram de um cinza opaco, porque desde o T2441 a captura da sondagem pegava cada janela sozinha e o vidro não via o fundo (lead #3651). A correção está no próprio helper. O `build-helper.ts` copia esse binário para dentro do `.app` sem mudar nada, e o `.app` do `4073e037` já tinha provado os caminhos de dentro dele (a página do gato, os recursos e a CPU). As outras cenas são do `.app`. A conferência nova `glass-shows-backdrop` barra o cinza: com a captura antiga, ela cai (27 contra 27).
+
 **O app não abriu.** Nada passou pelo `open` nem pelo LaunchServices, nem ícone na barra nem janela na tela de ninguém. Só o helper de dentro do `.app` rodou, com `--island-probe`, fora da tela. Sem mic: a voz e as palavras são inventadas.
 
 **Sala limpa:** quem construiu não abriu o código do Atoll.

@@ -1,5 +1,7 @@
 # A ilha em repouso: nada à vista (T3070, spec #1957, harry #3068)
 
+> **Os vídeos `-glass` desta pasta estão errados: saíram de um cinza opaco.** Desde o T2441, a captura da sondagem pegava cada janela sozinha, e assim o vidro não via o fundo (lead #3651, corrigido em `d751c5c5`). O app não tinha o defeito. Os vídeos com o vidro certo estão em [`../S1957/`](../S1957/README.md).
+
 Em repouso, a ilha não mostra nada: sem ponto e sem asa, e o notch fica como o do sistema. O hover no próprio notch espia e abre a ilha, com os mesmos tempos de antes. Sem notch, a área do hover é uma faixa invisível no alto, no centro, do tamanho da pílula. O ponto só aparece com algo acontecendo (a gravação, em vermelho ou laranja, o ditado ou o Kiwi respondendo) e some quando acaba.
 
 Isso também resolve a asa que podia cobrir o ícone da barra ao lado da câmera (#2614): a asa não existe mais.

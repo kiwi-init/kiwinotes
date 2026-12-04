@@ -1,5 +1,7 @@
 # O Kiwi na ilha, nas duas formas (T2441, spec #1957, fase 2, parte C)
 
+> **Os vídeos `-glass` desta pasta estão errados: saíram de um cinza opaco.** Desde o T2441, a captura da sondagem pegava cada janela sozinha, e assim o vidro não via o fundo (lead #3651, corrigido em `d751c5c5`). O app não tinha o defeito. Os vídeos com o vidro certo estão em [`../S1957/`](../S1957/README.md).
+
 Esta é a ilha **do app**: o `Island` do helper e o gato de verdade, que é a página do `dist/catoverlay` feita pelo Vite. Os vídeos saem do `kiwi-helper --island-probe --cat-page` (o `scripts/island-check.ts --video … --video-only kiwi`), com tudo fora da tela:
 - o ponteiro é simulado;
 - o agente é de mentira, e o pedido, o andamento e a resposta são inventados;
