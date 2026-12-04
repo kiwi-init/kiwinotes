@@ -125,9 +125,65 @@ enum IslandDictationProbe {
                   && island.state.shape.width == IslandLayout.shape(rig.screen, stage: .rest, activity: d.overlay.island.layout(notch: rig.screen.notch).size).width)
             d.cancel()
             try? await Task.sleep(for: .milliseconds(300))
+
+            // "Reduce motion", by what is seen: the drop's top edge, frame by frame, as it comes out. With the springs it
+            // starts behind the island and slides down (the control proves the measure sees it); reduced, it only fades in
+            // its place.
+            let final = dropRest(rig).minY
+            let springs = await dropTops(rig, d, reduceMotion: false)
+            // It moves: it comes from behind the island and settles with the bounce of the spring.
+            check("\(tag).drop-slides-control", (springs.max() ?? 0) - (springs.min() ?? 0) >= 4, springs.map { Int($0) })
+            let reduced = await dropTops(rig, d, reduceMotion: true)
+            check("\(tag).reduce-motion-drop-in-place", !reduced.isEmpty && reduced.allSatisfy { abs($0 - final) <= 2 }, reduced.map { Int($0) })
             rig.close()
         }
         return (ok, rows)
+    }
+
+    /// Where the drop sits at the end, under the island's shape for a dictation in form B (with the room it asks for).
+    private static func dropRest(_ rig: Rig) -> CGRect {
+        var s = IslandDictationState()
+        s.set(.listening, message: nil)
+        let l = IslandDictation.layout(s, style: .drop, notch: rig.screen.notch)
+        let shape = IslandLayout.shape(rig.screen, stage: .rest, activity: l.size)
+        return l.drop?.frame(under: shape, screen: rig.screen) ?? .null
+    }
+
+    /// The top edge of the drop, in points from the top of the window, in each frame of the first 0,6 s of a dictation in
+    /// form B. Measured in a column of the pill's body, below the island: the first row at 60 % of the column's most
+    /// opaque pixel (the shadow stays out, and a faint frame of the fade still counts).
+    private static func dropTops(_ rig: Rig, _ d: Driver, reduceMotion: Bool) async -> [CGFloat] {
+        if reduceMotion { setenv("KIWI_REDUCE_MOTION", "1", 1) } else { unsetenv("KIWI_REDUCE_MOTION") }
+        rig.island.refreshAppearance()
+        rig.pointer(inside: false)
+        try? await Task.sleep(for: .milliseconds(300))
+        guard let panel = rig.panel else { return [] }
+        let below = dropRest(rig).minY - IslandDictationDrop.gap + 2
+        d.start(.drop)
+        var tops: [CGFloat] = []
+        let start = Date()
+        while Date().timeIntervalSince(start) < 0.6 {
+            if let image = ProbeCapture.composite([panel]) {
+                let px = Pixels(image)
+                let scale = CGFloat(px.w) / IslandLayout.window.width
+                // 50 pt left of the camera: the pill's body, clear of the waves in its middle (they show through it while
+                // it fades in).
+                let x = Int((IslandLayout.window.width / 2 - 50) * scale)
+                // The edge is relative to how opaque the drop is in this frame: while it fades in, the shadow under its
+                // body makes the middle more opaque than the edge, and a fixed cut would read the middle as the top.
+                let rows = Int(below * scale)..<min(px.h, Int((below + 120) * scale))
+                let alpha = rows.map { Int(px.data[($0 * px.w + x) * 4 + 3]) }
+                if let peak = alpha.max(), peak >= 60, let i = alpha.firstIndex(where: { $0 * 10 >= peak * 6 }) {
+                    tops.append((CGFloat(rows.lowerBound + i) / scale).rounded())
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(15))
+        }
+        d.cancel()
+        unsetenv("KIWI_REDUCE_MOTION")
+        rig.island.refreshAppearance()
+        try? await Task.sleep(for: .milliseconds(500))
+        return tops
     }
 
     // MARK: - The CPU

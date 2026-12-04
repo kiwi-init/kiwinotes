@@ -175,6 +175,9 @@ struct IslandDrop: View {
             .animation(IslandStyle.anim(IslandStyle.crescer, reduceMotion: island.reduceMotion), value: drop.width)
             .frame(width: frame.width, height: frame.height)
             .offset(x: frame.minX - (IslandLayout.window.width - frame.width) / 2, y: frame.minY)
+            // "Reduce motion": the island changes shape inside a fade, and the drop would slide along with it. It goes
+            // straight to its place instead.
+            .animation(island.reduceMotion ? nil : IslandStyle.crescer, value: frame.minY)
             .onAppear {
                 guard !island.reduceMotion else { out = true; return }
                 withAnimation(IslandStyle.surgir) { out = true }
