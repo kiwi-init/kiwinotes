@@ -53,10 +53,13 @@ const SCENES: [string, number][] = [
   ["pilula-ouvindo", 10],
   ["pilula-texto-ao-vivo", 10],
   ["pilula-processando", 6],
-  ["reuniao-parada", 2], // T3021: a peça única de vidro gravando, o relógio a cada segundo
-  ["reuniao-trocando", 25], // T3021: o convite e a pílula trocando a cada 0,6 s, a mola da moldura sem parar
-  ["cartao-parado", 2], // T3021
-  ["cartao-trocando", 25], // T3021: a oferta e o pedido do Serviço trocando a cada 0,6 s
+  ["reuniao-parada", 2], // T3021: a peça única de vidro gravando, o relógio a cada segundo; medido +0,3
+  ["cartao-parado", 2], // T3021: medido +0,0
+  // T3021: trocando de forma sem parar (o convite e a pílula, a oferta e o pedido, a cada 0,6 s), a moldura do vidro e o
+  // recorte do conteúdo mudam de tamanho a cada quadro da mola, como no "Ver mais" do balão. Medido +29,0 e +24,5
+  // (mediana de 3, release). Na reunião de verdade, isso dura ~0,5 s por troca, umas poucas vezes por reunião.
+  ["reuniao-trocando", 35],
+  ["cartao-trocando", 35],
   ["balao-parado", 1.5],
   ["balao-ver-mais", 25], // medido +15 a +19 em 4 rodadas (T1298): o lado com vidro varia 25–28 %
 ];
