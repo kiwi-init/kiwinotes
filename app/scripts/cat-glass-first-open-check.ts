@@ -9,8 +9,9 @@
 // hoc). O comportamento novo vem a partir do SDK 26.2: com 26.0 e 26.1, o defeito some também (medido no T1965); o
 // padrão é o 26.5, o da v2026.12.3. Depois, o roteiro abre o balão do zero várias vezes pelo
 // `kiwi-helper --glass-probe --opens` (o `CatOverlay` e a página de verdade, fora de todas as telas, sem forçar o vidro,
-// sem mic e nada na tela de ninguém). Cada abertura tem de sair com a página e o vidro nativo no vidro. Sem a correção,
-// as aberturas caem todas.
+// sem mic e nada na tela de ninguém). Enquanto a página carrega, a sonda troca a língua e a cor (a URL leva as de antes),
+// como quando a pessoa muda nos Ajustes. Cada abertura tem de sair com a página e o vidro nativo no vidro, e com a
+// língua e a cor novas: as três iam no `didFinish` e se perdiam. Sem a correção, as aberturas caem todas.
 //
 // Máquina compartilhada: pegue `kiwi lock bench --ttl 10m` antes (AGENTS.md). ~30 s com 10 aberturas.
 //
@@ -79,8 +80,10 @@ try {
   } else {
     const opens = res.opens ?? [];
     const bad = opens.filter((o) => o.ok !== true);
-    for (const o of bad) console.log(`  abertura ${o.abertura} (${o.tema}): página no vidro ${o.paginaNoVidro}, vidro nativo ${o.vidroNativo}${o.erro ? `, ${o.erro}` : ""}`);
-    console.log(`${opens.length - bad.length} de ${OPENS} aberturas com o balão no vidro`);
+    for (const o of bad) {
+      console.log(`  abertura ${o.abertura} (${o.tema}): página no vidro ${o.paginaNoVidro}, vidro nativo ${o.vidroNativo}, língua ${o.lingua}, cor ${o.cor}${o.erro ? `, ${o.erro}` : ""}`);
+    }
+    console.log(`${opens.length - bad.length} de ${OPENS} aberturas com o balão no vidro e a língua e a cor trocadas no carregamento`);
     failed = r.status !== 0 || opens.length !== OPENS || bad.length > 0;
     if (failed && !bad.length) console.log(`exit ${r.status}: ${(r.stderr ?? "").slice(-400)}`);
   }

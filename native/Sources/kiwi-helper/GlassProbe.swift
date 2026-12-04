@@ -18,8 +18,8 @@ import SwiftUI
 /// saiu do vidro (`data-glass`) e que o vidro nativo sumiu. Uma linha JSON no fim; sai com 1 se algo falhar.
 ///
 /// `--opens <n>` (T1965): a 1ª abertura do balão, `n` vezes, cada uma do zero (um `CatOverlay` novo, a página de
-/// verdade), sem forçar o vidro: como no app, que carrega a página e só depois a mostra. Cada abertura tem de sair com a
-/// página e o vidro nativo no vidro. A falha é intermitente (o `set({glass})` antes de a página existir), por isso várias.
+/// verdade), sem forçar o vidro: como no app, que carrega a página e só depois a mostra. Enquanto ela carrega, a língua e
+/// a cor mudam. Cada abertura tem de sair com a página e o vidro nativo no vidro, e com a língua e a cor novas. A falha é intermitente (o `set({glass})` antes de a página existir), por isso várias.
 ///
 /// `--cpu <s>`: a CPU do helper (o processo todo) e a da página do gato (o `WebContent` dela), com o vidro da regra de
 /// agora (`KIWI_GLASS=off` desliga): cada cena por `s` segundos. Quem roda repete e tira a mediana.
@@ -98,16 +98,30 @@ enum GlassProbe {
         return ok
     }
 
+    /// A paleta que o `--opens` troca durante o carregamento: nem a padrão nem a da URL.
+    static let loadingColor = "ambar-solar"
+
     /// `--opens`: cada abertura do zero, alternando o tema; uma linha por abertura.
     private static func opens(_ o: Options) async -> (rows: [[String: Any]], ok: Bool) {
         var rows: [[String: Any]] = []
         var ok = true
         for i in 0..<o.opens {
             let dark = i % 2 == 1
-            let stage = await Stage.open(page: o.page, dark: dark, only: ["balao"])
+            // A cor e a língua mudam enquanto a página carrega, como quando a pessoa troca nos Ajustes: a URL leva as de
+            // antes, e só o que o helper manda quando a página fica pronta as corrige (T1965).
+            let before = HelperLocale.code
+            let lang = before == "en" ? "pt" : "en"
+            let stage = await Stage.open(page: o.page, dark: dark, only: ["balao"]) { overlay in
+                HelperLocale.set(lang)
+                _ = overlay.color(Self.loadingColor)
+            }
             var row: [String: Any] = ["abertura": i + 1, "tema": dark ? "escuro" : "claro"]
             if let cat = stage.cat {
                 row.merge(await cat.surface.checks(true) ?? ["ok": false]) { a, _ in a }
+                let page = (try? await cat.overlay.evaluate("return [window.kiwiOverlayStats.lang, window.kiwiOverlayStats.cor]")) as? [String]
+                row["lingua"] = page?.first ?? NSNull()
+                row["cor"] = page?.last ?? NSNull()
+                if page != [lang, Self.loadingColor] { row["ok"] = false }
             } else {
                 row["ok"] = false
                 row["erro"] = "a página do gato não ficou pronta" // i18n-ok: sondagem fora da tela (spec #33), texto inventado que a pessoa nunca vê
@@ -115,6 +129,7 @@ enum GlassProbe {
             if row["ok"] as? Bool != true { ok = false }
             rows.append(row)
             stage.close()
+            HelperLocale.set(before)
         }
         return (rows, ok)
     }
@@ -347,7 +362,7 @@ final class Stage {
     var pill: (state: OverlayViewState, window: NSWindow)?
     var cat: (overlay: CatOverlay, surface: ProbeSurface)?
 
-    static func open(page: String?, dark: Bool, only: Set<String>? = nil) async -> Stage {
+    static func open(page: String?, dark: Bool, only: Set<String>? = nil, whileLoading: ((CatOverlay) -> Void)? = nil) async -> Stage {
         let want = { (name: String) in only?.contains(name) ?? true }
         let stage = Stage()
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
@@ -415,7 +430,7 @@ final class Stage {
         }
 
         // O balão do gato: o CatOverlay de verdade, com a página de verdade.
-        if want("balao"), let page, let cat = await catBubble(page: page, appearance: appearance) {
+        if want("balao"), let page, let cat = await catBubble(page: page, appearance: appearance, whileLoading: whileLoading) {
             stage.cat = cat
             stage.surfaces.append(cat.surface)
         }
@@ -423,13 +438,15 @@ final class Stage {
         return stage
     }
 
-    private static func catBubble(page: String, appearance: NSAppearance?) async -> (overlay: CatOverlay, surface: ProbeSurface)? {
+    private static func catBubble(page: String, appearance: NSAppearance?, whileLoading: ((CatOverlay) -> Void)?) async -> (overlay: CatOverlay, surface: ProbeSurface)? {
         let overlay = CatOverlay()
         overlay.log = { FileHandle.standardError.write(Data("glass-probe: \($0)\n".utf8)) }
         if let error = overlay.load(dir: page) {
             FileHandle.standardError.write(Data("glass-probe: a página do gato: \(error)\n".utf8)) // i18n-ok: sondagem fora da tela (spec #33), texto inventado que a pessoa nunca vê
             return nil
         }
+        // O que o app muda enquanto a página carrega (a cor, a língua): a URL já foi com o de antes.
+        whileLoading?(overlay)
         var ready = false
         for _ in 0..<200 {
             if (try? await overlay.evaluate("return window.kiwiCatReady === true")) as? Bool == true { ready = true; break }
