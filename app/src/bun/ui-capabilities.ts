@@ -908,6 +908,10 @@ export function uiCapabilities(deps: CapabilityDeps,
           // Os sons de início e de fim (1.32.0, T5833): o helper recebe no `config.set`.
           if (typeof value !== "boolean") throw bad("cues must be true or false");
           patch.cues = value;
+        } else if (key === "liveText") {
+          // O texto ao vivo na pílula (1.125.0, spec #71): o helper recebe no `config.set`, a partir do próximo ditado.
+          if (typeof value !== "boolean") throw bad("liveText must be true or false");
+          patch.liveText = value;
         } else if (key === "preciseDictation") {
           // O modo preciso do ditado (1.38.0, T6602): ligar baixa o Whisper small, desligar apaga.
           if (typeof value !== "boolean") throw bad("preciseDictation must be true or false");

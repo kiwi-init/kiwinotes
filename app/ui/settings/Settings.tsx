@@ -17,6 +17,7 @@ import { AgentActivitySection } from "./AgentActivity.tsx";
 import { AgentMeetingsSection } from "./AgentMeetings.tsx";
 import { AppearanceSection, AppearanceTextSection } from "./Appearance.tsx";
 import { CuesRow } from "./CuesRow.tsx";
+import { LiveTextRow } from "./LiveTextRow.tsx";
 import { TrayIconSection } from "./TrayIconSection.tsx";
 import { LanguageSection } from "./LanguageSection.tsx";
 import { LoginItemSection } from "./LoginItemSection.tsx";
@@ -45,6 +46,7 @@ function TranscriptionSection() {
     <Section title={t("transcription.section")}>
       <MicrophoneRow />
       <CuesRow />
+      <LiveTextRow />
       <PreciseRow />
       <Row label={t("transcription.language")} hint={t("transcription.language.hint")}>
         <Segmented

@@ -5,7 +5,7 @@ import path from "node:path";
 import { DictionaryStore } from "../store/dictionary.ts";
 import { SnippetStore } from "../store/snippets.ts";
 import { DEFAULT_SETTINGS, SettingsStore } from "../store/settings.ts";
-import { helperLogLine, loadLists, shortcutsConfig } from "./session.ts";
+import { dictationConfig, helperLogLine, loadLists, shortcutsConfig } from "./session.ts";
 import { tempDir } from "../../test/tmp.ts";
 
 let dir = "";
@@ -61,5 +61,15 @@ describe("shortcutsConfig (T5349)", () => {
     expect(config.shortcuts?.dictation).toBe("rightOption");
     // Os do app (a paleta…) não vão: o helper não os vê.
     expect(Object.keys(config.shortcuts ?? {})).not.toContain("palette");
+  });
+});
+
+describe("dictationConfig (spec #71)", () => {
+  test("o texto ao vivo vai ao helper no config.set, ligado por padrão; desligado e salvo, vai false", async () => {
+    dir = tempDir("kiwi-session-");
+    expect(dictationConfig(DEFAULT_SETTINGS)).toMatchObject({ type: "config.set", cues: true, liveText: true });
+    await new SettingsStore(dir).save({ liveText: false });
+    const config = dictationConfig(await new SettingsStore(dir).load());
+    expect(config).toMatchObject({ liveText: false, cues: true, meetingSuggest: DEFAULT_SETTINGS.meetings.suggest });
   });
 });

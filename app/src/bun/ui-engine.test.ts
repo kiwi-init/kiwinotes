@@ -108,7 +108,7 @@ const notesStub = {
 function fakeDeps() {
   const calls: string[] = [];
   const copied: string[] = [];
-  const settings: AppSettings = { shortcuts: { ...DEFAULT_SHORTCUTS }, notesShortcut: "control+option+n", pinned: [], appearance: { ...DEFAULT_APPEARANCE }, templatesFolder: "Modelos", dailyFolder: "Diário", attachmentsFolder: "Anexos", ocr: true, semanticSearch: true, checkUpdates: true, startWithoutWindow: false, trayIcon: "waves", language: "auto", savedSearches: [], microphone: "auto", showExtensions: false, cues: true, preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, googleTtsVoice: "Aoede", meetings: { ...DEFAULT_MEETING_SETTINGS }, noteWidth: 760, agent: DEFAULT_AGENT_SETTINGS, kiwicat: { show: true, overlay: true, cor: "prisma-original", posicao: "center", tamanho: 1, voz: "en-a" }, firstRun: "done" };
+  const settings: AppSettings = { shortcuts: { ...DEFAULT_SHORTCUTS }, notesShortcut: "control+option+n", pinned: [], appearance: { ...DEFAULT_APPEARANCE }, templatesFolder: "Modelos", dailyFolder: "Diário", attachmentsFolder: "Anexos", ocr: true, semanticSearch: true, checkUpdates: true, startWithoutWindow: false, trayIcon: "waves", language: "auto", savedSearches: [], microphone: "auto", showExtensions: false, cues: true, liveText: true, preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, googleTtsVoice: "Aoede", meetings: { ...DEFAULT_MEETING_SETTINGS }, noteWidth: 760, agent: DEFAULT_AGENT_SETTINGS, kiwicat: { show: true, overlay: true, cor: "prisma-original", posicao: "center", tamanho: 1, voz: "en-a" }, firstRun: "done" };
   let t = 0;
   return {
     calls,
@@ -423,6 +423,16 @@ describe("contrato 1.0.0 (T1192)", () => {
     expect(await directInvoke(caps, "settings.set", { startWithoutWindow: true })).toMatchObject({ ok: true, value: { startWithoutWindow: true } });
     expect(await directInvoke(caps, "settings.get", {})).toMatchObject({ ok: true, value: { startWithoutWindow: true } });
     expect(await directInvoke(caps, "settings.set", { startWithoutWindow: false })).toMatchObject({ ok: true, value: { startWithoutWindow: false } });
+  });
+
+  test("settings: o texto ao vivo na pílula, só true ou false, ligado por padrão (spec #71)", async () => {
+    const f = fakeDeps();
+    const caps = uiCapabilities(f.deps);
+    expect(await directInvoke(caps, "settings.get", {})).toMatchObject({ ok: true, value: { liveText: true } });
+    for (const bad of ["false", 0, null, {}]) expect(await directInvoke(caps, "settings.set", { liveText: bad })).toMatchObject({ ok: false, code: "E_BAD_ARGS" });
+    expect(await directInvoke(caps, "settings.get", {})).toMatchObject({ ok: true, value: { liveText: true } });
+    expect(await directInvoke(caps, "settings.set", { liveText: false })).toMatchObject({ ok: true, value: { liveText: false } });
+    expect(await directInvoke(caps, "settings.get", {})).toMatchObject({ ok: true, value: { liveText: false } });
   });
 
   test("settings: o ícone da barra de menus, só um da lista, e o settingsChanged leva a troca ao main (T37021)", async () => {

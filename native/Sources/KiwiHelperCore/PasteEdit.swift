@@ -8,6 +8,12 @@ public struct PastedRegion: Equatable, Sendable {
     public let pasted: String
     public let suffix: String
 
+    public init(prefix: String, pasted: String, suffix: String) {
+        self.prefix = prefix
+        self.pasted = pasted
+        self.suffix = suffix
+    }
+
     /// The field before and right after the ⌘V. The paste is where the two first differ; it must be exactly the
     /// pasted text (a leading space Kiwi added counts).
     public static func locate(before: String, after: String, pasted: String) -> PastedRegion? {
@@ -63,17 +69,30 @@ public enum PasteEditStart: Equatable, Sendable {
 }
 
 /// When to report an edit: once it has stopped changing for a moment, inside a short window after the paste.
+///
+/// Spec #71: the card comes up less than 0.5 s after the person stops typing. The loop ticks every `tick`, but only
+/// reads the field (Accessibility, the costly part) every `tick` while the person types or clicks, or the stretch
+/// changed a moment ago; otherwise every `idleInterval`, as before. Between reads, only the last key or click is
+/// checked (no Accessibility). The last key, the read that sees it (≤ 0.1 s) and the settle (0.3 s): ≤ 0.4 s.
 public enum PasteEditWatch {
     /// How long after the paste an edit still counts as correcting it.
     public static let window: TimeInterval = 20
-    /// How often the field is read.
-    public static let interval: TimeInterval = 0.7
+    /// The loop's step, and how often the field is read while the person types or the stretch just changed.
+    public static let tick: TimeInterval = 0.1
+    /// How often the field is read when nothing is happening (the old pace, so an idle watch costs the same).
+    public static let idleInterval: TimeInterval = 0.7
+    /// A key or click less than this ago, or a change of the stretch, reads the field at every `tick`.
+    public static let hotFor: TimeInterval = 1
     /// The edit is reported after it stayed the same this long (the person stopped typing).
-    public static let settle: TimeInterval = 1.5
+    public static let settle: TimeInterval = 0.3
 }
 
 /// L23 and issue #1: the decision of the watch after a paste, one field read at a time, so a test can drive it with
-/// fake reads. `wait` keeps reading; `report` sends the edited stretch; `stop` ends with nothing and says why.
+/// fake reads. `wait` keeps reading; `report` sends the edited stretch and keeps reading; `stop` ends and says why.
+///
+/// Spec #71: every version of the stretch that settles is reported, once, and the watch goes on. Before, it ended at the
+/// first report: a pause in the middle of a correction ("Kl", then "io") sent the half-typed word, which the app refuses
+/// (`different`, `words`), and the finished one never came. A second correction of the same word updates the card.
 public struct PasteEditWatcher {
     /// One read of the focused field: its element and text, or nothing (no focused text field).
     public enum Read: Equatable, Sendable {
@@ -83,8 +102,11 @@ public struct PasteEditWatcher {
 
     public enum Step: Equatable, Sendable {
         case wait
+        /// A version of the stretch that settled; the watch goes on.
         case report(String)
-        /// Why it ended without an edit: `superseded` (a new paste), `focus_left`, `element_changed`, `unreadable`,
+        /// The last version, not reported yet, as the watch ends (the field was left or sent): report it, then stop.
+        case reportThenStop(String, reason: String)
+        /// Why it ended: `superseded` (a new paste), `focus_left`, `element_changed`, `unreadable`,
         /// `around_changed` (the text before or after the paste changed), `emptied` (the stretch was cleared, as when
         /// a message is sent), `window` (the time ran out).
         case stop(String)
@@ -95,9 +117,13 @@ public struct PasteEditWatcher {
     public private(set) var reads = 0
     /// How many different versions of the stretch were seen, the original included only once.
     public private(set) var changes = 0
+    /// How many versions were reported.
+    public private(set) var reports = 0
     private var last: String?
     private var changedAt: TimeInterval
     private var stable = 0
+    /// Whether `last` was already reported.
+    private var reportedLast = false
 
     public init(region: PastedRegion, element: Int, start: TimeInterval) {
         self.region = region
@@ -120,17 +146,75 @@ public struct PasteEditWatcher {
             last = edited
             changedAt = now
             stable = 1
+            reportedLast = false
             return .wait
         }
         stable += 1
-        if let edited, now - changedAt >= PasteEditWatch.settle { return .report(edited) }
+        if let edited, !reportedLast, now - changedAt >= PasteEditWatch.settle {
+            reportedLast = true
+            reports += 1
+            return .report(edited)
+        }
         return .wait
     }
 
-    /// The watch ended (the window ran out, or a read ended it): the stretch as it last read, if an edit was seen in
-    /// two reads in a row, or the reason.
-    public func end(_ reason: String) -> Step {
-        if let last, stable >= 2 { return .report(last) }
+    /// Whether the loop reads the field at this tick: at every tick with a key or click less than `hotFor` ago
+    /// (`sinceInput`) or a change of the stretch that recent; otherwise once `idleInterval` passed since `lastRead`.
+    public func wantsRead(at now: TimeInterval, lastRead: TimeInterval, sinceInput: TimeInterval) -> Bool {
+        if sinceInput < PasteEditWatch.hotFor || (changes > 0 && now - changedAt < PasteEditWatch.hotFor) { return true }
+        return now - lastRead >= PasteEditWatch.idleInterval - PasteEditWatch.tick / 2
+    }
+
+    /// The watch ended (the window ran out, or a read ended it): the stretch as it last read, if it wasn't reported yet
+    /// and was seen in two reads in a row, or the reason.
+    public mutating func end(_ reason: String) -> Step {
+        if let last, stable >= 2, !reportedLast {
+            reportedLast = true
+            reports += 1
+            return .reportThenStop(last, reason: reason)
+        }
         return .stop(reason)
+    }
+}
+
+extension PasteEditWatcher {
+    /// The watch loop after a paste (spec #71), with the clock, the sleep, the field and the last key or click given, so
+    /// `swift test` drives it with a fake clock. Reads until the window runs out or a read ends it; `report` gets each
+    /// settled version (the watch goes on), `ended` the reason once it stops. Returns the watcher, for the counts.
+    @discardableResult
+    public static func run(
+        region: PastedRegion, element: Int,
+        clock: () -> TimeInterval, sleep: (TimeInterval) -> Void,
+        read: () -> Read, sinceInput: () -> TimeInterval, current: () -> Bool,
+        report: (String, PasteEditWatcher) -> Void, ended: (String, PasteEditWatcher) -> Void
+    ) -> PasteEditWatcher {
+        let start = clock()
+        var watcher = PasteEditWatcher(region: region, element: element, start: start)
+        func last(_ step: Step) -> PasteEditWatcher {
+            switch step {
+            case let .reportThenStop(edited, reason):
+                report(edited, watcher)
+                ended(reason, watcher)
+            case let .stop(reason):
+                ended(reason, watcher)
+            case .wait, .report: break
+            }
+            return watcher
+        }
+        var lastRead = start
+        while clock() - start < PasteEditWatch.window {
+            sleep(PasteEditWatch.tick)
+            let now = clock()
+            guard watcher.wantsRead(at: now, lastRead: lastRead, sinceInput: sinceInput()) else { continue }
+            lastRead = now
+            let isCurrent = current()
+            let step = watcher.read(isCurrent ? read() : .none, at: clock(), current: isCurrent)
+            switch step {
+            case .wait: continue
+            case let .report(edited): report(edited, watcher)
+            case .reportThenStop, .stop: return last(step)
+            }
+        }
+        return last(watcher.end("window"))
     }
 }

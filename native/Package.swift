@@ -9,6 +9,8 @@ let package = Package(
     products: [
         .executable(name: "kiwi-helper", targets: ["kiwi-helper"]),
         .executable(name: "kiwi-ipc-probe", targets: ["kiwi-ipc-probe"]),
+        // O app do Serviço "Adicionar ao dicionário do Kiwi" (spec #71 B, T601), em Contents/Helpers/ do .app.
+        .executable(name: "kiwi-service", targets: ["kiwi-service"]),
         // For spikes/stt-bench (in commit 2d5493a2; see docs/arquivo.md), which reruns the transcript's post-processing on its results (T51).
         .library(name: "KiwiHelperCore", targets: ["KiwiHelperCore"]),
         // The same Whisper runtime as the helper's precise mode, for spikes/stt-bench (T6602; in commit 2d5493a2).
@@ -65,6 +67,8 @@ let package = Package(
                               "-Xlinker", "Sources/kiwi-helper/Info.plist"]),
             ]
         ),
+        // The Service app (spec #71 B, T601): only KiwiHelperCore, no audio, no FluidAudio, no permission.
+        .executableTarget(name: "kiwi-service", dependencies: ["KiwiHelperCore"]),
         // Dev tool that plays the Bun side: listens on the socket, starts kiwi-helper, prints what arrives.
         .executableTarget(name: "kiwi-ipc-probe", dependencies: ["KiwiHelperCore"]),
         .testTarget(name: "KiwiHelperCoreTests", dependencies: ["KiwiHelperCore"]),

@@ -184,6 +184,9 @@ jobs:
           KIWI_VERSION: ${{ steps.feed.outputs.version }}
           # O Markdown no "Abrir com" do Finder (spec #1141, T1337): só o release declara (app-plist.ts).
           KIWI_DOCTYPES: "1"
+          # O Serviço "Adicionar ao dicionário do Kiwi" (spec #71 B, T601): só o release declara o NSServices. Um build de
+          # dev ou de worktree ficaria registrado sozinho, pelo Spotlight, na sessão de quem usa o Mac (lead #655).
+          KIWI_SERVICES: "1"
         run: |
           echo "update feed: ${KIWI_UPDATE_URL:-(none)}, version: ${KIWI_VERSION:-(package.json)}"
           bun run build

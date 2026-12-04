@@ -404,6 +404,9 @@ export type { NoteModel };
 // 1.124.0 (T543, spec #33): o vidro dos balões do hub. O `app.glass` novo diz se o helper usa o vidro (`on`: macOS 26
 //   e o "Reduzir transparência" desligado; sem o helper, `false`), e o evento `app.glassChanged` avisa a troca. Com ele,
 //   o hub põe o vidro de CSS nos balões; sem ele, o balão de hoje. Só acréscimo.
+// 1.125.0 (T255, spec #71): "Mostrar o texto enquanto eu falo", o `liveText` nas settings (ligado por padrão). O helper
+//   recebe no `config.set {liveText}` e, desligado, não decodifica durante a fala; vale a partir do próximo ditado. Só
+//   acréscimo.
 // 1.126.0 (T1338, spec #1141 B): "Abrir .md no Kiwi Notes". O `app.mdDefault` novo diz se o Kiwi é o app padrão de
 //   `.md` e `.markdown` (`on`, `off`, `unavailable` no build que não declara o tipo) e o nome do app que abre hoje, e o
 //   `app.setMdDefault {on}` liga (guarda o app de antes) ou desliga (devolve o de antes, ou o TextEdit), só no clique da

@@ -6,8 +6,8 @@ import SwiftUI
 /// A prova do vidro ligado e desligado (spec #33, T1298), sem mic, sem atalho, sem diálogo e nada na tela de ninguém:
 /// `kiwi-helper --glass-probe <pasta> --page <dist/catoverlay> [--shots] [--cpu <s>]`.
 ///
-/// As superfícies de verdade (a pílula, o cartão do dicionário, o painel da reunião e o balão do gato com a página de
-/// verdade) em janelas fora de todas as telas, com uma janela de fundo logo atrás. Os prints são das duas janelas
+/// As superfícies de verdade (a pílula, o cartão do dicionário e o do Serviço, o painel da reunião e o balão do gato com
+/// a página de verdade) em janelas fora de todas as telas, com uma janela de fundo logo atrás. Os prints são das duas janelas
 /// juntas (só janelas do próprio processo: sem a permissão de Gravação de Tela).
 ///
 /// `--shots`: em cada tema, as superfícies com o vidro; depois o "Reduzir transparência" ligado **com elas abertas**
@@ -355,6 +355,16 @@ final class Stage {
             let learnWindow = host(LearnView(state: learn), LearnView.panelSize)
             learn.visible = true
             stage.surfaces.append(ProbeSurface(name: "dicionario", window: learnWindow) { learn.cardFrame })
+        }
+
+        // O cartão do Serviço (spec #71 B, #980): "Cilo →" e o campo, no vidro também.
+        if want("servico") {
+            let ask = LearnViewState()
+            ask.ask = LearnAsk(word: "Cilo", prefill: "SILO")
+            ask.text = "SILO"
+            let askWindow = host(LearnView(state: ask), LearnView.panelSize)
+            ask.visible = true
+            stage.surfaces.append(ProbeSurface(name: "servico", window: askWindow) { ask.cardFrame })
         }
 
         // O painel da reunião gravando.

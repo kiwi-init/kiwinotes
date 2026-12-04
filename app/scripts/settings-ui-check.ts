@@ -36,7 +36,7 @@ const server = Bun.serve({
  */
 function fakeEngine(mode: "ok" | "old" | "failing") {
   const shortcuts = { dictation: "fn", cancel: "escape", pasteLast: "control+option+v", notes: "control+option+n", palette: "command+k", newNote: "command+n", dailyNote: "shift+command+d", meeting: "control+option+r", meetingPause: "control+option+m" };
-  let settings: Record<string, unknown> = { shortcuts, notesShortcut: shortcuts.notes, cues: true };
+  let settings: Record<string, unknown> = { shortcuts, notesShortcut: shortcuts.notes, cues: true, liveText: true };
   const calls: unknown[] = [];
   const listeners: ((s: unknown) => void)[] = [];
   const caps: Record<string, (args: any) => unknown> = {
@@ -113,7 +113,7 @@ type Topic = "dictation" | "notes" | "meetings";
 /** O assunto e a aba de Ajustes de cada linha que o roteiro usa (spec #11966; as abas, spec #31754). */
 const TOPIC: Record<string, [Topic, string]> = {
   Ditar: ["dictation", "shortcuts"], "Cancelar a gravação": ["dictation", "shortcuts"], "Colar o último ditado": ["dictation", "shortcuts"],
-  "Som ao começar e terminar": ["dictation", "transcription"],
+  "Som ao começar e terminar": ["dictation", "transcription"], "Mostrar o texto enquanto eu falo": ["dictation", "transcription"],
   "Abrir as Notas": ["notes", "shortcuts"], "Paleta de comandos": ["notes", "shortcuts"], "Nova nota": ["notes", "shortcuts"], "Nota do dia": ["notes", "shortcuts"],
   "Gravar e parar a reunião": ["meetings", "shortcuts"], "Pausar meu mic": ["meetings", "shortcuts"],
 };
@@ -282,6 +282,18 @@ await step("T5833: o som ao começar e terminar vem ligado, e desligar grava cue
   if ((await sw.getAttribute("aria-checked")) !== "true") throw new Error("devia vir ligado");
   await sw.click();
   await page.waitForFunction(() => JSON.stringify((window as any).__calls.at(-1)) === '{"cues":false}');
+});
+
+await step("spec #71: mostrar o texto enquanto eu falo vem ligado, e desligar grava liveText: false", async () => {
+  await show(page, "Mostrar o texto enquanto eu falo");
+  const liveRow = row(page, "Mostrar o texto enquanto eu falo");
+  await liveRow.waitFor();
+  if (shots) await liveRow.locator("xpath=..").screenshot({ path: join(shots, "07b-texto-ao-vivo.png") });
+  const sw = liveRow.getByRole("switch");
+  if ((await sw.getAttribute("aria-checked")) !== "true") throw new Error("devia vir ligado");
+  await sw.click();
+  await page.waitForFunction(() => JSON.stringify((window as any).__calls.at(-1)) === '{"liveText":false}');
+  if ((await sw.getAttribute("aria-checked")) !== "false") throw new Error("devia ficar desligado");
 });
 
 await step("sem erro nem violação de CSP no caminho todo", async () => {
