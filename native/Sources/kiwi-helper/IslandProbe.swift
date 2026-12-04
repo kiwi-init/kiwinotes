@@ -183,7 +183,15 @@ enum IslandProbe {
                 Step(at: 3.75) { $0.catShow("acordou") },
                 Step(at: 4.0) { $0.catState("thinking") },
                 Step(at: 5.0) { $0.catState("agindo"); $0.catBubble(Self.kiwiProgress, progress: true, heard: "“\(question)”") },
-                Step(at: 6.6) { $0.catState("pronto"); $0.catBubble(Self.kiwiAnswer) },
+                // Na forma A, a nota citada e o [Ligar a pesquisa na web] embaixo da resposta (revisão do T2441, #2850).
+                Step(at: 6.6) {
+                    $0.catState("pronto")
+                    if scene == "kiwi-cresce" {
+                        $0.catBubble(Self.kiwiAnswer, notes: [("Bolo de laranja", "Receitas/Bolo de laranja.md")], web: "off") // i18n-ok: exemplo inventado
+                    } else {
+                        $0.catBubble(Self.kiwiAnswer)
+                    }
+                },
                 Step(at: 8.4) { $0.pointer(inside: true) },
                 Step(at: 9.4) { $0.pointer(inside: false) },
                 Step(at: 9.9) { $0.catHide() },
@@ -378,6 +386,34 @@ enum IslandProbe {
         island.onKiwiHold = { holds.append($0) }
         check("kiwi-route-grow", island.kiwiRoute == .grow, island.kiwiRoute?.rawValue ?? "nil")
 
+        // O teclado (revisão do T2441, #2850): o campo aberto aceita o teclado e liga o monitor do clique; cada saída
+        // desliga os dois. Fora da tela, só o `makeKey()` não acontece.
+        func keyboard(_ open: Bool) -> Bool {
+            island.allowsKeyboard == open && (island.kiwiClickMonitor != nil) == open && (rig.clickOutside != nil) == open
+        }
+        let exits: [(String, @MainActor () -> Void)] = [
+            ("send", { island.kiwi.onSubmit("Oi") }), // i18n-ok: exemplo inventado da sondagem
+            ("esc", { island.kiwi.onCancel() }),
+            ("click-outside", { rig.clickOutside?() }),
+            ("end", { island.endKiwi() }),
+            ("island-off", { island.apply(IslandSettings(on: false, appearance: .black, kiwi: .grow)) }),
+        ]
+        for (name, exit) in exits {
+            island.openKiwiField()
+            let opened = keyboard(true)
+            exit()
+            try? await Task.sleep(for: .milliseconds(50))
+            check("kiwi-keyboard-\(name)", opened && keyboard(false) && !island.kiwi.kiwi.field,
+                  "aberto \(opened), depois allowsKey \(island.allowsKeyboard), monitor \(island.kiwiClickMonitor != nil)")
+            island.endKiwi()
+            if !island.running {
+                island.apply(IslandSettings(on: true, appearance: .black, kiwi: .grow))
+                try? await Task.sleep(for: .milliseconds(400))
+            }
+        }
+        asked.removeAll()
+        try? await Task.sleep(for: .milliseconds(300))
+
         // O campo: cresce na ilha, e o hover não troca a conversa pelos atalhos. Fora da tela, nunca pega o teclado.
         island.openKiwiField()
         try? await Task.sleep(for: .milliseconds(400))
@@ -405,6 +441,33 @@ enum IslandProbe {
         let answered = island.state.shape.height
         check("kiwi-answer-grows-down", answered > thinking + 20, "\(Int(thinking)) → \(Int(answered))")
         check("kiwi-mood-done", island.kiwi.kiwi.mood == .done)
+
+        // As notas citadas e a web na conversa (revisão do T2441, #2850): uma vez cada nota, o clique abre só uma nota
+        // mostrada, pelo mesmo `catOverlay.openPath`, e o [Ligar a pesquisa na web] só com ele à vista.
+        var opened: [String] = []
+        var webs = 0
+        rig.cat?.onOpenPath = { opened.append($0) }
+        rig.cat?.onWebOn = { webs += 1 }
+        let note = "Receitas/Bolo de laranja.md" // i18n-ok: exemplo inventado da sondagem
+        rig.catBubble(kiwiAnswer, notes: [("Bolo de laranja", note), ("Bolo de laranja", note)], web: "off") // i18n-ok: exemplo inventado
+        try? await Task.sleep(for: .milliseconds(400))
+        let withActions = island.state.shape.height
+        let b = island.kiwi.kiwi.bubble
+        check("kiwi-notes-and-web-shown", b?.links == [IslandKiwi.Link(text: "Bolo de laranja", path: note)] && b?.web == .off, // i18n-ok: exemplo
+              "\(b?.links.count ?? -1) notas, web \(b?.web?.rawValue ?? "nil")")
+        island.kiwi.onOpenPath(note)
+        island.kiwi.onOpenPath("Outra pasta/Outra nota.md") // i18n-ok: exemplo inventado da sondagem
+        island.kiwi.onWebOn()
+        check("kiwi-note-opens-only-shown", opened == [note], opened)
+        check("kiwi-web-on", webs == 1, webs)
+        rig.catBubble(kiwiAnswer, web: "on")
+        try? await Task.sleep(for: .milliseconds(300))
+        island.kiwi.onWebOn()
+        island.kiwi.onOpenPath(note)
+        check("kiwi-web-on-only-once", webs == 1 && opened == [note] && island.kiwi.kiwi.bubble?.web == .on, "\(webs) \(opened.count)")
+        rig.catBubble(kiwiAnswer)
+        try? await Task.sleep(for: .milliseconds(400))
+        check("kiwi-actions-row-grows", withActions > island.state.shape.height + 10, "\(Int(withActions)) > \(Int(island.state.shape.height))")
         check("kiwi-fits-the-window", 4 + answered < IslandLayout.window.height - 10, Int(answered))
 
         // A pessoa com a resposta: o app segura a saída enquanto o ponteiro está na conversa.
@@ -414,7 +477,23 @@ enum IslandProbe {
         try? await Task.sleep(for: .milliseconds(100))
         check("kiwi-hold-while-reading", holds == [true, false], holds)
 
-        // A saída: a ilha volta ao ponto.
+        // A saída: a ilha volta ao ponto, e a resposta sai junto com a forma, sem virar o "Pensando…" no caminho (revisão
+        // do T2441, #2850). A conversa que sai é a foto da cena: desenhada antes e depois de o modelo zerar, é a mesma.
+        if let below = island.state.scene?.below {
+            func render() -> Data? {
+                let r = ImageRenderer(content: below.frame(width: IslandKiwiLayout.width, height: 220).environment(\.colorScheme, .dark))
+                r.scale = 2
+                return r.cgImage.flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
+            }
+            let shown = render()
+            let model = island.kiwi.kiwi
+            island.kiwi.kiwi = IslandKiwi()
+            let leaving = render()
+            island.kiwi.kiwi = model
+            check("kiwi-exit-keeps-answer", shown != nil && shown == leaving, "\(shown?.count ?? 0) bytes, igual \(shown == leaving)")
+        } else {
+            check("kiwi-exit-keeps-answer", false, "sem a conversa")
+        }
         rig.catHide()
         try? await Task.sleep(for: .milliseconds(600))
         check("kiwi-hide-back-to-dot", island.state.scene == nil && !island.kiwiShown)
@@ -545,8 +624,16 @@ final class IslandProbeRig {
             back.order(.below, relativeTo: panel.windowNumber)
         }
         // O gato do app, ligado à ilha como no Helper. Na forma B, com a página do gato pequeno.
+        // O monitor do clique de mentira: o clique de quem usa o Mac não fecha o campo da sondagem (T2441, #2850).
+        island.watchClicks = { [weak rig] fn in
+            rig?.clickOutside = fn
+            return NSObject()
+        }
+        island.unwatchClicks = { [weak rig] _ in rig?.clickOutside = nil }
         let cat = CatOverlay()
         cat.island = island
+        island.onKiwiOpenPath = { [weak cat] path in cat?.islandOpenPath(path) }
+        island.onKiwiWebOn = { [weak cat] in cat?.islandWebOn() }
         // Nunca na tela de verdade (o probe roda com a pessoa usando o Mac): sem a ilha, o gato não aparece, e a sondagem falha.
         cat.refuseRealScreen = { IslandProbe.catOnRealScreen += 1 }
         cat.pointer = { [weak rig] in rig?.simulated ?? .zero }
@@ -568,13 +655,24 @@ final class IslandProbeRig {
         return rig
     }
 
+    /// O clique em outro app, como o monitor de mentira o recebeu (nil: o monitor está desligado).
+    var clickOutside: (@MainActor () -> Void)?
+
     // Os comandos do gato, como o app os manda (`catOverlay.*`).
     func catShow(_ estado: String) { cat?.show(estado: estado, fadeMs: 180) }
     func catState(_ estado: String) { cat?.state(estado: estado) }
-    func catBubble(_ text: String?, progress: Bool = false, heard: String? = nil) {
-        cat?.bubble(text: text, error: false, progress: progress, heard: heard)
+    func catBubble(_ text: String?, progress: Bool = false, heard: String? = nil, notes: [(String, String)] = [], web: String? = nil) {
+        // As notas citadas, como o app as manda: o trecho do texto (`from`/`to`, em UTF-16) e o caminho relativo.
+        let utf16 = Array((text ?? "").utf16)
+        let links: [[String: Any]] = notes.map { note in
+            let needle = Array(note.0.utf16)
+            let from = utf16.indices.first { utf16[$0...].starts(with: needle) } ?? 0
+            return ["text": note.0, "path": note.1, "kind": "note", "from": from, "to": from + needle.count]
+        }
+        cat?.bubble(text: text, error: false, links: links.isEmpty ? nil : links, progress: progress, heard: heard, web: web)
     }
     func catHide() { cat?.hide(fadeMs: 160) }
+
     /// O ponteiro em cima do gato: o balão dele aparece (o balão no mouse, spec #32534).
     func pointerOnCat() {
         guard let r = cat?.probeCatRect else { return }

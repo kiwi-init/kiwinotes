@@ -154,6 +154,40 @@
         }
       }
     },
+    "island.kiwi.webOn": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on web search"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ligar a pesquisa na web"
+          }
+        }
+      }
+    },
+    "island.kiwi.webTurnedOn": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Web search is on. Ask again."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pesquisa na web ligada. Peça de novo."
+          }
+        }
+      }
+    },
     "island.kiwi.working": {
       "extractionState": "manual",
       "localizations": {

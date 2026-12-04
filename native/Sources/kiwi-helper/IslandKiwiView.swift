@@ -17,6 +17,8 @@ final class IslandKiwiState: ObservableObject {
     var onSubmit: (String) -> Void = { _ in }
     var onCancel: () -> Void = {}
     var onClose: () -> Void = {}
+    var onOpenPath: (String) -> Void = { _ in }
+    var onWebOn: () -> Void = {}
 }
 
 @MainActor
@@ -47,7 +49,9 @@ enum IslandKiwiScene {
             scene.left = AnyView(HStack(spacing: 8) { dot; progress }.accessibilityElement(children: .ignore).accessibilityLabel(label))
         }
         if scene.size.below > 0 {
-            let view = AnyView(IslandKiwiConversation(model: k, answer: min(answer, IslandKiwiLayout.answerMax)))
+            // A conversa desenha a foto desta cena, não o modelo vivo: na saída, a cena que sai fica como estava (o pedido e
+            // a resposta), mesmo com o modelo já zerado para o próximo pedido.
+            let view = AnyView(IslandKiwiConversation(model: k, kiwi: k.kiwi, answer: min(answer, IslandKiwiLayout.answerMax)))
             scene.below = view
             scene.keepsBelowOnHover = true
         }
@@ -92,14 +96,15 @@ private struct IslandKiwiProgress: View {
 }
 
 /// A conversa da forma A, abaixo da câmera: o campo (ou o pedido enviado, com o ✕), e embaixo o pensando, o andamento ou a
-/// resposta, que cresce até o teto e rola.
+/// resposta, que cresce até o teto e rola. `kiwi` é a foto da cena; do modelo, só o texto do campo e as ações.
 private struct IslandKiwiConversation: View {
     @ObservedObject var model: IslandKiwiState
+    let kiwi: IslandKiwi
     let answer: CGFloat
     @FocusState private var focused: Bool
 
     var body: some View {
-        let k = model.kiwi
+        let k = kiwi
         VStack(alignment: .leading, spacing: IslandKiwiLayout.spacing) {
             if k.field {
                 field
@@ -132,6 +137,7 @@ private struct IslandKiwiConversation: View {
                     .scrollIndicators(answer >= IslandKiwiLayout.answerMax ? .automatic : .never)
                     .frame(height: max(answer, IslandKiwiLayout.line))
                     .transition(.blurReplace)
+                    if b.hasActions { actions(b) }
                 }
             } else if !k.field {
                 Text(HelperLocale.text("island.kiwi.thinking")).font(.system(size: 13, weight: .medium))
@@ -167,6 +173,38 @@ private struct IslandKiwiConversation: View {
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.09)))
         .onAppear { focusSoon() }
         .onChange(of: model.focusTick) { focusSoon() }
+    }
+
+    /// As notas citadas (o clique abre a nota, como no balão do gato) e a pesquisa na web.
+    private func actions(_ b: IslandKiwi.Bubble) -> some View {
+        HStack(spacing: 8) {
+            ForEach(b.links.prefix(3), id: \.path) { link in
+                Button { model.onOpenPath(link.path) } label: {
+                    Label(link.text, systemImage: "doc.text").lineLimit(1).truncationMode(.middle)
+                        .padding(.horizontal, 9).frame(height: 22)
+                        .background(Capsule().fill(Color.white.opacity(0.1)))
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: 170, alignment: .leading)
+            }
+            Spacer(minLength: 0)
+            switch b.web {
+            case .off:
+                Button { model.onWebOn() } label: {
+                    Label(HelperLocale.text("island.kiwi.webOn"), systemImage: "globe").lineLimit(1)
+                        .padding(.horizontal, 9).frame(height: 22)
+                        .background(Capsule().fill(IslandStyle.kiwi.opacity(0.22)))
+                }
+                .buttonStyle(.plain)
+            case .on:
+                Text(HelperLocale.text("island.kiwi.webTurnedOn")).lineLimit(1).foregroundStyle(.white.opacity(0.7))
+            case nil:
+                EmptyView()
+            }
+        }
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(.white.opacity(0.9))
+        .frame(height: IslandKiwiLayout.actions)
     }
 
     private var close: some View {

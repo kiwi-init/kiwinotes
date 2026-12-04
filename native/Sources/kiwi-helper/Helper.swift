@@ -525,6 +525,8 @@ final class Helper {
             island.onKiwiFormChange = { cat.islandChanged() }
             island.onKiwiAsk = { [weak self] text in self?.emit("island.ask", ["text": text]) }
             island.onKiwiClose = { [weak self] in self?.emit("catOverlay.close") }
+            island.onKiwiOpenPath = { [weak cat] path in cat?.islandOpenPath(path) }
+            island.onKiwiWebOn = { [weak cat] in cat?.islandWebOn() }
             island.onKiwiHold = { [weak self] held in self?.emit("catOverlay.hold", ["held": held]) }
             island.onShortcut = { [weak self] s in self?.islandShortcut(s) }
             // O Pausar e o Parar, pelo mesmo caminho do atalho e da pílula da reunião (o detector decide).

@@ -31,6 +31,9 @@ final class Island {
     var onKiwiClose: (() -> Void)?
     var onKiwiHold: ((Bool) -> Void)?
     var onKiwiFormChange: (() -> Void)?
+    /// Um clique numa nota citada, e no [Ligar a pesquisa na web], na conversa da ilha (o `CatOverlay` confere e avisa o app).
+    var onKiwiOpenPath: ((String) -> Void)?
+    var onKiwiWebOn: (() -> Void)?
 
     let kiwi = IslandKiwiState()
     /// A conversa está na ilha (o campo, um pedido ou o gato de fora).
@@ -38,7 +41,14 @@ final class Island {
     fileprivate func kiwiShownSet() { kiwiShown = true }
     var kiwiHeld = false
     var kiwiPending: Timer?
-    var kiwiClickMonitor: Any?
+    /// O monitor do clique em outro app, só com o campo aberto (ele fecha o campo).
+    private(set) var kiwiClickMonitor: Any?
+    /// Como o monitor do clique é ligado e desligado. A sondagem troca pelos de mentira: o clique de quem usa o Mac em
+    /// outro app não fecha o campo da sondagem, e ela confere quando o monitor liga e desliga.
+    var watchClicks: (@escaping @MainActor () -> Void) -> Any? = { fn in
+        NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { _ in MainActor.assumeIsolated { fn() } }
+    }
+    var unwatchClicks: (Any) -> Void = { NSEvent.removeMonitor($0) }
 
     /// False no `--headless` (T1739): nada chega à tela.
     var enabled = true
@@ -67,6 +77,8 @@ final class Island {
         kiwi.onSubmit = { [weak self] text in self?.submitKiwi(text) }
         kiwi.onCancel = { [weak self] in self?.cancelKiwiField() }
         kiwi.onClose = { [weak self] in self?.onKiwiClose?() }
+        kiwi.onOpenPath = { [weak self] path in self?.onKiwiOpenPath?(path) }
+        kiwi.onWebOn = { [weak self] in self?.onKiwiWebOn?() }
         state.onShapeTap = { [weak self] in self?.click() }
         state.onShortcut = { [weak self] s in self?.shortcut(s) }
         state.onPress = { [weak self] id in self?.press(id) }
@@ -519,9 +531,9 @@ extension Island {
         }
         guard kiwiShown else { return }
         kiwiShown = false
-        kiwi.kiwi = IslandKiwi()
-        kiwi.draft = ""
+        // A cena que sai leva a foto dela (o pedido e a resposta continuam na saída); o modelo zera para o próximo.
         dismiss(id: IslandKiwiScene.id)
+        kiwi.kiwi = IslandKiwi()
     }
 
     fileprivate func showKiwi(_ animation: Animation) {
@@ -540,26 +552,28 @@ extension Island {
         }
     }
 
-    /// O teclado, só com o campo aberto. Um clique em outro app fecha o campo. Fora da tela (a sondagem), nunca: o painel
-    /// tiraria o teclado do app da frente de quem usa o Mac.
+    /// O teclado, só com o campo aberto: o painel aceita ser a janela de teclado (`allowsKey`), e um clique em outro app
+    /// fecha o campo. O estado é o mesmo na tela e fora dela; fora da tela (a sondagem), só o `makeKey()` não acontece,
+    /// porque o painel tiraria o teclado do app da frente de quem usa o Mac.
     private func takeKeyboard(_ on: Bool) {
-        guard let panel, fixedScreen == nil else { return }
+        guard let panel else { return }
         panel.allowsKey = on
         if on {
             panel.ignoresMouseEvents = false
-            panel.makeKey()
+            if fixedScreen == nil { panel.makeKey() }
             kiwi.focusTick += 1
             if kiwiClickMonitor == nil {
-                kiwiClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.cancelKiwiField() }
-                }
+                kiwiClickMonitor = watchClicks { [weak self] in self?.cancelKiwiField() }
             }
         } else {
-            if let m = kiwiClickMonitor { NSEvent.removeMonitor(m) }
+            if let m = kiwiClickMonitor { unwatchClicks(m) }
             kiwiClickMonitor = nil
             if panel.isKeyWindow { panel.resignKey() }
         }
     }
+
+    /// Para a sondagem: o painel aceita o teclado agora?
+    var allowsKeyboard: Bool { panel?.allowsKey ?? false }
 
     // MARK: De onde o gato sai (a forma B)
 

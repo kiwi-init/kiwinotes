@@ -34,7 +34,23 @@ public struct IslandKiwi: Equatable {
         }
     }
 
-    /// O balão do app (`catOverlay.bubble`), sem os links e o botão da web (eles ficam no balão do gato).
+    /// Uma nota que a resposta cita (spec #17683): o clique a abre, pelo mesmo `catOverlay.openPath` do balão do gato.
+    public struct Link: Equatable {
+        public var text: String
+        public var path: String
+        public init(text: String, path: String) {
+            self.text = text
+            self.path = path
+        }
+    }
+
+    /// A pesquisa na web (spec #104): desligada no pedido, o [Ligar a pesquisa na web]; depois de ligar, a frase.
+    public enum Web: String, Equatable {
+        case off
+        case on
+    }
+
+    /// O balão do app (`catOverlay.bubble`), com as notas citadas e o botão da web, como no balão do gato.
     public struct Bubble: Equatable {
         public var text: String
         public var error: Bool
@@ -44,14 +60,23 @@ public struct IslandKiwi: Equatable {
         public var progress: Bool
         /// O que a pessoa pediu, quando veio junto do andamento.
         public var heard: String?
+        /// As notas citadas, na ordem do texto.
+        public var links: [Link]
+        public var web: Web?
 
-        public init(text: String, error: Bool = false, ask: Bool = false, progress: Bool = false, heard: String? = nil) {
+        public init(text: String, error: Bool = false, ask: Bool = false, progress: Bool = false, heard: String? = nil,
+                    links: [Link] = [], web: Web? = nil) {
             self.text = text
             self.error = error
             self.ask = ask
             self.progress = progress
             self.heard = heard
+            self.links = links
+            self.web = web
         }
+
+        /// A linha de baixo da resposta: as notas citadas e a web.
+        public var hasActions: Bool { !progress && (!links.isEmpty || web != nil) }
     }
 
     /// O campo aberto: a pessoa ainda escreve. Só nele a ilha pega o teclado (T1968, seção 5).
@@ -89,6 +114,8 @@ public enum IslandKiwiLayout {
     public static let field: CGFloat = 40
     /// Uma linha de texto (a do pedido e a do andamento).
     public static let line: CGFloat = 18
+    /// A linha das notas citadas e da web, embaixo da resposta.
+    public static let actions: CGFloat = 24
     /// A resposta cresce até aqui, e o resto rola dentro dela.
     public static let answerMax: CGFloat = 168
     /// A largura do texto da resposta (para medir a altura).
@@ -99,7 +126,12 @@ public enum IslandKiwiLayout {
         guard k.hasBody else { return 0 }
         var rows: [CGFloat] = []
         if k.field { rows.append(field) } else if k.asked != nil { rows.append(line) }
-        if k.bubble != nil { rows.append(min(max(answer, line), answerMax)) } else if !k.field { rows.append(line) } // o "Pensando…"
+        if let b = k.bubble {
+            rows.append(min(max(answer, line), answerMax))
+            if b.hasActions { rows.append(actions) }
+        } else if !k.field {
+            rows.append(line) // o "Pensando…"
+        }
         return (rows.reduce(0, +) + CGFloat(rows.count - 1) * spacing + 8 + bottom).rounded(.up)
     }
 

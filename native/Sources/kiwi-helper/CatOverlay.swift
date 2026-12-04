@@ -204,12 +204,21 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
 
     /// O balão da resposta (spec #12938): `nil` tira. Com o gato esperando a pílula, ele aparece junto com o gato.
     func bubble(text: String?, error: Bool, ask: Bool = false, links: Any? = nil, summary: String? = nil, progress: Bool = false, heard: String? = nil, web: String? = nil) {
-        if route == .grow {
-            island?.kiwiBubble(text.map { IslandKiwi.Bubble(text: $0, error: error, ask: ask, progress: progress, heard: heard) })
-            return
-        }
         let shown = CatOverlayBubble.links(links, textLength: text?.utf16.count ?? 0)
         bubblePaths = text == nil ? [] : shown.compactMap { $0["path"] as? String }
+        if route == .grow {
+            // A conversa da ilha leva as notas citadas (uma vez cada, na ordem) e a web, como o balão (revisão do T2441).
+            var seen = Set<String>()
+            let notes = shown.compactMap { d -> IslandKiwi.Link? in
+                guard let t = d["text"] as? String, let p = d["path"] as? String, seen.insert(p).inserted else { return nil }
+                return IslandKiwi.Link(text: t, path: p)
+            }
+            island?.kiwiBubble(text.map {
+                IslandKiwi.Bubble(text: $0, error: error, ask: ask, progress: progress, heard: heard, links: notes,
+                                  web: web.flatMap(IslandKiwi.Web.init(rawValue:)))
+            })
+            return
+        }
         bubble = CatOverlayBubble.script(text: text, error: error, ask: ask, links: shown, summary: summary, progress: progress, heard: heard, web: web)
         if gate.shows { script("window.kiwiOverlay?.set({bubble: \(bubble)})") }
     }
@@ -272,17 +281,14 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
     // MARK: - a janela
 
     /**
-     A sondagem da ilha (T2441): o gato do probe só pode aparecer na ilha fora da tela. Sem a rota da ilha (ela fora desta
-     mesa, com uma tela cheia na frente), ele iria para a tela de verdade: não vai, e a sondagem conta e falha.
+     A sondagem da ilha (T2441): o gato do probe só pode aparecer fora de todas as telas. Se a janela fosse cair numa tela
+     de verdade (a ilha fora desta mesa, a ilha que parou no meio do pedido, ou um caminho novo), ela não vai, e a sondagem
+     conta e falha. Quem decide é o lugar da janela, não a rota (revisão do T2441, #2850).
      */
     var refuseRealScreen: (() -> Void)?
 
     private func present() {
         guard enabled, let panel else { return }
-        if let refuse = refuseRealScreen, route != .cat {
-            refuse()
-            return
-        }
         if parked {
             // Sai do estacionamento já transparente: nada pisca no lugar.
             panel.alphaValue = 0
@@ -302,6 +308,13 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
         }
         // O gato sai de trás da ilha (a forma B): a janela nasce subida, com o corpo escondido, e desce.
         let slide = route == .cat && panel.alphaValue < 0.05 && !reducedMotion
+        if let refuse = refuseRealScreen {
+            let start = slide ? p.islandHiddenFrame(frame) : frame
+            if NSScreen.screens.contains(where: { $0.frame.intersects(frame) || $0.frame.intersects(start) }) {
+                refuse()
+                return
+            }
+        }
         panel.setFrame(slide ? p.islandHiddenFrame(frame) : frame, display: false)
         let sala = Int(p.bubbleRoom(in: frame))
         // A largura do balão aberto (spec #17673): o espaço que a janela reservou para o lado.
@@ -386,6 +399,19 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
     }
 
     fileprivate func pageWebOn() { if gate.shows { onWebOn?() } }
+
+    /// Um clique numa nota citada na conversa da ilha (a forma A): o mesmo caminho do balão, só para uma nota mostrada.
+    func islandOpenPath(_ path: String) {
+        guard route == .grow, let path = CatOverlayBubble.openPath(path, shown: bubblePaths) else { return }
+        onOpenPath?(path)
+        onTouch?()
+    }
+
+    /// O [Ligar a pesquisa na web] da conversa da ilha: só quando ele está à vista.
+    func islandWebOn() {
+        guard route == .grow, island?.kiwi.kiwi.bubble?.web == .off else { return }
+        onWebOn?()
+    }
 
     fileprivate func pageOpenPath(_ body: Any) {
         guard gate.shows, let path = CatOverlayBubble.openPath(body, shown: bubblePaths) else { return }

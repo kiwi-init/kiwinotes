@@ -94,4 +94,19 @@ final class IslandKiwiTests: XCTestCase {
         let md = "# Bolo\n\n> Dica\n- **40 min** a 180 °C\n* veja [a receita](notas/Bolo.md)\n\n\n\n```\nforno()\n```"
         XCTAssertEqual(IslandKiwiText.plain(md), "Bolo\n\nDica\n• **40 min** a 180 °C\n• veja a receita\n\nforno()")
     }
+
+    func testTheNotesAndTheWebAddARowUnderTheAnswer() {
+        let plain = IslandKiwi(question: "Oi", mood: .done, bubble: .init(text: "Uns 40 minutos."))
+        var withNotes = plain
+        withNotes.bubble?.links = [.init(text: "Bolo", path: "Receitas/Bolo.md")]
+        var withWeb = plain
+        withWeb.bubble?.web = .off
+        let base = IslandKiwiLayout.below(plain, answer: 18)
+        XCTAssertEqual(IslandKiwiLayout.below(withNotes, answer: 18), base + IslandKiwiLayout.actions + IslandKiwiLayout.spacing)
+        XCTAssertEqual(IslandKiwiLayout.below(withWeb, answer: 18), base + IslandKiwiLayout.actions + IslandKiwiLayout.spacing)
+        // O andamento ("Lendo 3 notas") não tem a linha.
+        var progress = withNotes
+        progress.bubble?.progress = true
+        XCTAssertFalse(progress.bubble!.hasActions)
+    }
 }
