@@ -172,7 +172,7 @@ try {
     await p.evaluate(() => (window as any).kiwiOverlay.set({ visible: false, bubble: null }));
     await settle(p);
     last = (await posts(p)).at(-1)!;
-    assert.deepEqual(last, { bubble: null, open: false, close: null });
+    assert.deepEqual(last, { bubble: null, open: false });
     // Uma resposta curta: sem Ver mais.
     await p.evaluate((t) => (window as any).kiwiOverlay.set({ visible: true, bubbleHover: true, bubble: { text: t, error: false } }), SHORT);
     await settle(p);
