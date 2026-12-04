@@ -9,12 +9,14 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { helperForScripts } from "../src/headless/release-sdk.ts";
 
 import { Sidecar } from "../src/bun/sidecar.ts";
 import { pcmBase64 } from "../src/bun/speech-output.ts";
 
 const app = path.resolve(import.meta.dirname, "..");
-const helper = process.env.KIWI_HELPER ?? path.join(app, "..", "native", ".build", "debug", "kiwi-helper");
+// O SDK do release (spec #2980); KIWI_HELPER_SDK=local desliga.
+const helper = helperForScripts(process.env.KIWI_HELPER ?? path.join(app, "..", "native", ".build", "debug", "kiwi-helper"));
 if (!existsSync(helper)) throw new Error(`sem o helper em ${helper}: rode \`swift build\` em native/`);
 
 const dir = mkdtempSync(path.join(os.tmpdir(), "kiwi-speech-media-"));

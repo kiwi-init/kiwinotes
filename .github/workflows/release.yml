@@ -191,6 +191,13 @@ jobs:
           echo "update feed: ${KIWI_UPDATE_URL:-(none)}, version: ${KIWI_VERSION:-(package.json)}"
           bun run build
 
+      # O SDK do helper que vai no app (spec #2980): os roteiros locais rodam com o helper remarcado com o
+      # native/release-sdk.txt, para o WebKit e o AppKit se comportarem como aqui. O `macos-latest` não fixa o Xcode: se
+      # ele mudar, o release para aqui, e um PR de uma linha atualiza o arquivo. O `LC_BUILD_VERSION` do binário, e não o
+      # `xcrun --show-sdk-version`: o Xcode 27.2 diz 27.2 e carimba 14.0.
+      - name: The helper's SDK is native/release-sdk.txt
+        run: bun scripts/helper-release-sdk.ts --check .helper/kiwi-helper
+
       - name: Sign, notarize and package
         shell: bash
         env:

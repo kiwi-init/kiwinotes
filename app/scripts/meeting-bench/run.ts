@@ -34,12 +34,15 @@ import { join, resolve } from "node:path";
 import type { Truth } from "./build.ts";
 import { BENCH, CANDIDATES, MODELS } from "./prepare.ts";
 import { DICTIONARY, score, type TurnScore } from "./score.ts";
+import { helperForScripts } from "../../src/headless/release-sdk.ts";
 
 const args = process.argv.slice(2);
 const flag = (f: string) => args.includes(f);
 const only = args.includes("--only") ? args[args.indexOf("--only") + 1]!.split(",") : null;
-const HELPER = resolve(import.meta.dir, "../../../native/.build/release/kiwi-helper");
-if (!existsSync(HELPER)) throw new Error(`sem o helper: cd native && swift build -c release --product kiwi-helper`);
+const FOUND = resolve(import.meta.dir, "../../../native/.build/release/kiwi-helper");
+if (!existsSync(FOUND)) throw new Error(`sem o helper: cd native && swift build -c release --product kiwi-helper`);
+// O SDK do release (spec #2980); KIWI_HELPER_SDK=local desliga.
+const HELPER = helperForScripts(FOUND);
 
 const MEETINGS = join(BENCH, "reunioes");
 const OUT = join(BENCH, "resultados");
