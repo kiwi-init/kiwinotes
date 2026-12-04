@@ -5,7 +5,7 @@ A página única da fase 1. Cada cena tem o **hoje (v2026.12.3)** ao lado da **p
 Tudo foi gravado fora da tela, num lab local: janelas longe de todos os monitores, sem mic, sem diálogo e sem nada na tela de ninguém. **O "hoje" é o código de verdade:**
 - o `Overlay.swift`, o `MeetingPanel.swift` e o `LearnPanel.swift` do helper, ligados sem cópia;
 - o balão de hoje é o `CatOverlay` com a página do gato de verdade (`app/dist/catoverlay`) e o vidro do #33 ligado.
-  - Ele foi compilado dos fontes, neste Mac (SDK 27.2). Por isso abre com o vidro já da primeira vez, o que o helper publicado nem sempre faz (o bug do T1965).
+  - Ele foi compilado dos fontes, neste Mac, pelo SwiftPM (`minos 26.0`, `sdk 26.0`). O balão abre com o vidro já da primeira vez por duas razões: o SDK 26.0 fica abaixo do 26.2, a partir do qual o `didFinish` chega antes do módulo da página (#2259), e o lab manda o `set({glass})` só depois do `kiwiCatReady`. O helper publicado (`sdk 26.5`) perdia esse `set`: é o bug do T1965.
 
 **A proposta** usa as mesmas molas em todas as cenas: o `Estilo` do lab, que a ilha do #1957 também segue.
 
@@ -16,19 +16,20 @@ O que o macOS desenha sozinho e o que o lab imita:
 | Cena | Nativo (do macOS 26/27) | Emulado (o `vidroLiquido` do lab) |
 |---|---|---|
 | Pílula | o vidro, a fusão do X, das ondas e do ✓ numa forma só (`GlassEffectContainer`), a gota que vira pílula e a pílula que vira o ✓ verde (`glassEffectID`) | o toque no ✓: o vidro cresce, a luz segue o dedo, ele estica no arrasto e volta com balanço |
-| Balão | o vidro, a gota que sai do gato e vira o balão, o rabo fundido no balão, o "Parar" que vira o "Ver mais" e o balão que volta ao gato | o toque no X e no "Ver mais" |
+| Balão | o vidro, o rabo fundido no balão (`GlassEffectContainer`), a gota que sai da boca do gato e cresce até o balão, e o balão que volta para lá (uma forma só, cuja moldura e raio a mola anima; o vidro segue a moldura), e o "Parar" que vira o "Ver mais" | o toque no X e no "Ver mais" |
 | Reunião, cartão e menu (T2030) | o vidro, a fusão e as trocas de forma | o toque nos botões e a seleção do menu que estica entre os itens |
 | Reduzir movimento | o vidro e as trocas, num esmaecer de 0,2 s | o toque só acende, sem crescer |
 
 **Por que o toque é emulado:** fora da tela, o `.interactive()` nativo não reage a um clique sintético. Ele só reage ao mouse de verdade. O `vidroLiquido` aplica o `.interactive()` nativo e soma a ele o crescer e o esticar. No app, com o mouse de verdade, os dois vão juntos, e o toque pode ficar um pouco diferente do vídeo.
 
-**Como ver o nativo** (para o harry, no Mac dele): no Terminal, na pasta do Kiwi Notes, rode `cd lab/vidro-liquido && .build/debug/Liquido nativo`. Abre uma janela com os mesmos botões duas vezes:
-- em cima, só o `.interactive()` do macOS;
-- embaixo, o `vidroLiquido` da proposta.
+**Como ver o nativo** (para o harry, no Mac dele): no Terminal, na pasta do Kiwi Notes, rode `cd lab/vidro-liquido && .build/debug/Liquido nativo`. Abre uma janela com um seletor de cenas, para clicar com o mouse de verdade:
+- **Botões:** os mesmos botões duas vezes, em cima só o `.interactive()` do macOS, embaixo o `vidroLiquido` da proposta. Clique, segure e arraste um pouco antes de soltar.
+- **Pílula e Balão:** as cenas deste vídeo, com as trocas de forma de verdade. "Ditar" faz a gota virar a pílula, e o ✓ a recolhe. "Abrir" tira o balão do gato, "Ver mais" o cresce, e o X o devolve.
+- **Reunião, Cartão e Menu:** as cenas do T2030, passo a passo, pelos botões embaixo.
 
-Clique, segure e arraste um pouco antes de soltar. Feche a janela para sair. É a única coisa do lab que abre na tela, e só quem roda vê.
+Feche a janela para sair. É a única coisa do lab que abre na tela, e só quem roda vê.
 
-![A janela do "como ver o nativo"](nativo.webp)
+![As seis cenas da janela do "como ver o nativo"](nativo.webp)
 
 ## Pílula do ditado
 
@@ -56,7 +57,7 @@ MP4: [`pilula-foto.mp4`](pilula-foto.mp4), [`pilula-claro.mp4`](pilula-claro.mp4
 **Hoje:** o balão aparece num esmaecer, com o contorno na cor do Kiwi. O X, o "Parar" e o "Ver mais" são links da página.
 
 **Proposta:**
-1. O balão nasce do gato como uma gota que escorre até a forma. O rabo é outra gota, fundida no canto do balão.
+1. O balão nasce do gato: uma gota sai da boca dele e escorre até a forma. O rabo é outra gota, fundida no canto do balão. (O gato é desenhado pela página e não é vidro, então a gota sai de perto da boca, mas não se funde nele.)
 2. **Não há contorno colorido.** A variação discreta põe um tom da cor do Kiwi no vidro, bem de leve, no terceiro vídeo de cada fundo.
 3. O X e o "Parar" são lentes de vidro com o toque líquido. Quando a resposta chega, o "Parar" vira o "Ver mais" (a mesma peça).
 4. O "Ver mais" cresce o balão para cima com a mola, e o texto que não cabe some num esmaecer, como hoje.
@@ -90,7 +91,7 @@ Hoje o balão é híbrido:
 - a página desenha o texto, o markdown e os botões, e manda a forma do balão a cada quadro;
 - o vidro nativo fica **atrás** da página e não recebe clique (`allowsHitTesting(false)`).
 
-**A gota, o rabo fundido e o balão que volta ao gato não pedem nada da página.** O lado nativo já desenha a forma, e basta animá-la quando a página manda `glass` (ou `null`). O texto entra num esmaecer, depois que a forma chega.
+**A gota, o rabo fundido e o balão que volta ao gato não pedem nada da página.** O lado nativo já desenha a forma. Quando a página manda `glass` (ou `null`), basta ele animar a moldura dela a partir da boca do gato (ou de volta a ela). O texto entra num esmaecer, depois que a forma chega.
 
 **Os botões são o ponto caro.** Três caminhos:
 
@@ -157,23 +158,27 @@ MP4: [`pilula-foto-reduzir.mp4`](pilula-foto-reduzir.mp4), [`balao-foto-reduzir.
 
 ## A CPU
 
-Medida **durante a cena inteira**, cada lado sozinho: o outro lado sai da tela, e nada é gravado. Fundo de foto, rodadas alternadas (hoje, proposta, proposta, hoje, hoje, proposta), mediana de 3 de cada lado. A medida soma o processo do lab e, no balão, o `WebContent` da página do gato. É em % de um núcleo do M1 Pro, num build de debug.
+Medida **durante a cena inteira**, com o lab em **build release** (`swift build -c release`), cada lado sozinho: o outro lado sai da tela, e nada é gravado. Fundo de foto, rodadas alternadas (hoje, proposta, proposta, hoje…), mediana de 5 de cada lado, em % de um núcleo do M1 Pro.
 
-| Cena | Hoje | Proposta | A mais |
-|---|---|---|---|
-| Pílula | 23,5 % | 30,8 % | +7,3 |
-| Balão | 21,5 % | 23,6 % | +2,1 |
-| Reunião | 27,5 % | 30,8 % | +3,3 |
-| Cartão | 22,1 % | 25,8 % | +3,7 |
+| Cena | O processo: hoje | proposta | diferença | WindowServer: hoje | proposta | diferença |
+|---|---|---|---|---|---|---|
+| Pílula | 25,3 % | 25,1 % | −0,2 | 36,6 % | 37,5 % | +0,9 |
+| Balão | 21,1 % | 23,1 % | +2,0 | 32,0 % | 35,5 % | +3,4 |
+| Reunião (T2030, rodada 2) | 27,8 % | 27,2 % | −0,6 | 41,2 % | 40,6 % | −0,6 |
+| Cartão (T2030, rodada 2) | 23,0 % | 22,0 % | −1,0 | 33,8 % | 33,3 % | −0,5 |
 
-- **A base de ~20 % é do lab**, não do vidro: o build de debug, o relógio da linha do tempo e o mic de mentira que mexe as ondas 30 vezes por segundo.
-- O que conta é a diferença: **de 2 a 7 pontos de um núcleo, só enquanto anima** (uns 6 s por cena). A pílula custa mais porque as ondas e o vidro fundido redesenham a cada nível do mic.
-- **Parado, o vidro não custa nada a mais.** Nas cenas paradas do T2030 ([`cpu.tsv`](../T2030/cpu.tsv)), a proposta fica entre 0,01 e 0,04 % de um núcleo, e hoje entre 0,02 e 0,04 %. O `glass-cpu-check` do T1298 confirma isso no app.
+- **A diferença cabe no ruído.** De uma rodada para outra do mesmo lado, o processo varia uns ±5 pontos, e o WindowServer uns ±3. Só o balão sai um pouco acima, +2 no processo e +3 no WindowServer, enquanto anima. É a forma que a mola redesenha a cada quadro.
+- **A base de ~20 % é do lab**, não do vidro: o relógio da linha do tempo e o mic de mentira, que mexe as ondas 30 vezes por segundo. No balão, a medida soma o `WebContent` da página do gato.
+- **"O processo" é só o do lab.** O vidro é composto pelo **WindowServer**. A coluna dele vem do `ps` (centésimos de segundo) e leva o ruído da tela inteira do Mac. Uma janela fora da tela pode nem ser composta como seria na tela, então **o custo na tela de verdade ainda falta medir**. É um passo da fase 2, com o app.
+- **Na rodada 1, a tabela era de um build de debug**, que dava de +2 a +7 pontos para a proposta. Em release, isso some.
+- **Parado, o vidro não custa nada a mais.** Nas cenas paradas do T2030 ([`cpu.tsv`](../T2030/cpu.tsv)), a proposta fica entre 0,01 e 0,04 % de um núcleo, e hoje entre 0,02 e 0,04 %.
+- **A ressalva do `glass-cpu-check` do T1298:** aquele helper era linkado com o SDK 14, ou seja, com o comportamento antigo do AppKit (#2118). A medida dele ainda não vale para o app linkado com o SDK 26.5 do release.
 
 ## O que deu certo e o que não deu
 
 **Deu certo**
-- **As trocas de forma são do próprio macOS**, só com o `glassEffectID`: a gota que vira pílula, a pílula que vira o ✓, a gota que vira o balão e volta ao gato, e o "Parar" que vira o "Ver mais". Não precisou de máscara nem de desenho próprio.
+- **As trocas de forma da pílula são do próprio macOS**, só com o `glassEffectID`: a gota que vira pílula, a pílula que vira o ✓, e o "Parar" que vira o "Ver mais" no balão. Não precisou de máscara nem de desenho próprio.
+- **O balão que nasce do gato e volta a ele** é uma forma só de vidro, e a mola anima a moldura e o raio dela. O vidro segue a moldura quadro a quadro.
 - **A fusão também é do macOS** (`GlassEffectContainer`): o X, as ondas e o ✓ numa forma só, e o rabo colado no balão.
 - **O texto troca na hora, e só o vidro anda com a mola.** Assim as letras não escorregam nem se misturam.
 - **O "Reduzir movimento"** troca tudo por um esmaecer de 0,2 s, sem código à parte em cada cena.
@@ -184,7 +189,12 @@ Medida **durante a cena inteira**, cada lado sozinho: o outro lado sai da tela, 
 - **Fusão demais faz "furos":** com 28 pt, o texto ao vivo grudava na pílula com buracos. Ficou em 14 pt.
 - **Os botões do balão de hoje são da página**, e o vidro nativo fica atrás dela, sem clique. Veja "O custo do balão híbrido".
 - **O "hoje" não simula o "Reduzir movimento"**, porque o SwiftUI não deixa forçar essa preferência numa janela.
-- **O "hoje" do balão foi compilado aqui.** Ele não mostra o bug da 1ª abertura do T1965, que vem do SDK com que o helper publicado é linkado.
+- **Na rodada 1, o balão não nascia do gato: ele esmaecia no lugar.** Eram duas vistas, a gota e o balão, com o mesmo `glassEffectID`, posicionadas com `.position`, e o macOS só esmaecia de uma para a outra. Passou a ser uma vista só, com a moldura animada. Na pílula, o `glassEffectID` funciona porque as vistas trocam dentro do mesmo layout (um `VStack`).
+- **O "hoje" do balão não mostra o bug da 1ª abertura do T1965.** O lab é linkado com o SDK 26.0 e manda o vidro depois do `kiwiCatReady`. O app perde o `set` do `didFinish` quando o helper é linkado com o SDK 26.2 ou mais novo (#2259).
+
+## Quadros trocados na gravação
+
+Às vezes o print de uma janela sai de outro tamanho ou sem o fundo. O `juntar` troca esse quadro pelo anterior daquele lado e conta quantos trocou. **Nos 11 vídeos do T1964, foram 0 quadros trocados.** Nos do T2030 também foram 0 (#2209).
 
 ## Como gravar de novo
 
@@ -192,5 +202,5 @@ No `lab/vidro-liquido` (local, fora do repo), com `kiwi lock bench --ttl 10m`:
 
 ```
 .build/debug/Liquido pilula|balao|balao-tom|reuniao|cartao|menu [claro,escuro,foto] [--reduzir]
-.build/debug/Liquido <cena> --cpu
+.build/release/Liquido <cena> --cpu       # a CPU, no build release (swift build -c release)
 ```
