@@ -219,7 +219,9 @@ enum GlassFilm {
             let wait = due.timeIntervalSinceNow
             if wait > 0 { try? await Task.sleep(for: .milliseconds(Int(wait * 1000))) } else { await Task.yield() }
         }
-        if !windows.isEmpty, let base = png(dir, 0) {
+        // Só nos fundos lisos: na foto, o vidro sobre as cores não se separa do fundo, e a largura não se lê (a foto
+        // passou com a gota no Reduzir movimento). A foto fica para os vídeos.
+        if !windows.isEmpty, backdrop != .foto, let base = png(dir, 0) {
             var widths: [[Int]] = Array(repeating: [], count: windows.count)
             var times: [[Int]] = Array(repeating: [], count: windows.count)
             for m in measured {
