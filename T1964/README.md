@@ -104,11 +104,47 @@ Hoje o balão é híbrido:
 
 Feitos pela @radiant-dingo no T2030. As cenas e as notas dela estão em [`T2030/LEIA.md`](../T2030/LEIA.md).
 
-| Cena | Foto | Claro | Escuro |
-|---|---|---|---|
-| Reunião | [reuniao-foto.webp](../T2030/reuniao-foto.webp) | [reuniao-claro.webp](../T2030/reuniao-claro.webp) | [reuniao-escuro.webp](../T2030/reuniao-escuro.webp) |
-| Cartão do dicionário | [cartao-foto.webp](../T2030/cartao-foto.webp) | [cartao-claro.webp](../T2030/cartao-claro.webp) | [cartao-escuro.webp](../T2030/cartao-escuro.webp) |
-| Menu do Kiwi (só a proposta) | [menu-foto.webp](../T2030/menu-foto.webp) | [menu-claro.webp](../T2030/menu-claro.webp) | [menu-escuro.webp](../T2030/menu-escuro.webp) |
+### Reunião
+
+**Proposta:** a sugestão nasce de uma gota; no "Gravar", cada peça escorre para a sua forma na pílula; o hover solta a faixa como uma gota; minimizar recolhe tudo no ponto vermelho; parar fecha num ✓ verde.
+
+![Reunião, foto](../T2030/reuniao-foto.webp)
+
+<details><summary>Fundo claro, fundo escuro e os MP4</summary>
+
+![Reunião, claro](../T2030/reuniao-claro.webp)
+![Reunião, escuro](../T2030/reuniao-escuro.webp)
+
+MP4: [`reuniao-foto.mp4`](../T2030/reuniao-foto.mp4), [`reuniao-claro.mp4`](../T2030/reuniao-claro.mp4), [`reuniao-escuro.mp4`](../T2030/reuniao-escuro.mp4)
+</details>
+
+### Cartão do dicionário
+
+**Proposta:** o cartão nasce de uma gota, com os botões colados como gotas do mesmo vidro; o "Adicionar" recolhe tudo num ✓ verde.
+
+![Cartão do dicionário, foto](../T2030/cartao-foto.webp)
+
+<details><summary>Fundo claro, fundo escuro e os MP4</summary>
+
+![Cartão do dicionário, claro](../T2030/cartao-claro.webp)
+![Cartão do dicionário, escuro](../T2030/cartao-escuro.webp)
+
+MP4: [`cartao-foto.mp4`](../T2030/cartao-foto.mp4), [`cartao-claro.mp4`](../T2030/cartao-claro.mp4), [`cartao-escuro.mp4`](../T2030/cartao-escuro.mp4)
+</details>
+
+### Menu do Kiwi na barra
+
+**Proposta:** só a proposta (o de hoje é o menu do sistema, que não se grava fora da tela): o botão do gato escorre e vira o menu, a seleção é uma gota que estica entre os itens, e escolher recolhe o menu no botão.
+
+![Menu do Kiwi na barra, foto](../T2030/menu-foto.webp)
+
+<details><summary>Fundo claro, fundo escuro e os MP4</summary>
+
+![Menu do Kiwi na barra, claro](../T2030/menu-claro.webp)
+![Menu do Kiwi na barra, escuro](../T2030/menu-escuro.webp)
+
+MP4: [`menu-foto.mp4`](../T2030/menu-foto.mp4), [`menu-claro.mp4`](../T2030/menu-claro.mp4), [`menu-escuro.mp4`](../T2030/menu-escuro.mp4)
+</details>
 
 ## Reduzir movimento
 
@@ -117,7 +153,7 @@ Não há molas, gotas nem esticar: cada forma troca por um esmaecer de 0,2 s, e 
 ![Pílula, Reduzir movimento](pilula-foto-reduzir.webp)
 ![Balão, Reduzir movimento](balao-foto-reduzir.webp)
 
-MP4: [`pilula-foto-reduzir.mp4`](pilula-foto-reduzir.mp4), [`balao-foto-reduzir.mp4`](balao-foto-reduzir.mp4). Os da reunião, do cartão e do menu estão no [T2030](../T2030/LEIA.md).
+MP4: [`pilula-foto-reduzir.mp4`](pilula-foto-reduzir.mp4), [`balao-foto-reduzir.mp4`](balao-foto-reduzir.mp4). A reunião, o cartão e o menu, também no fundo de foto: [`reuniao-foto-reduzir.webp`](../T2030/reuniao-foto-reduzir.webp), [`cartao-foto-reduzir.webp`](../T2030/cartao-foto-reduzir.webp), [`menu-foto-reduzir.webp`](../T2030/menu-foto-reduzir.webp). Os outros fundos estão na pasta do [T2030](../T2030/).
 
 ## A CPU
 
@@ -132,7 +168,7 @@ Medida **durante a cena inteira**, cada lado sozinho: o outro lado sai da tela, 
 
 - **A base de ~20 % é do lab**, não do vidro: o build de debug, o relógio da linha do tempo e o mic de mentira que mexe as ondas 30 vezes por segundo.
 - O que conta é a diferença: **de 2 a 7 pontos de um núcleo, só enquanto anima** (uns 6 s por cena). A pílula custa mais porque as ondas e o vidro fundido redesenham a cada nível do mic.
-- **Parado, o vidro não custa nada a mais.** Isso vale para as cenas paradas do T2030 (`cpu.tsv`) e para o `glass-cpu-check` do T1298.
+- **Parado, o vidro não custa nada a mais.** Nas cenas paradas do T2030 ([`cpu.tsv`](../T2030/cpu.tsv)), a proposta fica entre 0,01 e 0,04 % de um núcleo, e hoje entre 0,02 e 0,04 %. O `glass-cpu-check` do T1298 confirma isso no app.
 
 ## O que deu certo e o que não deu
 
