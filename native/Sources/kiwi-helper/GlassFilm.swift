@@ -301,9 +301,9 @@ enum GlassFilm {
         learn.show(.offer(LearnOffer(from: "Cilo", to: "SILO")))
         card.onAnswer(.add)
         check("cartao-seguinte-sem-verde", card.visible && card.ask != nil && !card.done,
-              "visível \(card.visible), pedido \(card.ask != nil), verde \(card.done)")
+              "visível \(card.visible), pedido \(card.ask != nil), verde \(card.done)") // i18n-ok: sonda fora da tela, saída de diagnóstico que a pessoa nunca vê
         card.onAsk(.add("SILO"))
-        check("cartao-ultimo-verde", !card.visible && card.done, "visível \(card.visible), verde \(card.done)")
+        check("cartao-ultimo-verde", !card.visible && card.done, "visível \(card.visible), verde \(card.done)") // i18n-ok: sonda fora da tela, saída de diagnóstico que a pessoa nunca vê
 
         // A reunião: o ✓ com a pílula que fica (o parar que falhou) e o ✓ que fecha.
         let meeting = meetingPanel()
@@ -312,10 +312,10 @@ enum GlassFilm {
         meeting.onStop = { meeting.show(recording) }
         meeting.show(recording)
         pill.onStop()
-        check("reuniao-pilula-fica-sem-verde", pill.visible && !pill.done, "visível \(pill.visible), verde \(pill.done)")
+        check("reuniao-pilula-fica-sem-verde", pill.visible && !pill.done, "visível \(pill.visible), verde \(pill.done)") // i18n-ok: sonda fora da tela, saída de diagnóstico que a pessoa nunca vê
         meeting.onStop = { meeting.show(.hidden) }
         pill.onStop()
-        check("reuniao-fim-verde", !pill.visible && pill.done, "visível \(pill.visible), verde \(pill.done)")
+        check("reuniao-fim-verde", !pill.visible && pill.done, "visível \(pill.visible), verde \(pill.done)") // i18n-ok: sonda fora da tela, saída de diagnóstico que a pessoa nunca vê
         return out
     }
 
