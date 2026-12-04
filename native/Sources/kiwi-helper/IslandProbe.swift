@@ -65,7 +65,14 @@ enum IslandProbe {
             result["checks"] = checks.rows
             ok = ok && checks.ok
         }
+        if o.checks {
+            // O ditado na ilha (T2440).
+            let dictation = await IslandDictationProbe.checks()
+            result["dictationChecks"] = dictation.rows
+            ok = ok && dictation.ok
+        }
         if o.cpu > 0 { result["cpu"] = await cpu(o.cpu) }
+        if o.cpu > 0 { result["dictationCpu"] = await IslandDictationProbe.cpu(o.cpu) }
         return finish(result, ok: ok)
     }
 
@@ -134,7 +141,8 @@ enum IslandProbe {
                 Step(at: 3.22) { $0.island.state.onPress(nil); $0.stopRecording() },
             ])
         default:
-            return nil
+            // O ditado na ilha (T2440): `ditado-asas`, `ditado-gota`, `ditado-centro`.
+            return IslandDictationProbe.script(scene)
         }
     }
 

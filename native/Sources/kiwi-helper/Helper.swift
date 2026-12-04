@@ -209,7 +209,8 @@ final class Helper {
         overlay.onCancel = { [weak self] in self?.endFromOverlay(finish: false) }
         overlay.onFinish = { [weak self] in self?.endFromOverlay(finish: true) }
         overlay.onVisibleChange = { [weak self] visible in
-            self?.meeting.setDictating(visible)
+            // In the island (T2440) there is no pill at the bottom: the meeting panel stays where it is.
+            if self?.overlay.inIsland != true { self?.meeting.setDictating(visible) }
             // A pílula do ditado tem a vez: o gato do overlay espera ela sair (spec #9810).
             if let cat = self?.catOverlay { MainActor.assumeIsolated { cat.setPillVisible(visible) } }
             if visible {

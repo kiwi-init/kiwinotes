@@ -16,7 +16,8 @@ final class Overlay {
     var onCancel: (() -> Void)?
     /// ✓: stop and transcribe, like letting go of the key.
     var onFinish: (() -> Void)?
-    /// The pill came up (true) or left (false): the meeting panel steps aside meanwhile (R2).
+    /// The pill came up (true) or left (false): the meeting panel steps aside meanwhile (R2). Also with the dictation in
+    /// the island (`inIsland`), where nothing needs to step aside.
     var onVisibleChange: ((Bool) -> Void)?
 
     private let state = OverlayViewState()
@@ -46,6 +47,8 @@ final class Overlay {
     var onIslandChange: (() -> Void)?
     /// The dictation showing now is in the island.
     private(set) var inIsland = false
+    /// The pill's panel is on screen (the island's probe checks that it never is, with the island on).
+    var pillOnScreen: Bool { panel?.isVisible == true }
 
     /// `config.set {island: {dictation}}`: the form, from the next thing drawn.
     func applyIsland(_ value: Any?) {
@@ -151,7 +154,11 @@ final class Overlay {
 
     private func show() {
         orderOutWork?.cancel()
-        if inIsland { return } // `publish` already put it in the island
+        if inIsland {
+            // `publish` already put it in the island. The rest of the helper still hears that a dictation is on screen.
+            onVisibleChange?(true)
+            return
+        }
         let panel = self.panel ?? makePanel()
         self.panel = panel
         if let screen = Self.targetScreen() {
@@ -168,9 +175,10 @@ final class Overlay {
 
     private func hide() {
         if inIsland {
-            inIsland = false
             island.dictation.set(.hidden, message: nil)
             onIslandChange?()
+            onVisibleChange?(false)
+            inIsland = false
             return
         }
         state.visible = false
