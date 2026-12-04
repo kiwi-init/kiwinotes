@@ -17,7 +17,7 @@ O que o macOS desenha sozinho e o que o lab imita:
 |---|---|---|
 | Pílula | o vidro, a fusão do X, das ondas e do ✓ numa forma só (`GlassEffectContainer`), a gota que vira pílula e a pílula que vira o ✓ verde (`glassEffectID`) | o toque no ✓: o vidro cresce, a luz segue o dedo, ele estica no arrasto e volta com balanço |
 | Balão | o vidro, o rabo fundido no balão (`GlassEffectContainer`), a gota que sai da boca do gato e cresce até o balão, e o balão que volta para lá (uma forma só, cuja moldura e raio a mola anima; o vidro segue a moldura), e o "Parar" que vira o "Ver mais" | o toque no X e no "Ver mais" |
-| Reunião, cartão e menu (T2030) | o vidro, a fusão e as trocas de forma | o toque nos botões e a seleção do menu que estica entre os itens |
+| Reunião, cartão e menu (T2030) | o vidro, a fusão das peças e a troca de forma (cartão → pílula, pílula → ponto, botão → menu): cada peça é uma vista só, e a mola anima a moldura dela, como no balão; o `glassEffectID` só na janela do nativo | o toque nos botões e a seleção do menu, que estica entre os itens |
 | Reduzir movimento | o vidro e as trocas, num esmaecer de 0,2 s | o toque só acende, sem crescer |
 
 **Por que o toque é emulado:** fora da tela, o `.interactive()` nativo não reage a um clique sintético. Ele só reage ao mouse de verdade. O `vidroLiquido` aplica o `.interactive()` nativo e soma a ele o crescer e o esticar. No app, com o mouse de verdade, os dois vão juntos, e o toque pode ficar um pouco diferente do vídeo.
@@ -107,7 +107,15 @@ Feitos pela @radiant-dingo no T2030. As cenas e as notas dela estão em [`T2030/
 
 ### Reunião
 
-**Proposta:** a sugestão nasce de uma gota; no "Gravar", cada peça escorre para a sua forma na pílula; o hover solta a faixa como uma gota; minimizar recolhe tudo no ponto vermelho; parar fecha num ✓ verde.
+**Hoje:** a sugestão troca para a pílula num esmaecer, e o parar some num esmaecer.
+
+**Proposta:**
+1. A sugestão nasce de uma gota.
+2. No "Gravar", cada peça escorre para a sua forma na pílula: o cartão vira o corpo, o "Agora não" vira o microfone e o "Gravar" vira o ✓.
+3. O hover solta a faixa (o puxador e o minimizar) como uma gota que se separa da pílula.
+4. Minimizar recolhe tudo no ponto vermelho.
+5. A pausa deixa o microfone cortado, e o vidro do botão fica vermelho.
+6. Parar fecha num ✓ verde.
 
 ![Reunião, foto](../T2030/reuniao-foto.webp)
 
@@ -121,7 +129,12 @@ MP4: [`reuniao-foto.mp4`](../T2030/reuniao-foto.mp4), [`reuniao-claro.mp4`](../T
 
 ### Cartão do dicionário
 
-**Proposta:** o cartão nasce de uma gota, com os botões colados como gotas do mesmo vidro; o "Adicionar" recolhe tudo num ✓ verde.
+**Hoje:** o cartão aparece e some num esmaecer, e os botões não reagem ao toque.
+
+**Proposta:**
+1. O cartão nasce de uma gota, com os botões colados como gotas do mesmo vidro.
+2. O "Adicionar" recolhe tudo num ✓ verde.
+3. No pedido do Serviço, o campo fica numa cápsula funda dentro do cartão, sem vidro sobre vidro.
 
 ![Cartão do dicionário, foto](../T2030/cartao-foto.webp)
 
@@ -135,7 +148,12 @@ MP4: [`cartao-foto.mp4`](../T2030/cartao-foto.mp4), [`cartao-claro.mp4`](../T203
 
 ### Menu do Kiwi na barra
 
-**Proposta:** só a proposta (o de hoje é o menu do sistema, que não se grava fora da tela): o botão do gato escorre e vira o menu, a seleção é uma gota que estica entre os itens, e escolher recolhe o menu no botão.
+**Só a proposta:** o de hoje é o menu do sistema, que não se grava fora da tela.
+1. O botão do gato na barra escorre para baixo e vira o menu (o mesmo vidro, que cresce do botão).
+2. A seleção é uma gota que corre e estica entre os itens.
+3. Escolher um item recolhe o menu no botão.
+
+**Para o harry decidir:** o menu deixaria de ser o do sistema e viraria uma janela nossa. O do sistema já vem com o vidro do macOS, mas sem animação nossa.
 
 ![Menu do Kiwi na barra, foto](../T2030/menu-foto.webp)
 
@@ -171,6 +189,7 @@ Medida **durante a cena inteira**, com o lab em **build release** (`swift build 
 - **A base de ~20 % é do lab**, não do vidro: o relógio da linha do tempo e o mic de mentira, que mexe as ondas 30 vezes por segundo. No balão, a medida soma o `WebContent` da página do gato.
 - **"O processo" é só o do lab.** O vidro é composto pelo **WindowServer**. A coluna dele vem do `ps` (centésimos de segundo) e leva o ruído da tela inteira do Mac. Uma janela fora da tela pode nem ser composta como seria na tela, então **o custo na tela de verdade ainda falta medir**. É um passo da fase 2, com o app.
 - **Na rodada 1, a tabela era de um build de debug**, que dava de +2 a +7 pontos para a proposta. Em release, isso some.
+- **O menu não tem um "hoje".** A proposta dele mede 16,1 % no processo e 36,2 % no WindowServer, num build de debug ([LEIA do T2030](../T2030/LEIA.md)).
 - **Parado, o vidro não custa nada a mais.** Nas cenas paradas do T2030 ([`cpu.tsv`](../T2030/cpu.tsv)), a proposta fica entre 0,01 e 0,04 % de um núcleo, e hoje entre 0,02 e 0,04 %.
 - **A ressalva do `glass-cpu-check` do T1298:** aquele helper era linkado com o SDK 14, ou seja, com o comportamento antigo do AppKit (#2118). A medida dele ainda não vale para o app linkado com o SDK 26.5 do release.
 
@@ -194,7 +213,7 @@ Medida **durante a cena inteira**, com o lab em **build release** (`swift build 
 
 ## Quadros trocados na gravação
 
-Às vezes o print de uma janela sai de outro tamanho ou sem o fundo. O `juntar` troca esse quadro pelo anterior daquele lado e conta quantos trocou. **Nos 11 vídeos do T1964, foram 0 quadros trocados.** Nos do T2030 também foram 0 (#2209).
+Às vezes o print de uma janela sai de outro tamanho ou sem o fundo. O `juntar` troca esse quadro pelo anterior daquele lado e conta quantos trocou. **Nos 11 vídeos do T1964, foram 0 quadros trocados.** Nos 18 do T2030 também foram 0 ([LEIA do T2030](../T2030/LEIA.md)).
 
 ## Como gravar de novo
 
