@@ -1765,6 +1765,8 @@ final class Helper {
         if let value = message.fields["cues"], !(value is Bool) { return "invalid_value" }
         // Spec #71: "Mostrar o texto enquanto eu falo" (on by default); it counts from the next dictation.
         if let error = LiveTextSwitch.validate(message.fields) { return error }
+        // Spec #1957 (T2440): the form of the dictation in the island (Ajustes › A ilha).
+        if let error = IslandDictationChoice.validate(message.fields) { return error }
         if let value = message.fields["agentBusy"], !(value is Bool) { return "invalid_value" }
         // A ilha (spec #1957, T2439): `island {on, appearance}`; os campos das partes B e C passam por aqui sem erro.
         var islandSettings: IslandSettings?
@@ -1803,6 +1805,7 @@ final class Helper {
         }
         if let on = message.fields["cues"] as? Bool { cues.enabled = on }
         liveTextSwitch.apply(message.fields)
+        overlay.applyIsland(message.fields)
         if let value = message.fields["precise"] { setPrecise(value as? String) }
         talk.setTimings(holdThreshold: hold.map { $0 / 1000 }, doubleTapWindow: doubleTap.map { $0 / 1000 })
         if hold != nil || doubleTap != nil { tap.timings = (doubleTap: talk.dictation.doubleTapWindow, tap: talk.dictation.holdThreshold) }

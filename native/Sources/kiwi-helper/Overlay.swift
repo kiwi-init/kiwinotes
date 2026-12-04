@@ -29,6 +29,27 @@ final class Overlay {
     init() {
         state.onCancel = { [weak self] in self?.onCancel?() }
         state.onFinish = { [weak self] in self?.onFinish?() }
+        island.onCancel = { [weak self] in self?.onCancel?() }
+        island.onFinish = { [weak self] in self?.onFinish?() }
+    }
+
+    // MARK: The island (spec #1957, T2440)
+
+    /// The dictation in the island. With the island on, the pill never opens: the same phases, bars and live text go to
+    /// the island instead, and ✕/✓ come back here. Off, nothing changes.
+    let island = IslandDictationViewState()
+    private var islandChoice = IslandDictationChoice()
+    /// Whether the island is on now (the island, T2439). Read once when a dictation shows up: it stays where it began.
+    var islandOn: () -> Bool = { false }
+    /// The dictation came into the island (true) or left it (false): the island presents or dismisses it.
+    var onIsland: ((Bool) -> Void)?
+    /// The dictation showing now is in the island.
+    private(set) var inIsland = false
+
+    /// `config.set {islandDictation}`: the form, from the next thing drawn.
+    func applyIsland(_ fields: [String: Any]) {
+        islandChoice.apply(fields)
+        if island.style != islandChoice.style { island.style = islandChoice.style }
     }
 
     /// False in `--headless` (T1739): the pill never shows, nothing reaches the screen.
@@ -39,6 +60,8 @@ final class Overlay {
         guard enabled else { return }
         let wasVisible = model.isVisible
         model.set(phase, message: message, at: ProcessInfo.processInfo.systemUptime)
+        // Where this dictation shows is decided when it shows up, before anything is drawn.
+        if model.isVisible, !wasVisible { inIsland = islandOn() }
         publish()
         if model.isVisible, !wasVisible { show() }
         if !model.isVisible, wasVisible { hide() }
@@ -50,6 +73,7 @@ final class Overlay {
     func setLive(_ text: String?) {
         guard enabled, model.setLive(text) else { return }
         state.live = model.live
+        if inIsland { island.dictation.setLive(model.live) }
     }
 
     /// `audio.level`; any thread.
@@ -57,7 +81,7 @@ final class Overlay {
         DispatchQueue.main.async { [self] in
             guard model.phase == .listening else { return }
             model.push(level: level)
-            state.bars = model.bars
+            if inIsland { island.bars = model.bars } else { state.bars = model.bars }
         }
     }
 
@@ -69,6 +93,11 @@ final class Overlay {
         state.message = model.message
         state.live = model.live
         state.bars = model.bars
+        if inIsland {
+            island.dictation.set(model.phase, message: model.message)
+            island.dictation.setLive(model.live)
+            island.bars = model.bars
+        }
     }
 
     private func scheduleHide() {
@@ -90,7 +119,8 @@ final class Overlay {
     /// clicks on all of it would block a strip of whatever is underneath, the Dock included, so it only
     /// takes them while the mouse is over the pill itself, and only while the buttons are there.
     private func trackMouse(_ on: Bool) {
-        guard on else {
+        // In the island, the island takes the clicks on its own shape.
+        guard on, !inIsland else {
             mouseTimer?.invalidate()
             mouseTimer = nil
             panel?.ignoresMouseEvents = true
@@ -114,6 +144,10 @@ final class Overlay {
 
     private func show() {
         orderOutWork?.cancel()
+        if inIsland {
+            onIsland?(true)
+            return
+        }
         let panel = self.panel ?? makePanel()
         self.panel = panel
         if let screen = Self.targetScreen() {
@@ -129,6 +163,12 @@ final class Overlay {
     }
 
     private func hide() {
+        if inIsland {
+            inIsland = false
+            island.dictation.set(.hidden, message: nil)
+            onIsland?(false)
+            return
+        }
         state.visible = false
         onVisibleChange?(false)
         // Let the fade-out play, then take the panel off screen so it costs nothing while idle.

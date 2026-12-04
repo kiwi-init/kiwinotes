@@ -35,6 +35,23 @@
         }
       }
     },
+    "island.dictation.done": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pronto"
+          }
+        }
+      }
+    },
     "island.recording.macAudio": {
       "extractionState": "manual",
       "localizations": {
