@@ -3,7 +3,7 @@
 // entram nesta seção, abaixo da aparência.
 import { useEffect, useState } from "react";
 
-import type { IslandAppearance, IslandSettings } from "../../src/store/settings.ts";
+import type { IslandAppearance, IslandDictation, IslandSettings } from "../../src/store/settings.ts";
 import { api, has } from "../src/api.ts";
 import { useT } from "../src/i18n.ts";
 import { Row, Section, Segmented, Switch } from "../src/kit/index.tsx";
@@ -53,6 +53,21 @@ export function IslandSection() {
           ]}
         />
       </Row>
+      {island.dictation !== undefined && (
+        // O ditado na ilha (T2440, harry #2413). Um engine de antes do 1.129.0 não manda o campo: a linha não aparece.
+        <Row label={t("island.dictation.label")} hint={t("island.dictation.hint")}>
+          <Segmented<IslandDictation>
+            label={t("island.dictation.label")}
+            value={island.dictation}
+            onChange={(dictation) => change({ dictation })}
+            options={[
+              { value: "wings", label: t("island.dictation.wings") },
+              { value: "drop", label: t("island.dictation.drop") },
+              { value: "center", label: t("island.dictation.center") },
+            ]}
+          />
+        </Row>
+      )}
     </Section>
   );
 }

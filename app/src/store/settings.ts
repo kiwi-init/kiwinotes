@@ -349,11 +349,16 @@ export const MAX_PINNED = 200;
 export interface IslandSettings {
   on: boolean;
   appearance: IslandAppearance;
+  /** O ditado na ilha (T2440, harry #2413): as asas dos lados do notch, a gota que sai da ilha ou o centro alargado. */
+  dictation: IslandDictation;
 }
 export const ISLAND_APPEARANCES = ["black", "glass"] as const;
 export type IslandAppearance = (typeof ISLAND_APPEARANCES)[number];
 export const isIslandAppearance = (v: unknown): v is IslandAppearance => (ISLAND_APPEARANCES as readonly unknown[]).includes(v);
-export const DEFAULT_ISLAND: IslandSettings = { on: true, appearance: "black" };
+export const ISLAND_DICTATIONS = ["wings", "drop", "center"] as const;
+export type IslandDictation = (typeof ISLAND_DICTATIONS)[number];
+export const isIslandDictation = (v: unknown): v is IslandDictation => (ISLAND_DICTATIONS as readonly unknown[]).includes(v);
+export const DEFAULT_ISLAND: IslandSettings = { on: true, appearance: "black", dictation: "wings" };
 
 /** O `island` guardado, campo a campo: o que falta ou não vale vira o padrão. */
 export function sanitizeIsland(v: unknown): IslandSettings {
@@ -361,6 +366,7 @@ export function sanitizeIsland(v: unknown): IslandSettings {
   return {
     on: o.on !== false,
     appearance: isIslandAppearance(o.appearance) ? o.appearance : DEFAULT_ISLAND.appearance,
+    dictation: isIslandDictation(o.dictation) ? o.dictation : DEFAULT_ISLAND.dictation,
   };
 }
 

@@ -131,7 +131,7 @@ export type Command =
        * A ilha no notch (spec #1957): ligada e a aparência. O helper só a mostra depois do primeiro `config.set {island}`
        * com `on`; as partes do ditado e do Kiwi na ilha põem os campos delas aqui.
        */
-      island?: { on?: boolean; appearance?: "black" | "glass" };
+      island?: { on?: boolean; appearance?: "black" | "glass"; dictation?: "wings" | "drop" | "center" };
       /**
        * O modo preciso (T6602): o caminho do GGUF do Whisper small que o app baixou, ou null para desligar. Com o modelo
        * carregado (`stt.precise ready`), os ditados saem pelo Whisper, com o dicionário como prompt. Vai num `config.set`

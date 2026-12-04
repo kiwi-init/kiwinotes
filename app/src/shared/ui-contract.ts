@@ -419,7 +419,9 @@ export type { NoteModel };
 // 1.128.0 (T2439, spec #1957): a ilha do Kiwi no notch. A `island {on, appearance}` nas settings (ligada e preta de
 //   fábrica; `appearance` é `black` ou `glass`), e o `settings.set {island}` muda cada campo sozinho. O helper recebe no
 //   `config.set {island}`; o atalho Kiwi da ilha abre a Início. Só acréscimo.
-export const UI_CONTRACT_VERSION = "1.128.0";
+// 1.129.0 (T2440, spec #1957): o ditado na ilha, nas três formas (harry #2413). O `island.dictation` nas settings (`wings`,
+//   `drop` ou `center`; `wings` de fábrica), e o `settings.set {island: {dictation}}`. Só acréscimo.
+export const UI_CONTRACT_VERSION = "1.129.0";
 
 /** A voz do Kiwi pelo ElevenLabs nos Ajustes (T31628): só se há chave, nunca ela. */
 export interface ElevenLabsStatus {

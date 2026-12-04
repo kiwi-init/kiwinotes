@@ -69,21 +69,27 @@ describe("islandConfig (spec #1957)", () => {
     dir = tempDir("kiwi-session-");
     // Sem settings.json: os de fábrica.
     const first = await new SettingsStore(dir).load();
-    expect(islandConfig(first)).toEqual({ type: "config.set", island: { on: true, appearance: "black" } });
+    expect(islandConfig(first)).toEqual({ type: "config.set", island: { on: true, appearance: "black", dictation: "wings" } });
     // O que a sessão manda ao helper de fato, pelo mesmo caminho da abertura e de cada mudança nos Ajustes.
     const sent: unknown[] = [];
     const fake = { sidecar: { send: async (c: unknown) => (sent.push(c), { ok: true }) }, precise: { apply: () => {} } };
     await Session.prototype.settingsChanged.call(fake as unknown as Session, first);
-    expect(sent).toContainEqual({ type: "config.set", island: { on: true, appearance: "black" } });
+    expect(sent).toContainEqual({ type: "config.set", island: { on: true, appearance: "black", dictation: "wings" } });
     // Num config.set só dele: um helper de antes da ilha que recusar o campo não leva junto os outros ajustes.
     const island = sent.filter((c) => (c as { island?: unknown }).island !== undefined);
-    expect(island).toEqual([{ type: "config.set", island: { on: true, appearance: "black" } }]);
+    expect(island).toEqual([{ type: "config.set", island: { on: true, appearance: "black", dictation: "wings" } }]);
+  });
+
+  test("a forma do ditado na ilha vai junto, no mesmo config.set (T2440)", async () => {
+    dir = tempDir("kiwi-session-");
+    await new SettingsStore(dir).save({ island: { on: true, appearance: "black", dictation: "center" } });
+    expect(islandConfig(await new SettingsStore(dir).load())).toEqual({ type: "config.set", island: { on: true, appearance: "black", dictation: "center" } });
   });
 
   test("desligada e de vidro, salvas, vão assim", async () => {
     dir = tempDir("kiwi-session-");
-    await new SettingsStore(dir).save({ island: { on: false, appearance: "glass" } });
-    expect(islandConfig(await new SettingsStore(dir).load())).toEqual({ type: "config.set", island: { on: false, appearance: "glass" } });
+    await new SettingsStore(dir).save({ island: { on: false, appearance: "glass", dictation: "wings" } });
+    expect(islandConfig(await new SettingsStore(dir).load())).toEqual({ type: "config.set", island: { on: false, appearance: "glass", dictation: "wings" } });
   });
 });
 

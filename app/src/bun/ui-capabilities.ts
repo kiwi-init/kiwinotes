@@ -31,7 +31,7 @@ import { isCatColorChoice } from "../shared/kiwicat-colors.ts";
 import { catSize, isCatPosition, isCatSize } from "../shared/kiwicat-place.ts";
 import { type CatVoiceId, isCatVoiceId } from "../shared/cat-voices.ts";
 import { isCustomRoutineId, isRoutineKind, isRoutineTime, ROUTINE_KINDS, routineFolder } from "../shared/agent-routines.ts";
-import { type AppSettings, ISLAND_APPEARANCES, isIslandAppearance, MAX_PINNED, type SettingsPatch,
+import { type AppSettings, ISLAND_APPEARANCES, ISLAND_DICTATIONS, isIslandAppearance, isIslandDictation, MAX_PINNED, type SettingsPatch,
 } from "../store/settings.ts";
 import { filePath, folderPath, notePath, VaultError } from "../notes/paths.ts";
 import type { CalendarCreate, CalendarDelete, CalendarDuplicate, CalendarUndo, CalendarUpdate } from "../shared/calendar.ts";
@@ -909,12 +909,15 @@ export function uiCapabilities(deps: CapabilityDeps,
           if (typeof value !== "boolean") throw bad("cues must be true or false");
           patch.cues = value;
         } else if (key === "island") {
-          // A ilha no notch (1.128.0, spec #1957): `on` e `appearance`, cada um sozinho ou os dois; o que não vem fica como
-          // está. O helper recebe no `config.set {island}`.
+          // A ilha no notch (1.128.0, spec #1957): `on`, `appearance` e `dictation` (1.129.0, T2440), cada um sozinho ou
+          // juntos; o que não vem fica como está. O helper recebe no `config.set {island}`.
           const island = object(value, "island");
           const keys = Object.keys(island);
-          const valid = (k: string) => (k === "on" ? typeof island[k] === "boolean" : k === "appearance" && isIslandAppearance(island[k]));
-          if (!keys.length || !keys.every(valid)) throw bad(`island.on must be true or false; island.appearance one of ${ISLAND_APPEARANCES.join(", ")}`);
+          const valid = (k: string) =>
+            k === "on" ? typeof island[k] === "boolean" : k === "appearance" ? isIslandAppearance(island[k]) : k === "dictation" && isIslandDictation(island[k]);
+          if (!keys.length || !keys.every(valid)) {
+            throw bad(`island.on must be true or false; island.appearance one of ${ISLAND_APPEARANCES.join(", ")}; island.dictation one of ${ISLAND_DICTATIONS.join(", ")}`);
+          }
           const current = (await deps.settings.load()).island;
           patch.island = { ...current, ...(island as Partial<AppSettings["island"]>) };
         } else if (key === "liveText") {
