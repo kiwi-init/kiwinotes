@@ -26,11 +26,12 @@ usage: kiwi-helper --socket <path> [--dump-wav <dir>]
                     show → first frame, and (with --blocked) a fetch, a WebSocket and a navigation that must be refused;
                     (with --glass-cpu, spec #33) the helper's CPU with the bubble's glass off, still and moving;
                     one JSON line, then exit. No mic, no hotkey, no permission asks, nothing on screen
-  --glass-probe <dir> [--page <dist/catoverlay>] [--shots] [--cpu <s>]  the liquid glass on and off (spec #33, T1298):
+  --glass-probe <dir> [--page <dist/catoverlay>] [--shots] [--opens <n>] [--cpu <s>]  the liquid glass on and off (spec #33, T1298):
                     the pill, the dictionary card, the meeting panel and the cat's bubble in windows outside every
                     screen; --shots: prints with the glass, with "Reduce transparency" switched on and off while they
                     are open (injected, the Mac's setting untouched) and as on macOS 25, and how much the backdrop
-                    shows through; --cpu: the CPU of each scene, with the glass of the current rule (KIWI_GLASS=off)
+                    shows through; --opens: the bubble's first open, n times from scratch, each one in the glass
+                    (T1965); --cpu: the CPU of each scene, with the glass of the current rule (KIWI_GLASS=off)
   --island-probe <dir> [--scenes abrir,clique,gravacao,audio-do-mac,kiwi-cresce,kiwi-gato] [--screens notch,no-notch] [--backdrops foto,claro,escuro]
                     [--cat-page <dist/catoverlay>] (the cat page, for the kiwi-gato scene and the cat-form checks)
                     [--appearances black,glass] [--reduce-motion] [--checks] [--island-cpu <s>]  the island in the notch
@@ -197,6 +198,9 @@ while let arg = args.next() {
     case "--island-cpu":
         guard let v = args.next(), let s = Double(v), s > 0, islandProbe != nil else { fail("--island-cpu <seconds>, after --island-probe") }
         islandProbe?.cpu = s
+    case "--opens":
+        guard let v = args.next(), let n = Int(v), n > 0, glassProbe != nil else { fail("--opens <n>, after --glass-probe") }
+        glassProbe?.opens = n
     case "--ocr":
         guard let path = args.next() else { fail("--ocr needs a file") }
         ocrFiles.append(path)

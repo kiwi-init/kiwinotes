@@ -17,6 +17,10 @@ import SwiftUI
 /// Sem o vidro, a superfície é a de hoje: nada passa do 0,94 da pílula de hoje. O balão também confere que a página
 /// saiu do vidro (`data-glass`) e que o vidro nativo sumiu. Uma linha JSON no fim; sai com 1 se algo falhar.
 ///
+/// `--opens <n>` (T1965): a 1ª abertura do balão, `n` vezes, cada uma do zero (um `CatOverlay` novo, a página de
+/// verdade), sem forçar o vidro: como no app, que carrega a página e só depois a mostra. Cada abertura tem de sair com a
+/// página e o vidro nativo no vidro. A falha é intermitente (o `set({glass})` antes de a página existir), por isso várias.
+///
 /// `--cpu <s>`: a CPU do helper (o processo todo) e a da página do gato (o `WebContent` dela), com o vidro da regra de
 /// agora (`KIWI_GLASS=off` desliga): cada cena por `s` segundos. Quem roda repete e tira a mediana.
 @MainActor
@@ -26,6 +30,7 @@ enum GlassProbe {
         var page: String?
         var shots = false
         var cpu: Double = 0
+        var opens = 0
     }
 
     static func run(_ o: Options) async -> Int32 {
@@ -41,6 +46,16 @@ enum GlassProbe {
                 var rows: [[String: Any]] = []
                 ok = await shots(o, out, &rows) && ok
                 result["shots"] = rows
+            }
+        }
+        if o.opens > 0 {
+            if !KiwiGlass.on {
+                result["opens"] = "pulado: o vidro já está desligado neste Mac (macOS < 26, Reduzir transparência ou KIWI_GLASS=off)" // i18n-ok: sondagem fora da tela (spec #33), texto inventado que a pessoa nunca vê
+                ok = false
+            } else {
+                let (rows, passed) = await opens(o)
+                result["opens"] = rows
+                ok = passed && ok
             }
         }
         if o.cpu > 0 { result["cpu"] = await cpu(o) }
@@ -81,6 +96,27 @@ enum GlassProbe {
             await notice(nil)
         }
         return ok
+    }
+
+    /// `--opens`: cada abertura do zero, alternando o tema; uma linha por abertura.
+    private static func opens(_ o: Options) async -> (rows: [[String: Any]], ok: Bool) {
+        var rows: [[String: Any]] = []
+        var ok = true
+        for i in 0..<o.opens {
+            let dark = i % 2 == 1
+            let stage = await Stage.open(page: o.page, dark: dark, only: ["balao"])
+            var row: [String: Any] = ["abertura": i + 1, "tema": dark ? "escuro" : "claro"]
+            if let cat = stage.cat {
+                row.merge(await cat.surface.checks(true) ?? ["ok": false]) { a, _ in a }
+            } else {
+                row["ok"] = false
+                row["erro"] = "a página do gato não ficou pronta" // i18n-ok: sondagem fora da tela (spec #33), texto inventado que a pessoa nunca vê
+            }
+            if row["ok"] as? Bool != true { ok = false }
+            rows.append(row)
+            stage.close()
+        }
+        return (rows, ok)
     }
 
     /// A regra injetada (ou a do Mac, com `nil`) e o aviso de verdade do `NSWorkspace`, como quando a pessoa mexe no
