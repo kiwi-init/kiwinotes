@@ -6,10 +6,11 @@
 //    e a pílula não abre, a forma é a que o ditado pede, o ✕ e o ✓ no hover, o processando sem os atalhos, o erro em cada
 //    forma, a gota fora da forma e pegando o clique, a volta ao ponto, e nenhum relógio depois.
 // 3. A CPU (`--island-cpu`, a `dictationCpu`): o processo inteiro, ouvindo em cada forma (os níveis de mentira, no ritmo do
-//    `audio.level`) e parado depois. A pílula de hoje, do mesmo jeito, vai junto para comparar. Os tetos são o medido com
-//    folga para o ruído da máquina; o que passar deles é regressão. Medidos com o helper release, o que vai no app.
+//    `audio.level`) e parado depois, com o helper release, o que vai no app. A máquina é dividida e o absoluto muda muito
+//    de uma medida para outra, então são 3 rodadas, vale a mediana, e o teto de "ouvindo" é relativo: cada forma no máximo
+//    1,2× a pílula de hoje, medida do mesmo jeito nas mesmas rodadas. Parada, depois, o teto é absoluto (perto de 0).
 // 4. `--video <pasta>`: as três formas em vídeo (WebP e MP4), com e sem notch, preta e vidro, e com o "Reduzir movimento",
-//    para o `evidence/T2440/`.
+//    para o `evidence/T2440/`. Com ele, a CPU fica de fora, para cada lote caber no `kiwi lock bench` (até 8 min).
 //
 // Máquina compartilhada: pegue `kiwi lock bench --ttl 10m` antes (AGENTS.md).
 //
@@ -35,15 +36,11 @@ const SECONDS = Number(arg("--seconds") ?? 6);
 const VIDEO = arg("--video");
 const FORMS = ["wings", "drop", "center"] as const;
 
-/** O teto de cada medida, em % de um núcleo (o medido com folga). */
-const CPU_CEILING: Record<string, number> = {
-  "listening-wings": 15,
-  "listening-drop": 15,
-  "listening-center": 15,
-  "idle-after-wings": 0.3,
-  "idle-after-drop": 0.3,
-  "idle-after-center": 0.3,
-};
+const ROUNDS = 3;
+/** Ouvindo: no máximo isto vezes a pílula de hoje. */
+const LISTENING_VS_TODAY = 1.2;
+/** Parada, depois do ditado: em % de um núcleo. */
+const IDLE_CEILING = 0.3;
 
 let failed = false;
 const fail = (what: string) => {
@@ -126,14 +123,24 @@ function checks(): void {
 }
 
 function cpu(): void {
-  const r = probe(["--island-cpu", String(SECONDS)]);
-  const today = r.dictationCpu?.["pill-today-listening"];
-  if (today !== undefined) console.log(`a pílula de hoje, ouvindo: ${today.toFixed(2)} % (para comparar)`);
-  for (const [scene, ceiling] of Object.entries(CPU_CEILING)) {
-    const v = r.dictationCpu?.[scene];
-    if (v === undefined) fail(`cpu: sem a medida "${scene}"`);
-    else if (v > ceiling) fail(`cpu: ${scene} ${v.toFixed(2)} % > ${ceiling} %`);
-    else console.log(`ok cpu: ${scene} ${v.toFixed(2)} % (teto ${ceiling} %)`);
+  const runs = Array.from({ length: ROUNDS }, () => probe(["--island-cpu", String(SECONDS)]).dictationCpu ?? {});
+  const median = (key: string) => {
+    const v = runs.map((r) => r[key]).filter((x): x is number => typeof x === "number").sort((a, b) => a - b);
+    return v.length === ROUNDS ? v[Math.floor(ROUNDS / 2)] : undefined;
+  };
+  const today = median("pill-today-listening");
+  if (today === undefined) return fail("cpu: sem a medida da pílula de hoje");
+  console.log(`a pílula de hoje, ouvindo: ${today.toFixed(2)} % (mediana de ${ROUNDS})`);
+  for (const form of FORMS) {
+    const listening = median(`listening-${form}`);
+    const idle = median(`idle-after-${form}`);
+    const ceiling = today * LISTENING_VS_TODAY;
+    if (listening === undefined) fail(`cpu: sem a medida listening-${form}`);
+    else if (listening > ceiling) fail(`cpu: ouvindo, ${form} ${listening.toFixed(2)} % > ${ceiling.toFixed(2)} % (${LISTENING_VS_TODAY}× a pílula)`);
+    else console.log(`ok cpu: ouvindo, ${form} ${listening.toFixed(2)} % (${(listening / today).toFixed(2)}× a pílula de hoje)`);
+    if (idle === undefined) fail(`cpu: sem a medida idle-after-${form}`);
+    else if (idle > IDLE_CEILING) fail(`cpu: parada depois, ${form} ${idle.toFixed(2)} % > ${IDLE_CEILING} %`);
+    else console.log(`ok cpu: parada depois, ${form} ${idle.toFixed(2)} % (teto ${IDLE_CEILING} %)`);
   }
 }
 
@@ -170,8 +177,8 @@ function videos(out: string): void {
 try {
   await ipc();
   checks();
-  cpu();
   if (VIDEO) videos(path.resolve(VIDEO));
+  else cpu();
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

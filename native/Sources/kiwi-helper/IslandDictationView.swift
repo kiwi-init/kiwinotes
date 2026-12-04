@@ -159,11 +159,16 @@ struct IslandDrop: View {
         let glass = island.appearance == .glass
         // Under the shape of now: when the island opens under the pointer, the drop goes down with it, with the same spring.
         let frame = drop.frame(under: island.shape, screen: island.screen)
-        IslandMarks(marks: drop.marks, dictation: dictation, island: island, bars: IslandDictation.wideBars)
+        ZStack {
+            // The shadow is a still layer of its own: a `.shadow` on the pill would be drawn again at each frame of the
+            // waves (the CPU of form B doubled with it).
+            Capsule(style: .continuous).fill(.black.opacity(0.3)).blur(radius: 10).offset(y: 4)
+            IslandMarks(marks: drop.marks, dictation: dictation, island: island, bars: IslandDictation.wideBars)
+                .frame(width: drop.width, height: IslandDictationDrop.height)
+                .background { if !glass { Capsule(style: .continuous).fill(.black) } }
+                .modifier(IslandDropGlass(on: glass))
+        }
             .frame(width: drop.width, height: IslandDictationDrop.height)
-            .background { if !glass { Capsule(style: .continuous).fill(.black) } }
-            .modifier(IslandDropGlass(on: glass))
-            .shadow(color: .black.opacity(0.3), radius: 10, y: 4)
             .scaleEffect(out || island.reduceMotion ? 1 : 0.4, anchor: .top)
             .offset(y: out || island.reduceMotion ? 0 : -(IslandDictationDrop.gap + IslandDictationDrop.height))
             .opacity(out || island.reduceMotion ? 1 : 0)
