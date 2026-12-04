@@ -1,6 +1,7 @@
 import AppKit
 import Darwin
 import KiwiHelperCore
+import SwiftUI
 
 /// The dictation in the island, off screen (spec #1957, T2440): the scenes `ditado-asas`, `ditado-gota` and
 /// `ditado-centro` of `--island-probe`, its checks and its CPU. No mic: the real `Overlay` gets made-up levels and a
@@ -135,6 +136,31 @@ enum IslandDictationProbe {
     /// right after, at rest.
     static func cpu(_ seconds: Double) async -> [String: Double] {
         var out: [String: Double] = [:]
+        // Today's pill, the same way (the same levels and text), to compare: off screen, in a panel of its own.
+        do {
+            let state = OverlayViewState()
+            state.visible = true
+            state.phase = .listening
+            state.live = sentence[3]
+            let panel = ProbePanel.make(frame: CGRect(origin: CGPoint(x: -30_000, y: -29_000), size: Overlay.panelSize), opaque: false)
+            panel.contentView = NSHostingView(rootView: OverlayView(state: state))
+            var model = OverlayModel()
+            model.set(.listening, at: 0)
+            let t0 = ProcessInfo.processInfo.systemUptime
+            let timer = Timer(timeInterval: 1.0 / 20, repeats: true) { _ in
+                MainActor.assumeIsolated {
+                    model.push(level: level(ProcessInfo.processInfo.systemUptime - t0))
+                    state.bars = model.bars
+                }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            try? await Task.sleep(for: .seconds(1))
+            out["ouvindo, a pílula de hoje"] = await measure(seconds)
+            timer.invalidate()
+            panel.orderOut(nil)
+            panel.contentView = nil
+            try? await Task.sleep(for: .milliseconds(300))
+        }
         for style in IslandDictationStyle.allCases {
             let rig = await Rig.open(IslandProbe.screen("notch"), backdrop: "escuro", appearance: .black)
             let d = driver(rig)
@@ -163,6 +189,11 @@ enum IslandDictationProbe {
         return (pct * 100).rounded() / 100
     }
 
+    /// A made-up voice level at `t` seconds.
+    nonisolated static func level(_ t: Double) -> Float {
+        Float(0.25 + 0.6 * abs(sin(t * 6.3)) * (0.5 + 0.5 * abs(sin(t * 1.7))))
+    }
+
     // MARK: - The driver
 
     /// The real `Overlay`, fed as the helper feeds it, with the island of the probe.
@@ -188,8 +219,7 @@ enum IslandDictationProbe {
             let t0 = ProcessInfo.processInfo.systemUptime
             // A made-up voice, at about the pace of `audio.level`.
             let timer = Timer(timeInterval: 1.0 / 20, repeats: true) { [overlay] _ in
-                let t = ProcessInfo.processInfo.systemUptime - t0
-                overlay.push(level: Float(0.25 + 0.6 * abs(sin(t * 6.3)) * (0.5 + 0.5 * abs(sin(t * 1.7)))))
+                overlay.push(level: IslandDictationProbe.level(ProcessInfo.processInfo.systemUptime - t0))
             }
             RunLoop.main.add(timer, forMode: .common)
             levels = timer

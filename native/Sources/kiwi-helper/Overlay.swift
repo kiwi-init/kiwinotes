@@ -90,7 +90,7 @@ final class Overlay {
         DispatchQueue.main.async { [self] in
             guard model.phase == .listening else { return }
             model.push(level: level)
-            if inIsland { island.bars = model.bars } else { state.bars = model.bars }
+            if inIsland { island.bars.all = model.bars } else { state.bars = model.bars }
         }
     }
 
@@ -105,7 +105,7 @@ final class Overlay {
         if inIsland {
             island.dictation.set(model.phase, message: model.message)
             island.dictation.setLive(model.live)
-            island.bars = model.bars
+            island.bars.all = model.bars
             onIslandChange?()
         }
     }

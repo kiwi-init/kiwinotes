@@ -11,8 +11,9 @@ import SwiftUI
 final class IslandDictationViewState: ObservableObject {
     @Published var dictation = IslandDictationState()
     @Published var style: IslandDictationStyle = .default
-    /// The bars change at the pace of `audio.level`; only the waves read them, so nothing else redraws.
-    @Published var bars: [Float] = Array(repeating: 0, count: 13)
+    /// The bars change at the pace of `audio.level`, in their own object: only the waves read them, so nothing else
+    /// redraws at each level.
+    let bars = IslandBars()
     var onCancel: () -> Void = {}
     var onFinish: () -> Void = {}
 
@@ -90,7 +91,7 @@ struct IslandMarks: View {
             Image(systemName: "mic.fill").font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(active ? IslandDictationColors.accent : IslandDictationColors.dim)
         case .waves:
-            IslandWaves(bars: IslandDictation.bars(dictation.bars, count: bars), reduceMotion: island.reduceMotion)
+            IslandWaves(bars: dictation.bars, count: bars, reduceMotion: island.reduceMotion)
         case .dots:
             ThinkingDots(reduceMotion: island.reduceMotion, color: .white)
                 .scaleEffect(0.8)
@@ -189,13 +190,20 @@ private struct IslandDropGlass: ViewModifier {
     }
 }
 
-/// The level bars of the island: the real ones (`OverlayModel.bars`), narrower than the pill's.
+/// The levels of the dictation, for the waves alone.
+final class IslandBars: ObservableObject {
+    @Published var all: [Float] = Array(repeating: 0, count: 13)
+}
+
+/// The level bars of the island: the real ones (`OverlayModel.bars`), the `count` in the middle, narrower than the pill's.
 struct IslandWaves: View {
-    let bars: [Float]
+    @ObservedObject var bars: IslandBars
+    let count: Int
     let reduceMotion: Bool
     var height: CGFloat = 14
 
     var body: some View {
+        let bars = IslandDictation.bars(self.bars.all, count: count)
         HStack(alignment: .center, spacing: 2.5) {
             ForEach(bars.indices, id: \.self) { i in
                 Capsule(style: .continuous)
