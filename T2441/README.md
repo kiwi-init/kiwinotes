@@ -21,6 +21,8 @@ Com a ilha desligada, ou na tela cheia (onde a ilha não aparece), fica a janela
 
 O pedido, o "Pensando…", o andamento ("Lendo 3 notas…") e a resposta crescem para baixo dentro da ilha. A resposta tem um teto de altura, e o que passa dele rola.
 
+Embaixo da resposta ficam as notas que ela cita e o **Ligar a pesquisa na web**, como no balão do gato. O clique numa nota a abre, e o do botão liga a pesquisa, pelos mesmos caminhos do balão. Na saída, a resposta some junto com a ilha, sem voltar ao "Pensando…".
+
 Nas asas ficam o ponto do Kiwi e o andamento: os pontinhos enquanto ele trabalha, o ✓ quando termina e o ! no erro. Com o ponteiro em cima, a conversa fica na tela e o gato não sai. Quando o ponteiro sai, a ilha volta ao ponto.
 
 | | Preta | Vidro |
@@ -61,10 +63,10 @@ Não há mola nem crescer, e o Kiwi não desliza: ele aparece no lugar.
 
 ## A CPU parada
 
-Medida com o helper release e o `kiwi lock bench`. Com o Kiwi parado na resposta, dentro da ilha, a CPU fica em **0,02 %** (o teto no `island-check` é 0,5 %). As outras cenas seguem como no T2439.
+Medida com o helper release e o `kiwi lock bench`. Com o Kiwi parado na resposta, dentro da ilha, a CPU fica em **0,03 %** (o teto no `island-check` é 0,5 %). As outras cenas seguem como no T2439.
 
 ## O que falta provar
 
-- **O teclado de verdade no campo**, e o clique fora que fecha. Fora da tela, a ilha nunca pega o teclado.
+- **O teclado de verdade no campo.** A sondagem confere o estado: o campo aberto aceita o teclado e liga o monitor do clique fora, e cada saída (enviar, Esc, clique em outro app, o fim do pedido, a ilha desligada) desliga os dois. Fora da tela, só o `makeKey()` não acontece, para não tirar o teclado do app da frente.
 - **A tela cheia:** lá a ilha não aparece, e o gato volta para a janela dele.
 - **O vídeo final, no app empacotado:** sai quando as partes A, B e C estiverem juntas.
