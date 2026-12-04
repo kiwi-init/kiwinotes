@@ -8,7 +8,7 @@
 // Então quem sobe o helper de verdade (o headless e os roteiros que o chamam direto) usa uma cópia remarcada com o SDK de
 // `native/release-sdk.txt` (`vtool -set-build-version`, assinada ad hoc). A cópia fica ao lado do helper
 // (`kiwi-helper-sdk26.5`): o `@rpath` dele (o framework do transcribe) e os bundles do SwiftPM são procurados ali. Ela se
-// refaz quando o helper é mais novo que ela. Nada de tela nem de LaunchServices: só arquivos no `.build`.
+// refaz quando o conteúdo do helper muda (o sha256 em `<cópia>.src`). Nada de tela nem de LaunchServices: só arquivos no `.build`.
 //
 // `KIWI_HELPER_SDK=local` desliga (o comportamento antigo, o SDK que o build deu). O `swift test` não passa por aqui:
 // ele roda dentro do `xctest` do Xcode, e é o SDK dele que conta.
