@@ -7,8 +7,9 @@ import SwiftUI
 /// the transparent page; the page draws the text, the markdown and the buttons and sends the bubble's shape every
 /// frame it changes (`CatBubbleGlass`).
 ///
-/// - The native side has no spring of its own on the shape: the page animates the size ("Ver mais" grows together
-///   with the glass, harry #514). The native side only animates the glass coming in and going out.
+/// - The native side has no spring of its own on the bubble's size: the page animates it ("Ver mais" grows together
+///   with the glass, harry #514). The native side only animates the glass coming in and going out: out of a drop at
+///   the tail's tip, against the cat, growing into the bubble with the arrow, and back into it (spec #1942, T3020).
 /// - Only on macOS 26 or newer, with `KiwiGlass.on`. Otherwise the panel holds the web view alone, as before.
 @MainActor
 final class CatGlassModel: ObservableObject {
@@ -46,19 +47,37 @@ struct CatGlassBackdrop: View {
     static let errorColor = Color(red: 1, green: 0x69 / 255, blue: 0x61 / 255)
 
     var body: some View {
-        GeometryReader { geo in
+        let reduce = Self.reduceMotion, shown = model.shown
+        ZStack {
             if let glass = model.shape {
-                let shape = CatGlassShape(glass: glass)
+                // Out of the drop at the tip and back into it (the approved springs, `LiquidMotion`); with "Reduce
+                // motion" the bubble only fades, at its size.
+                let shape = CatGlassShape(glass: glass, progress: Self.progress(shown: shown, reduceMotion: reduce))
                 Color.clear
                     .glassEffect(Self.glass(glass), in: shape)
                     .overlay(Self.outline(glass).map { shape.stroke($0, lineWidth: 1.5) })
-                    // The glass comes out of the tail's tip, like the page's bubble.
-                    .opacity(model.shown ? 1 : 0)
-                    .scaleEffect(model.shown || Self.reduceMotion ? 1 : 0.9, anchor: Self.anchor(glass.tip, in: geo.size))
+                    .animation(Self.opacity(shown: shown, reduceMotion: reduce)) { $0.opacity(shown ? 1 : 0) }
             }
         }
-        .animation(Self.reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.75), value: model.shown)
+        .animation(Self.motion(shown: shown, reduceMotion: reduce), value: shown)
         .allowsHitTesting(false)
+    }
+
+    /// How far out of the drop the glass is: 1 (the bubble) when shown, 0 (the drop) when not. With "Reduce motion",
+    /// always the bubble.
+    static func progress(shown: Bool, reduceMotion: Bool) -> CGFloat {
+        shown || reduceMotion ? 1 : 0
+    }
+
+    /// The spring of the shape: `surgir` coming out, `fechar` going back.
+    static func motion(shown: Bool, reduceMotion: Bool) -> Animation {
+        LiquidMotion.anim(shown ? LiquidMotion.surgir : LiquidMotion.fechar, reduceMotion: reduceMotion)
+    }
+
+    /// The drop shows at once coming out; going back, it fades at the end of the way, into the cat.
+    static func opacity(shown: Bool, reduceMotion: Bool) -> Animation {
+        if reduceMotion { return LiquidMotion.esmaecer }
+        return shown ? .easeOut(duration: 0.12) : .easeIn(duration: 0.2).delay(0.22)
     }
 
     static func glass(_ glass: CatBubbleGlass) -> Glass {
@@ -71,19 +90,21 @@ struct CatGlassBackdrop: View {
         glass.strokesOutline ? errorColor : nil
     }
 
-    static func anchor(_ point: CGPoint, in size: CGSize) -> UnitPoint {
-        guard size.width > 0, size.height > 0 else { return .center }
-        return UnitPoint(x: point.x / size.width, y: point.y / size.height)
-    }
-
     static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 }
 
-/// The page's shape as a SwiftUI shape. Not animatable on purpose: the page animates it.
+/// The page's shape as a SwiftUI shape. Only the way out of the drop animates (`progress`); the bubble's own size,
+/// the page animates.
 struct CatGlassShape: Shape {
     let glass: CatBubbleGlass
+    var progress: CGFloat = 1
 
-    func path(in _: CGRect) -> Path { Path(glass.path) }
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func path(in _: CGRect) -> Path { Path(glass.morph(progress)) }
 }
 
 /// The overlay panel's content on macOS 26: the glass under the page. The web view stays on top and takes every

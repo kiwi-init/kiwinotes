@@ -488,7 +488,7 @@ try {
     assert.equal((await stats(p)).lang, "pt");
     await ctx.close();
   }
-  report.checks.push("English (lang=en): See more/See less, the question, both × and the VoiceOver line in English, no pt text on the page; set({lang}) switches back to pt with the bubble still open");
+  report.checks.push("English (lang=en): See more/See less, the question, the bubble ×, the cat's label and the VoiceOver line in English, no pt text on the page; set({lang}) switches back to pt with the bubble still open");
 
   // A folha em WebP: cada print sobre um fundo de mesa, como por cima de outro app.
   const sheet = await browser.newPage({ deviceScaleFactor: 1, viewport: { width: 1480, height: 900 } });

@@ -127,6 +127,12 @@
         }
       }
       body[data-glass="true"] #bubble .kn-bubble-tail { display: none; }
+      /* Com o vidro (spec #1942, T3020), o vidro nativo nasce de uma gota na ponta do bico e cresce até o balão; o texto
+         e os botões aparecem quando ele já está quase no tamanho, e saem antes de ele voltar à gota. */
+      body[data-glass="true"] #bubble[data-on="true"][data-peek="true"] {
+        transition: opacity 200ms var(--ease, ease) 220ms, transform var(--fast, 140ms) var(--ease, ease);
+      }
+      @media (prefers-reduced-motion: reduce) { body[data-glass="true"] #bubble[data-on="true"][data-peek="true"] { transition: opacity 200ms ease; } }
       /* O "Ver mais" com o vidro (harry #514): o main.ts anima a altura e a largura; o conteúdo fica dentro dela. */
       body[data-glass="true"] #bubble[data-sizing="true"] { overflow: hidden; }
       html, body { background: transparent; }
