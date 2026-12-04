@@ -128,6 +128,11 @@ export type Command =
       /** O texto ao vivo na pílula (spec #71; padrão: ligado). Desligado, o helper não decodifica durante a fala. */
       liveText?: boolean;
       /**
+       * A ilha no notch (spec #1957): ligada e a aparência. O helper só a mostra depois do primeiro `config.set {island}`
+       * com `on`; as partes do ditado e do Kiwi na ilha põem os campos delas aqui.
+       */
+      island?: { on?: boolean; appearance?: "black" | "glass" };
+      /**
        * O modo preciso (T6602): o caminho do GGUF do Whisper small que o app baixou, ou null para desligar. Com o modelo
        * carregado (`stt.precise ready`), os ditados saem pelo Whisper, com o dicionário como prompt. Vai num `config.set`
        * só dele: um helper antigo que recusa o campo não derruba os outros.
@@ -138,7 +143,8 @@ export type Command =
       /** Os apps que contam como reunião (substitui a lista padrão: Teams, Zoom, Webex, Slack, FaceTime e os navegadores). */
       meetingApps?: MeetingApp[];
     }
-  | { type: "meeting.start"; app?: string; chunkDuration?: number }
+  /** `mine: false` (a ilha, spec #1957): só o áudio do Mac; o mic da pessoa nem abre, e o canal "você" começa pausado. */
+  | { type: "meeting.start"; app?: string; chunkDuration?: number; mine?: boolean }
   | { type: "meeting.stop" }
   | { type: "meeting.pauseMine" }
   | { type: "meeting.resumeMine" }
@@ -255,6 +261,8 @@ export type Command =
    * + `suffix` e passa a cada `value` da `timeline` no seu tempo (segundos depois do comando); cada troca conta como uma
    * tecla. Sai o mesmo `paste.edited` e o mesmo log `paste: edit` de uma colagem de verdade.
    */
+  /** A ilha sem tela (KIWI_DEBUG, spec #1957): o estado dela e, com `shortcut`, o atalho como se fosse clicado. */
+  | { type: "debug.island"; shortcut?: "dictate" | "meeting" | "macAudio" | "kiwi" }
   | { type: "debug.pasteEdit"; pasted: string; prefix?: string; suffix?: string; timeline: { at: number; value: string }[]; app?: string };
 
 /**
@@ -343,6 +351,7 @@ export interface CommandResults {
   "debug.meetingMicUsers": Record<string, never>;
   "debug.agentRecording": Record<string, never>;
   "debug.pasteEdit": { watching: boolean };
+  "debug.island": { on: boolean; appearance: "black" | "glass"; running: boolean; enabled: boolean; stage: "rest" | "peek" | "open" };
 }
 
 // ---------------------------------------------------------- sidecar → Bun
@@ -408,7 +417,9 @@ export type Event =
    * engine manda também `note_recreated` (T7723): a nota sumiu no meio da gravação e a transcrição segue numa nova.
    */
   | { type: "meeting.warning"; session: string; channel?: "mine" | "system"; warning: string }
-  | { type: "meeting.started"; session: string; app?: string; sampleRate: 16000; output: "headphones" | "speaker" | "unknown"; microphone?: Record<string, unknown> }
+  | { type: "meeting.started"; session: string; app?: string; sampleRate: 16000; output: "headphones" | "speaker" | "unknown"; microphone?: Record<string, unknown>; mine?: false }
+  /** Um atalho da ilha clicado (spec #1957): o helper já fez o ditado e as gravações; o `kiwi` o app abre (a Início). */
+  | { type: "island.shortcut"; shortcut: "dictate" | "meeting" | "macAudio" | "kiwi" }
   /** `reason: "error"` (R6): a captura caiu (o mic sumiu, o tap falhou), e o `meeting.error` veio antes. */
   | { type: "meeting.stopped"; session: string; pendingChunks: number; reason?: "error"; error?: string }
   /** O canal "você" pausou ou voltou: o mute do app de reunião, o "pausar meu mic" ou o app (R2, para o card do R6). */
@@ -638,6 +649,7 @@ const COMMAND_TYPES: ReadonlySet<string> = new Set<CommandType>([
   "debug.transcribe",
   "debug.meetingMicUsers",
   "debug.pasteEdit",
+  "debug.island",
 ]);
 
 const EVENT_TYPES: ReadonlySet<string> = new Set<EventType>([
@@ -670,6 +682,7 @@ const EVENT_TYPES: ReadonlySet<string> = new Set<EventType>([
   "hotkey.toggle",
   "hotkey.notes",
   "hotkey.pasteLast",
+  "island.shortcut",
   "record.started",
   "record.stopped",
   "record.cancelled",

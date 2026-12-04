@@ -1,0 +1,177 @@
+// A ilha no notch (spec #1957, T2439), sem mic, sem atalho, sem diálogo e nada na tela de ninguém:
+//
+// 1. Os Ajustes pelo IPC: o helper `--stdio --headless` (KIWI_DEBUG=1) recusa um `config.set {island}` que não vale,
+//    aceita o que vale (os campos das partes B e C passam), e no headless nunca põe a ilha na tela. O atalho Kiwi vira o
+//    `island.shortcut` que o app usa para abrir a Início; o "Áudio do Mac" sem mic não começa nada.
+// 2. A ilha de verdade fora da tela (`kiwi-helper --island-probe --checks`): os tempos do hover (espiar na hora, abrir aos
+//    0,3 s, fechar 0,1 s depois de sair), o clique que passa fora da forma, o "saiu" falso, o interruptor, o "Reduzir
+//    movimento" e o "Reduzir transparência" (injetado, sem mexer no ajuste do Mac).
+// 3. A CPU parada (`--island-cpu`): o processo inteiro, em cada cena. Os tetos são o medido com folga para o ruído da
+//    máquina; o que passar deles é regressão. Medidos com o helper release, o que vai no app.
+// 4. `--video <pasta>`: as cenas em vídeo (WebP e MP4), com e sem notch, preta e vidro, para o `evidence/T<n>/`.
+//
+// Máquina compartilhada: pegue `kiwi lock bench --ttl 10m` antes (AGENTS.md).
+//
+//   (cd ../native && swift build -c release --product kiwi-helper)
+//   bun scripts/island-check.ts [--seconds 6] [--video <pasta>]
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+const app = path.resolve(import.meta.dirname, "..");
+const helper = process.env.KIWI_HELPER ?? path.join(app, "..", "native", ".build", "release", "kiwi-helper");
+if (!existsSync(helper)) {
+  console.error(`sem o helper release em ${helper}: os tetos valem para ele. Rode \`swift build -c release --product kiwi-helper\` em native/.`);
+  process.exit(2);
+}
+if (process.env.KIWI_HELPER) console.log(`aviso: KIWI_HELPER=${helper}; os tetos foram medidos com o release`);
+const arg = (name: string) => {
+  const i = process.argv.indexOf(name);
+  return i > 0 ? process.argv[i + 1] : undefined;
+};
+const SECONDS = Number(arg("--seconds") ?? 6);
+const VIDEO = arg("--video");
+
+/** O teto de cada cena, em % de um núcleo (o medido com folga). */
+const CPU_CEILING: Record<string, number> = {
+  "repouso, com notch": 0.3,
+  "repouso, sem notch": 0.3,
+  "aberta, parada": 0.5,
+  gravando: 2,
+};
+
+let failed = false;
+const fail = (what: string) => {
+  console.log(`FALHOU ${what}`);
+  failed = true;
+};
+const tmp = mkdtempSync(path.join(tmpdir(), "kiwi-island-"));
+
+// MARK: 1. Os Ajustes pelo IPC, no headless
+
+async function ipc(): Promise<void> {
+  const env = { ...process.env, KIWI_DEBUG: "1" };
+  const child = spawn(helper, ["--stdio", "--headless"], { env, stdio: ["pipe", "pipe", "ignore"] });
+  const lines: Record<string, unknown>[] = [];
+  let buf = "";
+  child.stdout.on("data", (d: Buffer) => {
+    buf += d.toString();
+    for (let i = buf.indexOf("\n"); i >= 0; i = buf.indexOf("\n")) {
+      const line = buf.slice(0, i);
+      buf = buf.slice(i + 1);
+      try {
+        lines.push(JSON.parse(line));
+      } catch {}
+    }
+  });
+  const waitFor = async (pred: (m: Record<string, unknown>) => boolean, ms = 15_000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const m = lines.find(pred);
+      if (m) return m;
+      await Bun.sleep(20);
+    }
+    return undefined;
+  };
+  const send = async (id: string, msg: Record<string, unknown>) => {
+    child.stdin.write(`${JSON.stringify({ v: 1, id, ...msg })}\n`);
+    return (await waitFor((m) => m.type === "result" && m.id === id)) as { ok: boolean; error?: string; data?: Record<string, unknown> } | undefined;
+  };
+  try {
+    if (!(await waitFor((m) => m.type === "ready"))) return fail("ipc: o helper não ficou de pé");
+    const before = await send("s0", { type: "debug.island" });
+    if (before?.data?.running !== false) fail(`ipc: antes do config.set, a ilha não podia estar de pé (${JSON.stringify(before)})`);
+    for (const [i, island] of [{ on: "x" }, { appearance: "rosa" }, "on", true].entries()) {
+      const r = await send(`bad${i}`, { type: "config.set", island });
+      if (r?.ok !== false || r.error !== "invalid_value") fail(`ipc: config.set {island: ${JSON.stringify(island)}} devia ser recusado (${JSON.stringify(r)})`);
+    }
+    const ok = await send("set", { type: "config.set", island: { on: true, appearance: "glass", dictation: "drop" } });
+    if (!ok?.ok) fail(`ipc: config.set {island} válido recusado (${JSON.stringify(ok)})`);
+    const state = await send("state", { type: "debug.island" });
+    const d = state?.data ?? {};
+    if (d.on !== true || d.appearance !== "glass") fail(`ipc: o helper não guardou a ilha (${JSON.stringify(d)})`);
+    if (d.enabled !== false || d.running !== false) fail(`ipc: no headless a ilha nunca vai à tela (${JSON.stringify(d)})`);
+    const kiwi = await send("kiwi", { type: "debug.island", shortcut: "kiwi" });
+    if (!kiwi?.ok || !(await waitFor((m) => m.type === "island.shortcut" && m.shortcut === "kiwi"))) fail("ipc: o atalho Kiwi não avisou o app");
+    await send("mac", { type: "debug.island", shortcut: "macAudio" });
+    if (!(await waitFor((m) => m.type === "meeting.error" && m.error === "headless_no_mic", 3000))) fail("ipc: o Áudio do Mac no headless devia ser recusado");
+    if (lines.some((m) => m.type === "meeting.started")) fail("ipc: uma gravação começou no headless");
+    const bad = await send("badShortcut", { type: "debug.island", shortcut: "outro" });
+    if (bad?.ok !== false) fail("ipc: um atalho que não existe devia ser recusado");
+    if (!failed) console.log("ok ipc: os Ajustes, o atalho Kiwi e o headless");
+  } finally {
+    child.kill("SIGTERM");
+  }
+}
+
+// MARK: 2 e 3. A ilha fora da tela: as conferências e a CPU
+
+type Probe = { ok: boolean; checks?: { check: string; ok: boolean; detail: unknown }[]; cpu?: Record<string, number>; scenes?: { name: string; frames: number }[] };
+
+function probe(args: string[], timeout = 240_000): Probe {
+  const r = spawnSync(helper, ["--island-probe", tmp, ...args], { encoding: "utf8", timeout });
+  const line = r.stdout.trim().split("\n").at(-1) ?? "{}";
+  try {
+    return JSON.parse(line) as Probe;
+  } catch {
+    return { ok: false };
+  }
+}
+
+function checks(): void {
+  const r = probe(["--checks"]);
+  for (const c of r.checks ?? []) if (!c.ok) fail(`probe ${c.check} (${JSON.stringify(c.detail)})`);
+  if (!r.checks?.length) fail("probe: nenhuma conferência voltou");
+  else if (r.ok) console.log(`ok probe: ${r.checks.length} conferências (o hover, o clique que passa, o interruptor, a acessibilidade)`);
+}
+
+function cpu(): void {
+  const r = probe(["--island-cpu", String(SECONDS)]);
+  for (const [scene, ceiling] of Object.entries(CPU_CEILING)) {
+    const v = r.cpu?.[scene];
+    if (v === undefined) fail(`cpu: sem a cena "${scene}"`);
+    else if (v > ceiling) fail(`cpu: ${scene} ${v.toFixed(2)} % > ${ceiling} %`);
+    else console.log(`ok cpu: ${scene} ${v.toFixed(2)} % (teto ${ceiling} %)`);
+  }
+}
+
+// MARK: 4. Os vídeos
+
+function videos(out: string): void {
+  mkdirSync(out, { recursive: true });
+  const sets: string[][] = [
+    ["--scenes", "abrir,clique,gravacao,audio-do-mac", "--screens", "notch,no-notch", "--appearances", "black,glass", "--backdrops", "foto"],
+    ["--scenes", "abrir,gravacao", "--screens", "notch", "--appearances", "black,glass", "--backdrops", "claro,escuro"],
+    ["--scenes", "abrir,gravacao", "--screens", "notch", "--appearances", "black", "--backdrops", "foto", "--reduce-motion"],
+  ];
+  for (const set of sets) {
+    const r = probe(set, 600_000);
+    if (!r.ok) fail(`vídeo: ${set.join(" ")}`);
+    for (const s of r.scenes ?? []) {
+      const dir = path.join(tmp, s.name);
+      const frames = readdirSync(dir).filter((f) => f.endsWith(".png")).length;
+      // O MP4 inteiro, e o WebP animado com a metade dos pixels (o tamanho de um print do PR).
+      const mp4 = spawnSync("ffmpeg", ["-loglevel", "error", "-y", "-framerate", "30", "-i", path.join(dir, "%04d.png"), "-vf", "scale=1520:-2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20", path.join(out, `${s.name}.mp4`)]);
+      // O ffmpeg daqui não tem o WebP: ele reduz os quadros, e o `img2webp` (libwebp) junta a 30 quadros por segundo.
+      const small = path.join(dir, "small");
+      mkdirSync(small, { recursive: true });
+      const scale = spawnSync("ffmpeg", ["-loglevel", "error", "-y", "-i", path.join(dir, "%04d.png"), "-vf", "scale=760:-2", path.join(small, "%04d.png")]);
+      const list = readdirSync(small).filter((f) => f.endsWith(".png")).sort().map((f) => path.join(small, f));
+      const webp = spawnSync("img2webp", ["-loop", "0", "-lossy", "-q", "80", "-m", "4", "-d", "33", ...list, "-o", path.join(out, `${s.name}.webp`)]);
+      if (mp4.status !== 0 || scale.status !== 0 || webp.status !== 0) fail(`vídeo: ${s.name} não codificou`);
+      else console.log(`ok vídeo: ${s.name} (${frames} quadros)`);
+    }
+  }
+}
+
+try {
+  await ipc();
+  checks();
+  cpu();
+  if (VIDEO) videos(path.resolve(VIDEO));
+} finally {
+  rmSync(tmp, { recursive: true, force: true });
+}
+console.log(failed ? "island-check: FALHOU" : "island-check: tudo certo");
+process.exit(failed ? 1 : 0);

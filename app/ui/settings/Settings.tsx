@@ -17,6 +17,7 @@ import { AgentActivitySection } from "./AgentActivity.tsx";
 import { AgentMeetingsSection } from "./AgentMeetings.tsx";
 import { AppearanceSection, AppearanceTextSection } from "./Appearance.tsx";
 import { CuesRow } from "./CuesRow.tsx";
+import { IslandSection } from "./IslandSection.tsx";
 import { LiveTextRow } from "./LiveTextRow.tsx";
 import { TrayIconSection } from "./TrayIconSection.tsx";
 import { LanguageSection } from "./LanguageSection.tsx";
@@ -82,6 +83,8 @@ const BLOCKS: Record<SettingsBlock, () => ReactNode> = {
   appearanceText: () => <AppearanceTextSection />,
   // O ícone da barra de menus (spec #37008, T37021).
   trayIcon: () => <TrayIconSection />,
+  // A ilha no notch (spec #1957).
+  island: () => <IslandSection />,
   // Todos os atalhos, configuráveis (T5349), cada grupo no assunto dele.
   "shortcuts:Ditado": () => <ShortcutsSection group="Ditado" />,
   transcription: () => <TranscriptionSection />,

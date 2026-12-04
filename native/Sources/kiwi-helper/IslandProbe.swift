@@ -151,36 +151,36 @@ enum IslandProbe {
         let island = rig.island
 
         // O repouso: só a forma pega o mouse; o resto da janela deixa passar.
-        check("aparece ligada", island.isShowing)
+        check("shows-when-on", island.isShowing)
         rig.pointer(at: CGPoint(x: rig.screen.frame.midX - 300, y: rig.screen.frame.maxY - 10))
-        check("fora da forma, o clique passa", rig.panel?.ignoresMouseEvents == true)
-        check("fora da forma, repouso", island.stage == .rest)
+        check("click-through-outside", rig.panel?.ignoresMouseEvents == true)
+        check("rest-outside", island.stage == .rest)
 
         // O hover: o espiar na hora, a abertura aos 0,3 s.
         rig.pointer(inside: true)
-        check("dentro da forma, pega o clique", rig.panel?.ignoresMouseEvents == false)
-        check("espiar na hora", island.stage == .peek, island.stage.rawValue)
+        check("takes-click-inside", rig.panel?.ignoresMouseEvents == false)
+        check("peek-at-once", island.stage == .peek, island.stage.rawValue)
         try? await Task.sleep(for: .milliseconds(200))
-        check("ainda não abriu aos 0,2 s", island.stage == .peek, island.stage.rawValue)
+        check("not-open-at-0.2s", island.stage == .peek, island.stage.rawValue)
         try? await Task.sleep(for: .milliseconds(250))
-        check("aberta depois de 0,3 s", island.stage == .open, island.stage.rawValue)
-        check("o conteúdo aparece", island.state.contentShown)
+        check("open-after-0.3s", island.stage == .open, island.stage.rawValue)
+        check("content-shows", island.state.contentShown)
 
         // A forma aberta é maior: um ponto que era fora do repouso agora é dela.
         let below = CGPoint(x: rig.screen.frame.midX, y: rig.screen.frame.maxY - 120)
         rig.pointer(at: below)
-        check("aberta, a área cresce com a forma", rig.panel?.ignoresMouseEvents == false)
+        check("open-area-grows", rig.panel?.ignoresMouseEvents == false)
 
         // Sair: 0,1 s de espera; voltar nesse tempo não fecha.
         rig.pointer(at: CGPoint(x: rig.screen.frame.midX - 500, y: rig.screen.frame.maxY - 400))
         try? await Task.sleep(for: .milliseconds(50))
         rig.pointer(inside: true)
         try? await Task.sleep(for: .milliseconds(150))
-        check("voltar em 0,1 s não fecha", island.stage == .open, island.stage.rawValue)
+        check("back-within-0.1s-stays", island.stage == .open, island.stage.rawValue)
         rig.pointer(at: CGPoint(x: rig.screen.frame.midX - 500, y: rig.screen.frame.maxY - 400))
         try? await Task.sleep(for: .milliseconds(400))
-        check("fecha depois de sair", island.stage == .rest, island.stage.rawValue)
-        check("fechada, o clique passa de novo", rig.panel?.ignoresMouseEvents == true)
+        check("closes-after-leaving", island.stage == .rest, island.stage.rawValue)
+        check("click-through-after-close", rig.panel?.ignoresMouseEvents == true)
 
         // O "saiu" falso: a forma muda debaixo do ponteiro parado; a posição de verdade decide.
         rig.pointer(inside: true)
@@ -188,21 +188,21 @@ enum IslandProbe {
         try? await Task.sleep(for: .milliseconds(200))
         island.pointerMovedFalseExit()
         try? await Task.sleep(for: .milliseconds(300))
-        check("um saiu falso não fecha", island.stage == .open, island.stage.rawValue)
+        check("false-exit-stays-open", island.stage == .open, island.stage.rawValue)
         rig.pointer(at: CGPoint(x: rig.screen.frame.midX - 500, y: rig.screen.frame.maxY - 400))
         try? await Task.sleep(for: .milliseconds(400))
 
         // Parada, nenhum relógio.
-        check("parada, sem relógio do hover", !island.hasDeadline)
+        check("still-no-timer", !island.hasDeadline)
 
         // A gravação: o hover mostra os controles dela, e os atalhos de gravar ficam apagados.
         rig.recording(since: 10, paused: false)
         try? await Task.sleep(for: .milliseconds(100))
-        check("a gravação nas asas", island.state.scene?.id == IslandRecordingScene.id)
-        check("gravando, os atalhos de gravar apagados", island.state.recording)
+        check("recording-in-wings", island.state.scene?.id == IslandRecordingScene.id)
+        check("recording-disables-record-shortcuts", island.state.recording)
         rig.stopRecording()
         try? await Task.sleep(for: .milliseconds(1500))
-        check("depois do Salva, volta ao ponto", island.state.scene == nil)
+        check("saved-back-to-dot", island.state.scene == nil)
 
         // O "Reduzir transparência": o vidro vira a preta, na hora, com a ilha aberta.
         island.apply(IslandSettings(on: true, appearance: .glass))
@@ -211,25 +211,25 @@ enum IslandProbe {
         KiwiGlass.injected = GlassRule(osMajor: real, reduceTransparency: true)
         NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: NSWorkspace.shared)
         try? await Task.sleep(for: .milliseconds(300))
-        check("reduzir transparência: o vidro vira a preta", island.state.appearance == .black,
+        check("reduce-transparency-glass-to-black", island.state.appearance == .black,
               "\(glassAtStart.rawValue) → \(island.state.appearance.rawValue)")
         KiwiGlass.injected = nil
         NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: NSWorkspace.shared)
         try? await Task.sleep(for: .milliseconds(300))
-        check("e volta ao vidro", island.state.appearance == (KiwiGlass.on ? .glass : .black), island.state.appearance.rawValue)
+        check("glass-back", island.state.appearance == (KiwiGlass.on ? .glass : .black), island.state.appearance.rawValue)
 
         // O "Reduzir movimento".
         setenv("KIWI_REDUCE_MOTION", "1", 1)
         island.refreshAppearance()
-        check("reduzir movimento: sem molas", island.state.reduceMotion)
+        check("reduce-motion-no-springs", island.state.reduceMotion)
         unsetenv("KIWI_REDUCE_MOTION")
         island.refreshAppearance()
 
         // O interruptor: desligada, a ilha sai; ligada, volta.
         island.apply(IslandSettings(on: false, appearance: .black))
-        check("desligada nos Ajustes, sai", !island.isShowing)
+        check("off-hides", !island.isShowing)
         island.apply(IslandSettings(on: true, appearance: .black))
-        check("ligada de novo, volta", island.isShowing)
+        check("on-again-shows", island.isShowing)
         rig.close()
         return (ok, rows)
     }

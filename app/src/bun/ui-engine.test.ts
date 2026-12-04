@@ -108,7 +108,7 @@ const notesStub = {
 function fakeDeps() {
   const calls: string[] = [];
   const copied: string[] = [];
-  const settings: AppSettings = { shortcuts: { ...DEFAULT_SHORTCUTS }, notesShortcut: "control+option+n", pinned: [], appearance: { ...DEFAULT_APPEARANCE }, templatesFolder: "Modelos", dailyFolder: "Diário", attachmentsFolder: "Anexos", ocr: true, semanticSearch: true, checkUpdates: true, startWithoutWindow: false, trayIcon: "waves", language: "auto", savedSearches: [], microphone: "auto", showExtensions: false, cues: true, liveText: true, preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, googleTtsVoice: "Aoede", meetings: { ...DEFAULT_MEETING_SETTINGS }, noteWidth: 760, agent: DEFAULT_AGENT_SETTINGS, kiwicat: { show: true, overlay: true, cor: "prisma-original", posicao: "center", tamanho: 1, voz: "en-a" }, firstRun: "done" };
+  const settings: AppSettings = { shortcuts: { ...DEFAULT_SHORTCUTS }, notesShortcut: "control+option+n", pinned: [], appearance: { ...DEFAULT_APPEARANCE }, templatesFolder: "Modelos", dailyFolder: "Diário", attachmentsFolder: "Anexos", ocr: true, semanticSearch: true, checkUpdates: true, startWithoutWindow: false, trayIcon: "waves", language: "auto", savedSearches: [], microphone: "auto", showExtensions: false, cues: true, liveText: true, island: { on: true, appearance: "black" }, preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, googleTtsVoice: "Aoede", meetings: { ...DEFAULT_MEETING_SETTINGS }, noteWidth: 760, agent: DEFAULT_AGENT_SETTINGS, kiwicat: { show: true, overlay: true, cor: "prisma-original", posicao: "center", tamanho: 1, voz: "en-a" }, firstRun: "done" };
   let t = 0;
   return {
     calls,
@@ -433,6 +433,21 @@ describe("contrato 1.0.0 (T1192)", () => {
     expect(await directInvoke(caps, "settings.get", {})).toMatchObject({ ok: true, value: { liveText: true } });
     expect(await directInvoke(caps, "settings.set", { liveText: false })).toMatchObject({ ok: true, value: { liveText: false } });
     expect(await directInvoke(caps, "settings.get", {})).toMatchObject({ ok: true, value: { liveText: false } });
+  });
+
+  test("settings: a ilha no notch, ligada e preta de fábrica; cada campo sozinho, e o que não vale é recusado (spec #1957)", async () => {
+    const f = fakeDeps();
+    const changed: unknown[] = [];
+    const caps = uiCapabilities({ ...f.deps, settingsChanged: (s) => void changed.push(s.island) });
+    const call = (cap: string, args: unknown) => directInvoke(caps, cap, args);
+    expect(await call("settings.get", {})).toMatchObject({ ok: true, value: { island: { on: true, appearance: "black" } } });
+    for (const island of [true, "off", null, {}, { on: "false" }, { appearance: "rosa" }, { on: true, cor: "x" }, []]) {
+      expect(await call("settings.set", { island })).toMatchObject({ ok: false, code: "E_BAD_ARGS" });
+    }
+    expect(changed).toEqual([]);
+    expect(await call("settings.set", { island: { appearance: "glass" } })).toMatchObject({ ok: true, value: { island: { on: true, appearance: "glass" } } });
+    expect(await call("settings.set", { island: { on: false } })).toMatchObject({ ok: true, value: { island: { on: false, appearance: "glass" } } });
+    expect(changed).toEqual([{ on: true, appearance: "glass" }, { on: false, appearance: "glass" }]);
   });
 
   test("settings: o ícone da barra de menus, só um da lista, e o settingsChanged leva a troca ao main (T37021)", async () => {

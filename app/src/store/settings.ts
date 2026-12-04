@@ -93,6 +93,12 @@ export interface AppSettings {
    */
   liveText: boolean;
   /**
+   * A ilha do Kiwi no notch (spec #1957): ligada de fábrica (harry #2421), e a aparência, preta (some no notch) ou de vidro
+   * abaixo da câmera (#2410). O helper recebe no `config.set {island}`; desligada, a pílula do ditado e a janela do Kiwi
+   * seguem como hoje. As partes B e C (o ditado e o Kiwi na ilha) põem os campos delas no mesmo objeto.
+   */
+  island: IslandSettings;
+  /**
    * O modo preciso do ditado (T6602, #6894): o Whisper small no lugar do Parakeet, com o dicionário como prompt. Erra
    * menos os termos técnicos, a ~0,3 s por ditado. Desligado por padrão; ligar baixa o modelo (270 MB), e desligar apaga.
    */
@@ -339,7 +345,26 @@ export function sanitizeAgentSettings(input: unknown): AgentSettings {
 /** Até quantas fixadas. */
 export const MAX_PINNED = 200;
 
-export const DEFAULT_SETTINGS: AppSettings = { shortcuts: sanitizeShortcuts({}), notesShortcut: sanitizeShortcuts({}).notes, pinned: [], appearance: DEFAULT_APPEARANCE, templatesFolder: DEFAULT_TEMPLATES_FOLDER, dailyFolder: "Diário", attachmentsFolder: DEFAULT_ATTACHMENTS_FOLDER, ocr: true, semanticSearch: true, checkUpdates: true, startWithoutWindow: false, trayIcon: DEFAULT_TRAY_ICON, language: DEFAULT_LANGUAGE, savedSearches: [], microphone: DEFAULT_MICROPHONE, showExtensions: false, cues: true, liveText: true, preciseDictation: false, catVoiceProvider: DEFAULT_CAT_VOICE_PROVIDER, elevenLabsVoiceId: DEFAULT_ELEVENLABS_VOICE, elevenLabsModel: DEFAULT_ELEVENLABS_MODEL, googleTtsVoice: DEFAULT_GOOGLE_TTS_VOICE, meetings: DEFAULT_MEETING_SETTINGS, noteWidth: NOTE_WIDTH.default, agent: DEFAULT_AGENT_SETTINGS, kiwicat: { show: true, overlay: true, cor: DEFAULT_CAT_COLOR, posicao: DEFAULT_CAT_POSITION, tamanho: CAT_SIZE.default, voz: DEFAULT_CAT_VOICE }, firstRun: "done" };
+/** A ilha (spec #1957): ligada de fábrica, e a aparência. */
+export interface IslandSettings {
+  on: boolean;
+  appearance: IslandAppearance;
+}
+export const ISLAND_APPEARANCES = ["black", "glass"] as const;
+export type IslandAppearance = (typeof ISLAND_APPEARANCES)[number];
+export const isIslandAppearance = (v: unknown): v is IslandAppearance => (ISLAND_APPEARANCES as readonly unknown[]).includes(v);
+export const DEFAULT_ISLAND: IslandSettings = { on: true, appearance: "black" };
+
+/** O `island` guardado, campo a campo: o que falta ou não vale vira o padrão. */
+export function sanitizeIsland(v: unknown): IslandSettings {
+  const o = v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  return {
+    on: o.on !== false,
+    appearance: isIslandAppearance(o.appearance) ? o.appearance : DEFAULT_ISLAND.appearance,
+  };
+}
+
+export const DEFAULT_SETTINGS: AppSettings = { shortcuts: sanitizeShortcuts({}), notesShortcut: sanitizeShortcuts({}).notes, pinned: [], appearance: DEFAULT_APPEARANCE, templatesFolder: DEFAULT_TEMPLATES_FOLDER, dailyFolder: "Diário", attachmentsFolder: DEFAULT_ATTACHMENTS_FOLDER, ocr: true, semanticSearch: true, checkUpdates: true, startWithoutWindow: false, trayIcon: DEFAULT_TRAY_ICON, language: DEFAULT_LANGUAGE, savedSearches: [], microphone: DEFAULT_MICROPHONE, showExtensions: false, cues: true, liveText: true, island: DEFAULT_ISLAND, preciseDictation: false, catVoiceProvider: DEFAULT_CAT_VOICE_PROVIDER, elevenLabsVoiceId: DEFAULT_ELEVENLABS_VOICE, elevenLabsModel: DEFAULT_ELEVENLABS_MODEL, googleTtsVoice: DEFAULT_GOOGLE_TTS_VOICE, meetings: DEFAULT_MEETING_SETTINGS, noteWidth: NOTE_WIDTH.default, agent: DEFAULT_AGENT_SETTINGS, kiwicat: { show: true, overlay: true, cor: DEFAULT_CAT_COLOR, posicao: DEFAULT_CAT_POSITION, tamanho: CAT_SIZE.default, voz: DEFAULT_CAT_VOICE }, firstRun: "done" };
 
 /** Uma pasta de modelos que vale: relativa, sem `..` nem ponto no começo de um pedaço (a validação de vault é do engine). */
 export function sanitizeTemplatesFolder(input: unknown): string {
@@ -405,6 +430,7 @@ export function sanitizeSettings(input: unknown): AppSettings {
     showExtensions: o.showExtensions === true,
     cues: o.cues !== false,
     liveText: o.liveText !== false,
+    island: sanitizeIsland(o.island),
     preciseDictation: o.preciseDictation === true,
     catVoiceProvider: isCatVoiceProvider(o.catVoiceProvider) ? o.catVoiceProvider : DEFAULT_CAT_VOICE_PROVIDER,
     elevenLabsVoiceId: isElevenLabsVoiceId(o.elevenLabsVoiceId) ? o.elevenLabsVoiceId : DEFAULT_ELEVENLABS_VOICE,

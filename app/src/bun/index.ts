@@ -218,6 +218,10 @@ dictation.onStatus(setMenu);
 dictation.onStatus(() => void setupChanged().catch(() => {}));
 // O atalho global da janela Notas (T1499): quem vê a tecla é o helper, que já tem o Monitoramento de Entrada.
 dictation.sidecar.on("hotkey.notes", () => openHub("notes"));
+// O atalho Kiwi da ilha no notch (spec #1957): a Início, onde se digita para ele. O ditado e as gravações o helper já fez.
+dictation.sidecar.on("island.shortcut", (e) => {
+  if (e.shortcut === "kiwi") openHub("home");
+});
 {
   const mic = micRecording((t, fn) => dictation.sidecar.on(t, fn));
   void noticesLoaded.then((notices) => startCalendarAlerts(notices, mic.recording));

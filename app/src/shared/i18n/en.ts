@@ -41,6 +41,7 @@ const enBase: { readonly [K in keyof typeof PT_PARTS.base]: Entry } = {
   "settings.tab.theme": "Theme",
   "settings.tab.text": "Text",
   "settings.tab.menuBar": "Menu bar",
+  "settings.tab.island": "Island",
   "settings.tab.requests": "Requests",
   "settings.tab.data": "Data",
   "settings.tab.version": "Version",
