@@ -25,8 +25,9 @@ foto), em WebP animado e MP4, e mais uma vez com o "Reduzir movimento" (`-reduzi
 - **A seleção do menu é emulada:** são duas molas, uma em cada borda.
 
 **Como ver o nativo:** a janela `Liquido nativo` da página do T1964 (lead #2039) tem as abas **Reunião**, **Cartão** e
-**Menu**, com botões para cada passo. Ali, a troca de forma é a mesma do vídeo, e o toque é o `.interactive()` de verdade,
-com o mouse.
+**Menu**, com botões para cada passo e um seletor em cada aba: **"Como no vídeo"** (a mesma troca de forma do vídeo) e
+**"glassEffectID"** (a troca nativa entre vistas, que fora da tela não aparece). Ali, o toque é o `.interactive()` de
+verdade, com o mouse.
 
 ## As cenas
 
