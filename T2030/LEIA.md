@@ -6,18 +6,27 @@ foto), em WebP animado e MP4, e mais uma vez com o "Reduzir movimento" (`-reduzi
 
 ## O que é nativo e o que é emulado
 
-| Peça | Na proposta |
-|---|---|
-| O vidro (cartão, pílula, botões, menu) | **Nativo**: `glassEffect` do macOS 26/27 |
-| A fusão das peças e a troca de forma (cartão → pílula, pílula → ponto, botão → menu) | **Nativo**: `GlassEffectContainer` e `glassEffectID` |
-| O toque nos botões (o vidro cresce, a luz segue o dedo, estica no arrasto, volta com balanço) | **Emulado**: o `vidroLiquido` do `Estilo` (T1964). Fora da tela, o `.interactive()` nativo não reage a um clique sintético |
-| A seleção do menu, que corre e estica entre os itens | **Emulada**: duas molas, uma em cada borda |
-| As molas | As do `Estilo`: surgir, crescer, apertar e soltar, fechar |
+| Peça | reunião | cartão | menu |
+|---|---|---|---|
+| O vidro (cartão, pílula, botões, menu) | **Nativo** | **Nativo** | **Nativo** |
+| A fusão das peças que se encostam | **Nativa** | **Nativa** | (uma peça só) |
+| A troca de forma (cartão → pílula, pílula → ponto, botão → menu) | **Nativa, sem `glassEffectID`** | **Nativa, sem `glassEffectID`** | **Nativa, sem `glassEffectID`** |
+| O toque nos botões (o vidro cresce, a luz acende e volta com balanço) | **Emulado** | **Emulado** | — |
+| A seleção, que corre e estica entre os itens | — | — | **Emulada** |
 
-No app, com o mouse de verdade, o `.interactive()` nativo também vai reagir, e o toque pode ficar diferente do vídeo.
+- **Nativo:** o `glassEffect` do macOS 26/27, num `GlassEffectContainer`, com as molas do `Estilo`.
+- **A troca de forma:** cada peça de vidro é uma vista só, e a mola do SwiftUI anima a moldura e o canto dela, o mesmo
+  padrão do balão do T1964 (`Morfo.swift`). É o código que o app usaria. O `glassEffectID`, que troca uma vista por
+  outra, **não aparece na captura fora da tela** nas minhas cenas (fica parado e pula para o fim, #2209). Por isso, ele
+  só está na janela `Liquido nativo`, para comparar.
+- **O toque é emulado:** fora da tela, o `.interactive()` nativo não reage a um clique sintético, então o vídeo mostra
+  o toque do `Estilo` (o vidro cresce, a luz acende, solta com balanço). No app, com o mouse de verdade, o `.interactive()`
+  também reage, e o toque pode ficar diferente do vídeo.
+- **A seleção do menu é emulada:** são duas molas, uma em cada borda.
 
-**Como ver o nativo:** o passo para o harry testar no Mac dele está na página única do T1964 (lead #2039). Vale para
-estas cenas também: o toque nativo é o mesmo `.interactive()`, e a proposta soma a ele o crescer e o esticar.
+**Como ver o nativo:** a janela `Liquido nativo` da página do T1964 (lead #2039) tem as abas **Reunião**, **Cartão** e
+**Menu**, com botões para cada passo. Ali, a troca de forma é a mesma do vídeo, e o toque é o `.interactive()` de verdade,
+com o mouse.
 
 ## As cenas
 
@@ -30,7 +39,7 @@ estas cenas também: o toque nativo é o mesmo `.interactive()`, e a proposta so
      não" vira o microfone e o "Gravar" vira o ✓.
   3. O hover solta a faixa (o puxador e o minimizar) como uma gota que se separa da pílula.
   4. Minimizar recolhe tudo no ponto vermelho. O hover nele solta o expandir, e expandir devolve a pílula.
-  5. A pausa troca o ícone do microfone, e o vidro fica vermelho.
+  5. A pausa troca o ícone pelo microfone cortado, vermelho, e o vidro do botão fica vermelho. Retomar volta ao normal.
   6. Parar fecha tudo num ✓ verde que some.
 
 ### `cartao-*`: o cartão do dicionário (a oferta do ditado e o pedido do Serviço)
@@ -45,8 +54,8 @@ estas cenas também: o toque nativo é o mesmo `.interactive()`, e a proposta so
 - **Hoje:** é o menu do sistema. Ele abre sem animação e não dá para gravá-lo fora da tela sem abri-lo na tela de alguém.
   Por isso a cena só tem a proposta.
 - **Proposta:**
-  1. O botão do gato na barra **escorre para baixo e vira o menu** (o mesmo vidro), e os itens entram em cascata (18 ms um
-     do outro).
+  1. O botão do gato na barra **escorre para baixo e vira o menu**: é o mesmo vidro, que cresce do botão para baixo e para
+     a esquerda, e os itens aparecem dentro dele.
   2. A seleção é uma gota que corre entre os itens: a borda da frente vai rápido e a de trás vem com balanço, então ela
      estica no caminho e volta ao tamanho ao parar.
   3. Escolher um item recolhe o menu de volta no botão.
@@ -54,20 +63,39 @@ estas cenas também: o toque nativo é o mesmo `.interactive()`, e a proposta so
   do sistema já vem com o vidro do macOS, mas sem animação nossa.
 
 ### `*-reduzir`: o mesmo, com o "Reduzir movimento"
-Não há molas, gotas nem esticar: cada forma troca por um esmaecer de 0,2 s. O "hoje" do vídeo não simula o "Reduzir
+Não há molas, quique nem esticar: cada forma vai à nova em 0,2 s, direto, e o conteúdo troca num esmaecer. O "hoje" do vídeo não simula o "Reduzir
 movimento" (o SwiftUI não deixa injetar essa preferência), então só a proposta muda.
 
 ## A CPU
 
-**Parada, a proposta não custa mais que hoje:** de 0,01 a 0,04 % de um núcleo em todas as cenas, fundos e com ou sem o
-"Reduzir movimento". Hoje fica entre 0,02 e 0,04 %. Cada lado foi medido sozinho à vista, por 4 s, no próprio processo.
-Os números estão em `cpu.tsv`.
+**Durante a cena**, medida como no T1964 (`Liquido <cena> --cpu`): a cena inteira roda várias vezes, alternando hoje e
+a proposta, e vale a mediana de 5 de cada lado (build de debug, em % de um núcleo).
 
-**Enquanto anima**, a medida da página do T1964 (mediana de 3, build de debug) dá à proposta +3,3 pontos de um núcleo
-na reunião e +3,7 no cartão, só durante a animação.
+| Cena | Hoje: processo | Proposta: processo | Hoje: WindowServer | Proposta: WindowServer |
+|---|---|---|---|---|
+| reunião | 28,4 | 28,0 (−0,4) | 40,5 | 40,5 (+0,1) |
+| cartão | 9,4 | 9,6 (+0,2) | 23,0 | 22,4 (−0,6) |
+| menu | — | 16,1 (mediana de 10) | — | 36,2 |
+
+- **O que a medida não pega bem.** O número do processo não inclui o vidro, porque quem compõe o vidro é o WindowServer.
+  Por isso, a medida soma o WindowServer na mesma janela de tempo. Mas o WindowServer compõe a tela inteira do Mac, com
+  as janelas dos outros apps, então o número dele é ruidoso. A diferença entre os lados é a parte que conta: em todas as
+  cenas, ela ficou dentro do ruído (menos de 1 ponto).
+- **O absoluto muda de uma medida para outra; a diferença, não.** O cartão foi medido duas vezes, porque o regravei com uma
+  correção (os rótulos dos botões ficavam na tela depois de o cartão sumir). Na primeira, com a máquina mais ocupada, deu
+  23,1 → 23,7 % no processo e 34,8 → 34,7 % no WindowServer. Na tabela está a segunda, com o código final. Compare os dois
+  lados de uma mesma linha, não as linhas entre si.
+- **O menu não tem um "hoje"** para comparar, porque hoje ele é o menu do sistema.
+- **Parada**, a proposta fica entre 0,01 e 0,05 % de um núcleo, igual a hoje. O `cpu.tsv` tem a medida de cada lado,
+  fundo e "Reduzir movimento", por 4 s.
+
+## Quadros trocados
+
+O `juntar` põe um quadro no lugar de outro quando a captura vem com outro tamanho ou sem o fundo. **Em todos os 18
+vídeos, nenhum quadro foi trocado (0).**
 
 ## Como gravar de novo
 
-No `lab/vidro-liquido`, com `kiwi lock bench --ttl 10m`: `.build/debug/Liquido reuniao|cartao|menu [claro,escuro,foto] [--reduzir]`.
+No `lab/vidro-liquido`, com `kiwi lock bench --ttl 10m`: `.build/debug/Liquido reuniao|cartao|menu [claro,escuro,foto] [--reduzir]`, e a CPU com `--cpu`.
 O `.build/debug/KiwiHelper_KiwiHelperCore.bundle` é um link para o `VidroLiquido_KiwiHelperCore.bundle`; sem ele, os
 textos do helper saem como chaves.
