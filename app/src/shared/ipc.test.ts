@@ -180,6 +180,11 @@ test("a ilha no notch (spec #1957): os Ajustes, o atalho clicado e o estado sem 
     { v: 1, id: "i1", type: "config.set", island: { on: true, appearance: "glass" } },
     { v: 1, id: "i2", type: "debug.island", shortcut: "kiwi" },
     { v: 1, type: "island.shortcut", shortcut: "kiwi" },
+    // O Kiwi na ilha (T2441): a forma, o campo, o erro e o pedido escrito.
+    { v: 1, id: "i3", type: "config.set", island: { kiwi: "cat" } },
+    { v: 1, id: "i4", type: "island.kiwi", open: true },
+    { v: 1, id: "i5", type: "island.kiwi", error: "O Kiwi está ocupado." },
+    { v: 1, type: "island.ask", text: "Quanto tempo o bolo fica no forno?" },
   ];
   for (const message of messages) {
     const parsed = parseLine(encode(message).trim());

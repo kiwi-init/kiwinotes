@@ -25,13 +25,27 @@ final class Island {
     var onStopRecording: (() -> Void)?
     /// A ilha apareceu ou saiu (ligada e desligada nos Ajustes).
     var onVisibleChange: ((Bool) -> Void)?
+    /// O Kiwi (T2441): o pedido do campo, o ✕ da conversa, a pessoa com a resposta (o ponteiro na ilha) e a forma do gato
+    /// trocada nos Ajustes (a página dele carrega de novo).
+    var onKiwiAsk: ((String) -> Void)?
+    var onKiwiClose: (() -> Void)?
+    var onKiwiHold: ((Bool) -> Void)?
+    var onKiwiFormChange: (() -> Void)?
+
+    let kiwi = IslandKiwiState()
+    /// A conversa está na ilha (o campo, um pedido ou o gato de fora).
+    private(set) var kiwiShown = false
+    fileprivate func kiwiShownSet() { kiwiShown = true }
+    var kiwiHeld = false
+    var kiwiPending: Timer?
+    var kiwiClickMonitor: Any?
 
     /// False no `--headless` (T1739): nada chega à tela.
     var enabled = true
 
     let state = IslandViewState()
     private(set) var settings = IslandSettings.defaults
-    private var panel: IslandPanel?
+    fileprivate var panel: IslandPanel?
     private var hover = IslandHover()
     private var monitors: [Any] = []
     private var observers: [NSObjectProtocol] = []
@@ -50,6 +64,9 @@ final class Island {
     var pointer: () -> CGPoint = { NSEvent.mouseLocation }
 
     init() {
+        kiwi.onSubmit = { [weak self] text in self?.submitKiwi(text) }
+        kiwi.onCancel = { [weak self] in self?.cancelKiwiField() }
+        kiwi.onClose = { [weak self] in self?.onKiwiClose?() }
         state.onShapeTap = { [weak self] in self?.click() }
         state.onShortcut = { [weak self] s in self?.shortcut(s) }
         state.onPress = { [weak self] id in self?.press(id) }
@@ -63,7 +80,10 @@ final class Island {
 
     /// O `config.set {island}`. Ligada, a ilha aparece; desligada, sai, e a pílula e a janela do Kiwi seguem como hoje.
     func apply(_ next: IslandSettings) {
+        let formChanged = next.on != settings.on || next.kiwi != settings.kiwi
         settings = next
+        kiwi.form = next.kiwi
+        if formChanged { onKiwiFormChange?() }
         refreshAppearance()
         if isOn, !running { start() }
         if !isOn, running { stop() }
@@ -169,6 +189,7 @@ final class Island {
     }
 
     private func stop() {
+        endKiwi()
         running = false
         unwatch()
         deadline?.invalidate()
@@ -215,8 +236,10 @@ final class Island {
         if inside, !hover.inside {
             hover.enter(now: Self.now)
             publish(IslandStyle.surgir)
+            kiwiPointer(inside: true)
         } else if !inside, hover.inside {
             hover.exit(now: Self.now)
+            kiwiPointer(inside: false)
         }
         schedule()
     }
@@ -347,6 +370,7 @@ final class Island {
     func localeChanged() {
         readDate()
         if recording != nil { showRecording(animation: IslandStyle.content) }
+        if kiwiShown { showKiwi(IslandStyle.content) }
     }
 
     /// Só a sondagem fora da tela: valores inventados no lugar dos do Mac.
@@ -404,8 +428,168 @@ final class Island {
     }
 }
 
+// MARK: - O Kiwi (spec #1957, parte C, T2441)
+
+extension Island {
+    /// Quem mostra o Kiwi agora: a ilha, numa das formas, ou a janela do gato de hoje (nil). A ilha só pega quando está à
+    /// vista nesta mesa (na tela cheia ela some) e sem o campo aberto (um pedido de rotina não toma o lugar dele).
+    var kiwiRoute: IslandKiwiForm? {
+        guard !kiwi.kiwi.field else { return nil }
+        return IslandKiwiLayout.route(settings: settings, running: running, onActiveSpace: panel?.isOnActiveSpace ?? false)
+    }
+
+    /// O atalho Kiwi, com o agente pronto (o app manda o `island.kiwi {open}`): o campo na ilha. Só agora ela pega o teclado.
+    func openKiwiField() {
+        guard running else { return }
+        kiwiPending?.invalidate()
+        kiwiPending = nil
+        kiwi.kiwi = IslandKiwi(field: true)
+        kiwi.draft = ""
+        showKiwi(IslandStyle.crescer)
+        takeKeyboard(true)
+    }
+
+    /// O que o app diz quando o pedido do campo não saiu (o agente ocupado, por exemplo): a linha no lugar do pensando, e
+    /// a ilha volta ao ponto depois do tempo de ler.
+    func kiwiFieldError(_ text: String) {
+        guard kiwiShown else { return }
+        kiwiPending?.invalidate()
+        kiwi.kiwi = IslandKiwi(question: kiwi.kiwi.question, mood: .error, bubble: .init(text: text, error: true))
+        showKiwi(IslandStyle.crescer)
+        kiwiPending = Timer.scheduledTimer(withTimeInterval: 2.2 + Double(text.count) / 18, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.endKiwi() }
+        }
+    }
+
+    fileprivate func submitKiwi(_ text: String) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard kiwi.kiwi.field, !t.isEmpty else { return }
+        takeKeyboard(false)
+        kiwi.kiwi = IslandKiwi(question: t)
+        kiwi.draft = ""
+        showKiwi(kiwi.form == .grow ? IslandStyle.content : IslandStyle.fechar)
+        onKiwiAsk?(t)
+        // O app não mostrou nada (o agente não respondeu ao pedido): a ilha não fica esperando para sempre.
+        kiwiPending = Timer.scheduledTimer(withTimeInterval: 12, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.endKiwi() }
+        }
+    }
+
+    fileprivate func cancelKiwiField() {
+        guard kiwi.kiwi.field else { return }
+        endKiwi()
+    }
+
+    // MARK: O gato do app, levado à ilha (o `CatOverlay` manda)
+
+    /// Um pedido começou (o `catOverlay.show`): o ponto e o andamento nas asas e, na forma A, a conversa embaixo.
+    func kiwiShow(estado: String) {
+        kiwiPending?.invalidate()
+        kiwiPending = nil
+        var k = kiwi.kiwi
+        k.field = false
+        k.mood = IslandKiwi.Mood(estado: estado)
+        kiwi.kiwi = k
+        showKiwi(kiwiShown ? IslandStyle.content : IslandStyle.surgir)
+    }
+
+    func kiwiState(estado: String) {
+        guard kiwiShown else { return }
+        let mood = IslandKiwi.Mood(estado: estado)
+        guard mood != kiwi.kiwi.mood else { return }
+        kiwi.kiwi.mood = mood
+        showKiwi(IslandStyle.content)
+    }
+
+    /// O balão (a forma A): o andamento, a resposta, o erro ou a pergunta "Precisa de mais alguma coisa?". `nil` tira.
+    func kiwiBubble(_ bubble: IslandKiwi.Bubble?) {
+        guard kiwiShown, bubble != kiwi.kiwi.bubble else { return }
+        kiwi.kiwi.bubble = bubble
+        showKiwi(IslandStyle.crescer)
+    }
+
+    /// O gato saiu (o `catOverlay.hide`), ou a ilha desligou: a ilha volta ao ponto.
+    func endKiwi() {
+        kiwiPending?.invalidate()
+        kiwiPending = nil
+        takeKeyboard(false)
+        if kiwiHeld {
+            kiwiHeld = false
+            onKiwiHold?(false)
+        }
+        guard kiwiShown else { return }
+        kiwiShown = false
+        kiwi.kiwi = IslandKiwi()
+        kiwi.draft = ""
+        dismiss(id: IslandKiwiScene.id)
+    }
+
+    fileprivate func showKiwi(_ animation: Animation) {
+        kiwiShownSet()
+        present(IslandKiwiScene.make(kiwi, notch: state.screen.hasNotch, reduceMotion: state.reduceMotion), animation: animation)
+    }
+
+    /// A pessoa está com a resposta (o ponteiro na conversa): o app segura a saída do Kiwi, como no balão do gato.
+    func kiwiPointer(inside: Bool) {
+        if inside, kiwiShown, kiwi.form == .grow, kiwi.kiwi.bubble != nil, !kiwiHeld {
+            kiwiHeld = true
+            onKiwiHold?(true)
+        } else if !inside, kiwiHeld {
+            kiwiHeld = false
+            onKiwiHold?(false)
+        }
+    }
+
+    /// O teclado, só com o campo aberto. Um clique em outro app fecha o campo. Fora da tela (a sondagem), nunca: o painel
+    /// tiraria o teclado do app da frente de quem usa o Mac.
+    private func takeKeyboard(_ on: Bool) {
+        guard let panel, fixedScreen == nil else { return }
+        panel.allowsKey = on
+        if on {
+            panel.ignoresMouseEvents = false
+            panel.makeKey()
+            kiwi.focusTick += 1
+            if kiwiClickMonitor == nil {
+                kiwiClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.cancelKiwiField() }
+                }
+            }
+        } else {
+            if let m = kiwiClickMonitor { NSEvent.removeMonitor(m) }
+            kiwiClickMonitor = nil
+            if panel.isKeyWindow { panel.resignKey() }
+        }
+    }
+
+    // MARK: De onde o gato sai (a forma B)
+
+    /// A ilha nas asas do Kiwi, na tela (nas coordenadas de verdade da janela): o gato sai de baixo dela.
+    var kiwiAnchor: CGRect? {
+        guard running, panel != nil else { return nil }
+        let shape = IslandLayout.shape(state.screen, stage: .rest, activity: IslandKiwiLayout.wings)
+        return actual(IslandLayout.shapeOnScreen(shape, screen: state.screen))
+    }
+
+    /// A área útil da tela da ilha (para o espaço do balão do gato).
+    var kiwiVisible: CGRect {
+        let frame = state.screen.frame
+        let visible = NSScreen.screens.first { $0.frame == frame }?.visibleFrame
+            ?? CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height - state.screen.menuBar)
+        return actual(visible)
+    }
+
+    /// Da tela da ilha à janela de verdade: iguais no app; na sondagem, a janela fica longe de todas as telas.
+    private func actual(_ r: CGRect) -> CGRect {
+        guard let panel else { return r }
+        let logical = IslandLayout.windowFrame(on: state.screen)
+        return r.offsetBy(dx: panel.frame.minX - logical.minX, dy: panel.frame.maxY - logical.maxY)
+    }
+}
+
 final class IslandPanel: NSPanel {
-    override var canBecomeKey: Bool { false }
+    /// Só com o campo do Kiwi aberto a ilha pega o teclado (T1968, seção 5); fora dele, nunca.
+    var allowsKey = false
+    override var canBecomeKey: Bool { allowsKey }
     override var canBecomeMain: Bool { false }
     /// O AppKit afasta as janelas da barra de menus; a ilha fica em cima dela, de propósito.
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }

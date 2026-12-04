@@ -1,11 +1,14 @@
-// A ilha no notch (spec #1957, T2439), sem mic, sem atalho, sem diálogo e nada na tela de ninguém:
+// A ilha no notch (spec #1957, T2439 e o Kiwi do T2441), sem mic, sem atalho, sem diálogo e nada na tela de ninguém:
 //
 // 1. Os Ajustes pelo IPC: o helper `--stdio --headless` (KIWI_DEBUG=1) recusa um `config.set {island}` que não vale,
 //    aceita o que vale (os campos das partes B e C passam), e no headless nunca põe a ilha na tela. O atalho Kiwi vira o
-//    `island.shortcut` que o app usa para abrir a Início; o "Áudio do Mac" sem mic não começa nada.
+//    `island.shortcut` que o app usa (o campo na ilha, ou a Início); o "Áudio do Mac" sem mic não começa nada. A forma do
+//    Kiwi (`island.kiwi`) vale e fica guardada, e o `island.kiwi {open}` sem a ilha de pé volta `island_off`.
 // 2. A ilha de verdade fora da tela (`kiwi-helper --island-probe --checks`): os tempos do hover (espiar na hora, abrir aos
 //    0,3 s, fechar 0,1 s depois de sair), o clique que passa fora da forma, o "saiu" falso, o interruptor, o "Reduzir
-//    movimento" e o "Reduzir transparência" (injetado, sem mexer no ajuste do Mac).
+//    movimento" e o "Reduzir transparência" (injetado, sem mexer no ajuste do Mac). O Kiwi (T2441), com a página do gato
+//    de verdade (`dist/catoverlay`, feita aqui pelo Vite) e o agente só de mentira: o campo, a conversa que cresce, a
+//    janela de hoje com a ilha desligada, e o gato que sai de trás da ilha e volta.
 // 3. A CPU parada (`--island-cpu`): o processo inteiro, em cada cena. Os tetos são o medido com folga para o ruído da
 //    máquina; o que passar deles é regressão. Medidos com o helper release, o que vai no app.
 // 4. `--video <pasta>`: as cenas em vídeo (WebP e MP4), com e sem notch, preta e vidro, para o `evidence/T<n>/`.
@@ -13,8 +16,8 @@
 // Máquina compartilhada: pegue `kiwi lock bench --ttl 10m` antes (AGENTS.md).
 //
 //   (cd ../native && swift build -c release --product kiwi-helper)
-//   bun scripts/island-check.ts [--seconds 6] [--video <pasta>]
-import { spawn, spawnSync } from "node:child_process";
+//   bun scripts/island-check.ts [--seconds 6] [--video <pasta> [--video-only kiwi]] [--no-checks]
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -32,6 +35,8 @@ const arg = (name: string) => {
 };
 const SECONDS = Number(arg("--seconds") ?? 6);
 const VIDEO = arg("--video");
+/** `--video-only kiwi`: só os conjuntos de vídeo cujas cenas têm o nome (os do T2439 já estão no evidence dele). */
+const VIDEO_ONLY = arg("--video-only");
 
 /** O teto de cada cena, em % de um núcleo (o medido com folga). */
 const CPU_CEILING: Record<string, number> = {
@@ -39,6 +44,7 @@ const CPU_CEILING: Record<string, number> = {
   "repouso, sem notch": 0.3,
   "aberta, parada": 0.5,
   gravando: 2,
+  "kiwi, resposta parada": 0.5,
 };
 
 let failed = false;
@@ -47,6 +53,15 @@ const fail = (what: string) => {
   failed = true;
 };
 const tmp = mkdtempSync(path.join(tmpdir(), "kiwi-island-"));
+
+/** A página do gato, como o app a leva (T2441): a forma B da ilha a carrega no painel do gato, fora da tela. */
+function catPage(): string {
+  execFileSync("bun", ["x", "vite", "build"], { cwd: app, env: { ...process.env, KIWI_UI_WINDOW: "catoverlay" }, stdio: "ignore" });
+  const dir = path.join(app, "dist", "catoverlay");
+  if (!existsSync(path.join(dir, "index.html"))) throw new Error("a página do gato não saiu do vite");
+  return dir;
+}
+const CAT_PAGE = catPage();
 
 // MARK: 1. Os Ajustes pelo IPC, no headless
 
@@ -82,7 +97,7 @@ async function ipc(): Promise<void> {
     if (!(await waitFor((m) => m.type === "ready"))) return fail("ipc: o helper não ficou de pé");
     const before = await send("s0", { type: "debug.island" });
     if (before?.data?.running !== false) fail(`ipc: antes do config.set, a ilha não podia estar de pé (${JSON.stringify(before)})`);
-    for (const [i, island] of [{ on: "x" }, { appearance: "rosa" }, "on", true].entries()) {
+    for (const [i, island] of [{ on: "x" }, { appearance: "rosa" }, { kiwi: "rosa" }, { kiwi: true }, "on", true].entries()) {
       const r = await send(`bad${i}`, { type: "config.set", island });
       if (r?.ok !== false || r.error !== "invalid_value") fail(`ipc: config.set {island: ${JSON.stringify(island)}} devia ser recusado (${JSON.stringify(r)})`);
     }
@@ -92,6 +107,17 @@ async function ipc(): Promise<void> {
     const d = state?.data ?? {};
     if (d.on !== true || d.appearance !== "glass") fail(`ipc: o helper não guardou a ilha (${JSON.stringify(d)})`);
     if (d.enabled !== false || d.running !== false) fail(`ipc: no headless a ilha nunca vai à tela (${JSON.stringify(d)})`);
+    // O Kiwi na ilha (T2441): a conversa de fábrica, o gato guardado, e o campo que não abre sem a ilha de pé.
+    if (d.kiwi !== "grow" || d.kiwiShown !== false) fail(`ipc: o Kiwi da ilha começa na conversa, sem nada à vista (${JSON.stringify(d)})`);
+    if (!(await send("setKiwi", { type: "config.set", island: { kiwi: "cat" } }))?.ok) fail("ipc: config.set {island: {kiwi: cat}} recusado");
+    const cat = (await send("stateKiwi", { type: "debug.island" }))?.data ?? {};
+    if (cat.kiwi !== "cat" || cat.appearance !== "glass") fail(`ipc: a forma do Kiwi não ficou guardada sozinha (${JSON.stringify(cat)})`);
+    const open = await send("kiwiOpen", { type: "island.kiwi", open: true });
+    if (open?.ok !== false || open.error !== "island_off") fail(`ipc: o campo do Kiwi no headless devia voltar island_off (${JSON.stringify(open)})`);
+    for (const [i, cmd] of [{}, { open: false }, { error: 3 }].entries()) {
+      const r = await send(`kiwiBad${i}`, { type: "island.kiwi", ...cmd });
+      if (r?.ok !== false || r.error !== "invalid_value") fail(`ipc: island.kiwi ${JSON.stringify(cmd)} devia ser recusado (${JSON.stringify(r)})`);
+    }
     const kiwi = await send("kiwi", { type: "debug.island", shortcut: "kiwi" });
     if (!kiwi?.ok || !(await waitFor((m) => m.type === "island.shortcut" && m.shortcut === "kiwi"))) fail("ipc: o atalho Kiwi não avisou o app");
     await send("mac", { type: "debug.island", shortcut: "macAudio" });
@@ -120,10 +146,10 @@ function probe(args: string[], timeout = 240_000): Probe {
 }
 
 function checks(): void {
-  const r = probe(["--checks"]);
+  const r = probe(["--checks", "--cat-page", CAT_PAGE]);
   for (const c of r.checks ?? []) if (!c.ok) fail(`probe ${c.check} (${JSON.stringify(c.detail)})`);
   if (!r.checks?.length) fail("probe: nenhuma conferência voltou");
-  else if (r.ok) console.log(`ok probe: ${r.checks.length} conferências (o hover, o clique que passa, o interruptor, a acessibilidade)`);
+  else if (r.ok) console.log(`ok probe: ${r.checks.length} conferências (o hover, o clique que passa, o interruptor, a acessibilidade, o Kiwi nas duas formas)`);
 }
 
 function cpu(): void {
@@ -144,8 +170,12 @@ function videos(out: string): void {
     ["--scenes", "abrir,clique,gravacao,audio-do-mac", "--screens", "notch,no-notch", "--appearances", "black,glass", "--backdrops", "foto"],
     ["--scenes", "abrir,gravacao", "--screens", "notch", "--appearances", "black,glass", "--backdrops", "claro,escuro"],
     ["--scenes", "abrir,gravacao", "--screens", "notch", "--appearances", "black", "--backdrops", "foto", "--reduce-motion"],
+    // O Kiwi (T2441): as duas formas, com a página do gato.
+    ["--scenes", "kiwi-cresce,kiwi-gato", "--screens", "notch,no-notch", "--appearances", "black,glass", "--backdrops", "foto", "--cat-page", CAT_PAGE],
+    ["--scenes", "kiwi-cresce,kiwi-gato", "--screens", "notch", "--appearances", "black", "--backdrops", "claro", "--cat-page", CAT_PAGE],
+    ["--scenes", "kiwi-cresce,kiwi-gato", "--screens", "notch", "--appearances", "black", "--backdrops", "foto", "--reduce-motion", "--cat-page", CAT_PAGE],
   ];
-  for (const set of sets) {
+  for (const set of sets.filter((s) => !VIDEO_ONLY || s[1]!.includes(VIDEO_ONLY))) {
     const r = probe(set, 600_000);
     if (!r.ok) fail(`vídeo: ${set.join(" ")}`);
     for (const s of r.scenes ?? []) {
@@ -166,9 +196,12 @@ function videos(out: string): void {
 }
 
 try {
-  await ipc();
-  checks();
-  cpu();
+  // `--no-checks`: só os vídeos (num lease do bench à parte, quando as conferências já passaram no mesmo sha).
+  if (!process.argv.includes("--no-checks")) {
+    await ipc();
+    checks();
+    cpu();
+  }
   if (VIDEO) videos(path.resolve(VIDEO));
 } finally {
   rmSync(tmp, { recursive: true, force: true });

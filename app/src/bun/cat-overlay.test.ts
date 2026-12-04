@@ -178,6 +178,42 @@ describe("o gato no overlay", () => {
     expect(where).toEqual([true, false]);
   });
 
+  test("o pedido do campo da ilha (T2441) aparece com o Kiwi na frente, e o hub não o leva para o canto; o seguinte, sim", () => {
+    const { cat, take, where, advance } = rig();
+    cat.configure(true);
+    take();
+    cat.setHubInView(true);
+    cat.fromIsland();
+    cat.turn(started());
+    expect(take()).toContainEqual({ type: "catOverlay.show", estado: "acordou", fadeMs: OVERLAY_TIMES.enter });
+    cat.voice({ phase: "asked", id: "r1", text: "Quanto tempo o bolo fica no forno?" });
+    cat.turn(status("thinking"));
+    // A pessoa clica no hub com a resposta a caminho: a ilha continua com ela.
+    cat.setHubInView(false);
+    cat.setHubInView(true);
+    expect(take().filter((c) => c.type === "catOverlay.hide")).toEqual([]);
+    cat.turn({ type: "done", id: "r1", stopReason: "end_turn", text: "Uns 40 minutos." } as AgentTurnEvent);
+    expect(take()).toContainEqual(expect.objectContaining({ type: "catOverlay.bubble", text: "Uns 40 minutos." }));
+    advance(60_000);
+    take();
+    expect(where[0]).toBe(true);
+    // O próximo pedido, do hub, volta a ser o do canto.
+    cat.turn(started("r2"));
+    cat.turn(done("end_turn", "r2"));
+    expect(take()).toEqual([]);
+  });
+
+  test("o pedido da ilha que falhou antes de começar não marca o seguinte (T2441)", () => {
+    const { cat, take } = rig();
+    cat.configure(true);
+    take();
+    cat.setHubInView(true);
+    cat.fromIsland();
+    cat.fromIsland(false);
+    cat.turn(started());
+    expect(take()).toEqual([]);
+  });
+
   test("sem pedido, nada aparece, nem trocando de app", () => {
     const { cat, take } = rig();
     cat.configure(true);

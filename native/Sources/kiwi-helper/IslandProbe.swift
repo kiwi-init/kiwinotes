@@ -30,6 +30,8 @@ enum IslandProbe {
         var reduceMotion = false
         var checks = false
         var cpu: Double = 0
+        /// A página do gato (`dist/catoverlay`): a cena "kiwi-gato" e as conferências da forma B (T2441).
+        var catPage: String?
     }
 
     static func run(_ o: Options) async -> Int32 {
@@ -48,7 +50,19 @@ enum IslandProbe {
                             result["error"] = "cena desconhecida: \(scene)" // i18n-ok: sondagem fora da tela, a pessoa nunca vê
                             return finish(result, ok: false)
                         }
-                        let rig = await Rig.open(screen(screenName), backdrop: backdrop, appearance: IslandAppearance(rawValue: appearance) ?? .black)
+                        // O Kiwi (T2441): a forma da cena, e a janela mais alta, para a conversa e o gato caberem.
+                        let kiwi: IslandKiwiForm = scene == "kiwi-gato" ? .cat : .grow
+                        if kiwi == .cat, o.catPage == nil {
+                            result["error"] = "kiwi-gato precisa do --cat-page" // i18n-ok: sondagem fora da tela, a pessoa nunca vê
+                            return finish(result, ok: false)
+                        }
+                        let tall = scene.hasPrefix("kiwi")
+                        let rig = await Rig.open(screen(screenName), backdrop: backdrop, appearance: IslandAppearance(rawValue: appearance) ?? .black,
+                                                 kiwi: kiwi, catPage: kiwi == .cat ? o.catPage : nil, height: tall ? Rig.tallHeight : IslandLayout.window.height)
+                        if kiwi == .cat, rig.cat == nil {
+                            result["error"] = "a página do gato não carregou" // i18n-ok: sondagem fora da tela, a pessoa nunca vê
+                            return finish(result, ok: false)
+                        }
                         var name = "\(scene)-\(screenName)-\(backdrop)-\(appearance)"
                         if o.reduceMotion { name += "-reduce" }
                         let frames = await rig.record(steps, to: out.appendingPathComponent(name, isDirectory: true))
@@ -62,8 +76,9 @@ enum IslandProbe {
         if !recorded.isEmpty { result["scenes"] = recorded }
         if o.checks {
             let checks = await self.checks()
-            result["checks"] = checks.rows
-            ok = ok && checks.ok
+            let kiwi = await kiwiChecks(catPage: o.catPage)
+            result["checks"] = checks.rows + kiwi.rows
+            ok = ok && checks.ok && kiwi.ok
         }
         if o.checks {
             // O ditado na ilha (T2440).
@@ -80,8 +95,13 @@ enum IslandProbe {
         return finish(result, ok: ok)
     }
 
+    /// Quantas vezes o gato do probe iria a uma tela de verdade (e não foi): qualquer uma faz a sondagem falhar.
+    static var catOnRealScreen = 0
+
     private static func finish(_ result: [String: Any], ok: Bool) -> Int32 {
         var result = result
+        if catOnRealScreen > 0 { result["catOnRealScreen"] = catOnRealScreen }
+        let ok = ok && catOnRealScreen == 0
         result["ok"] = ok
         let data = (try? JSONSerialization.data(withJSONObject: result, options: [.sortedKeys])) ?? Data("{}".utf8)
         print(String(decoding: data, as: UTF8.self))
@@ -144,11 +164,51 @@ enum IslandProbe {
                 Step(at: 3.0) { $0.island.state.onPress("stop") },
                 Step(at: 3.22) { $0.island.state.onPress(nil); $0.stopRecording() },
             ])
+        case "kiwi-cresce", "kiwi-gato":
+            // O atalho Kiwi, o campo, o pedido, o pensando, o andamento, a resposta e a saída. Os comandos do gato vão pelo
+            // `CatOverlay` de verdade, como o app os manda; ele leva à ilha.
+            let question = "Quanto tempo o bolo de laranja fica no forno?" // i18n-ok: exemplo inventado da sondagem
+            var steps = [
+                Step(at: 0.6) { $0.pointer(inside: true) },
+                Step(at: 1.5) { $0.island.state.onPress("kiwi") },
+                Step(at: 1.72) { $0.island.state.onPress(nil); $0.island.state.onShortcut(.kiwi); $0.island.openKiwiField() },
+            ]
+            for i in 1...16 {
+                let n = question.count * i / 16
+                steps.append(Step(at: 2.0 + Double(i) * 0.07) { $0.island.kiwi.draft = String(question.prefix(n)) })
+            }
+            steps += [
+                Step(at: 3.4) { $0.island.kiwi.onSubmit($0.island.kiwi.draft) },
+                Step(at: 3.6) { $0.pointer(inside: false) },
+                Step(at: 3.75) { $0.catShow("acordou") },
+                Step(at: 4.0) { $0.catState("thinking") },
+                Step(at: 5.0) { $0.catState("agindo"); $0.catBubble(Self.kiwiProgress, progress: true, heard: "“\(question)”") },
+                Step(at: 6.6) { $0.catState("pronto"); $0.catBubble(Self.kiwiAnswer) },
+                Step(at: 8.4) { $0.pointer(inside: true) },
+                Step(at: 9.4) { $0.pointer(inside: false) },
+                Step(at: 9.9) { $0.catHide() },
+            ]
+            if scene == "kiwi-gato" {
+                // Na forma B, a resposta fica no balão do gato, que aparece com o ponteiro em cima dele.
+                steps.removeAll { $0.at == 8.4 || $0.at == 9.4 }
+                steps += [
+                    Step(at: 5.4) { $0.pointerOnCat() },
+                    Step(at: 6.2) { $0.pointer(inside: false) },
+                    Step(at: 7.2) { $0.pointerOnCat() },
+                    Step(at: 9.4) { $0.pointer(inside: false) },
+                ]
+                steps.sort { $0.at < $1.at }
+            }
+            return (11.2, steps)
         default:
             // O ditado na ilha (T2440): `ditado-asas`, `ditado-gota`, `ditado-centro`.
             return IslandDictationProbe.script(scene)
         }
     }
+
+    /// O andamento e a resposta inventados das cenas do Kiwi.
+    static let kiwiProgress = "Lendo 3 notas da pasta Receitas" // i18n-ok: exemplo inventado da sondagem
+    static let kiwiAnswer = "Uns **40 minutos** a 180 °C, pela sua nota *Bolo de laranja*. Espete um palito no meio: se sair seco, está pronto." // i18n-ok: exemplo inventado da sondagem
 
     // MARK: - As conferências
 
@@ -283,6 +343,107 @@ enum IslandProbe {
         return widths
     }
 
+    // MARK: - O Kiwi (T2441)
+
+    /// O Kiwi na ilha: quem mostra o gato, o campo e o teclado, a conversa que cresce, a pessoa com a resposta, a saída e,
+    /// com a página do gato, a forma B (o gato saindo de trás da ilha e voltando).
+    private static func kiwiChecks(catPage: String?) async -> (ok: Bool, rows: [[String: Any]]) {
+        var rows: [[String: Any]] = []
+        var ok = true
+        func check(_ name: String, _ pass: Bool, _ detail: Any = "") {
+            rows.append(["check": name, "ok": pass, "detail": detail])
+            ok = ok && pass
+        }
+        let rig = await Rig.open(screen("notch"), backdrop: "escuro", appearance: .black, height: Rig.tallHeight)
+        let island = rig.island
+        var asked: [String] = []
+        var holds: [Bool] = []
+        island.onKiwiAsk = { asked.append($0) }
+        island.onKiwiHold = { holds.append($0) }
+        check("kiwi-route-grow", island.kiwiRoute == .grow, island.kiwiRoute?.rawValue ?? "nil")
+
+        // O campo: cresce na ilha, e o hover não troca a conversa pelos atalhos. Fora da tela, nunca pega o teclado.
+        island.openKiwiField()
+        try? await Task.sleep(for: .milliseconds(400))
+        let fieldShape = island.state.shape
+        check("kiwi-field-opens", island.state.scene?.id == IslandKiwiScene.id && fieldShape.height > 60, Int(fieldShape.height))
+        check("kiwi-field-keeps-on-hover", island.state.scene?.keepsBelowOnHover == true)
+        check("kiwi-no-keyboard-offscreen", rig.panel?.isKeyWindow == false)
+        check("kiwi-field-holds-the-route", island.kiwiRoute == nil, "um pedido de rotina não toma o lugar do campo") // i18n-ok: o detalhe da conferência da sondagem
+
+        // Enviar: o pedido vai ao app, e a ilha mostra o pedido e o pensando.
+        island.kiwi.draft = "  Quanto tempo o bolo fica no forno?  " // i18n-ok: exemplo inventado da sondagem
+        island.kiwi.onSubmit(island.kiwi.draft)
+        check("kiwi-submit-asks-the-app", asked == ["Quanto tempo o bolo fica no forno?"], asked)
+        check("kiwi-question-shows", island.kiwi.kiwi.question != nil && !island.kiwi.kiwi.field)
+
+        // O gato do app (os `catOverlay.*`) vai para a ilha: a janela dele não aparece.
+        rig.catShow("acordou")
+        rig.catState("thinking")
+        try? await Task.sleep(for: .milliseconds(300))
+        let thinking = island.state.shape.height
+        check("kiwi-grow-routes-to-island", island.kiwiShown && rig.cat?.probePanel?.isVisible != true)
+        rig.catState("pronto")
+        rig.catBubble(kiwiAnswer + " " + kiwiAnswer + " " + kiwiAnswer)
+        try? await Task.sleep(for: .milliseconds(500))
+        let answered = island.state.shape.height
+        check("kiwi-answer-grows-down", answered > thinking + 20, "\(Int(thinking)) → \(Int(answered))")
+        check("kiwi-mood-done", island.kiwi.kiwi.mood == .done)
+        check("kiwi-fits-the-window", 4 + answered < IslandLayout.window.height - 10, Int(answered))
+
+        // A pessoa com a resposta: o app segura a saída enquanto o ponteiro está na conversa.
+        rig.pointer(inside: true)
+        try? await Task.sleep(for: .milliseconds(100))
+        rig.pointer(inside: false)
+        try? await Task.sleep(for: .milliseconds(100))
+        check("kiwi-hold-while-reading", holds == [true, false], holds)
+
+        // A saída: a ilha volta ao ponto.
+        rig.catHide()
+        try? await Task.sleep(for: .milliseconds(600))
+        check("kiwi-hide-back-to-dot", island.state.scene == nil && !island.kiwiShown)
+
+        // Desligada nos Ajustes: o gato volta para a janela de hoje.
+        island.apply(IslandSettings(on: false, appearance: .black, kiwi: .grow))
+        check("kiwi-off-window-as-today", island.kiwiRoute == nil)
+        rig.close()
+
+        // A forma B, com a página do gato.
+        guard let catPage else { return (ok, rows) }
+        for reduce in [false, true] {
+            if reduce { setenv("KIWI_REDUCE_MOTION", "1", 1) }
+            let rig = await Rig.open(screen("notch"), backdrop: "escuro", appearance: .black, kiwi: .cat, catPage: catPage, height: Rig.tallHeight)
+            let suffix = reduce ? "-reduce" : ""
+            guard let cat = rig.cat, let anchor = rig.island.kiwiAnchor else {
+                check("kiwi-cat-page-loads\(suffix)", false)
+                rig.close()
+                continue
+            }
+            check("kiwi-route-cat\(suffix)", rig.island.kiwiRoute == .cat)
+            let final = CatPlacement.island.islandWindowFrame(visible: rig.island.kiwiVisible, anchor: anchor)
+            rig.catShow("acordou")
+            try? await Task.sleep(for: .milliseconds(40))
+            let start = cat.probePanel?.frame ?? .zero
+            if reduce {
+                check("kiwi-cat-reduce-motion-no-slide", start == final, "\(start) \(final)")
+            } else {
+                check("kiwi-cat-starts-behind-the-island", start.minY > final.minY + 20, "\(Int(start.minY - final.minY)) pt acima")
+            }
+            try? await Task.sleep(for: .milliseconds(700))
+            let shown = cat.probePanel?.frame ?? .zero
+            check("kiwi-cat-under-the-island\(suffix)", shown == final && (cat.probePanel?.alphaValue ?? 0) > 0.99,
+                  "\(shown) \(final)")
+            check("kiwi-cat-wings\(suffix)", rig.island.state.scene?.id == IslandKiwiScene.id
+                  && rig.island.state.scene?.size == IslandKiwiLayout.wings)
+            rig.catHide()
+            try? await Task.sleep(for: .milliseconds(700))
+            check("kiwi-cat-back-inside\(suffix)", (cat.probePanel?.alphaValue ?? 1) < 0.01 && rig.island.state.scene == nil)
+            rig.close()
+            unsetenv("KIWI_REDUCE_MOTION")
+        }
+        return (ok, rows)
+    }
+
     // MARK: - A CPU
 
     private static func cpu(_ seconds: Double) async -> [String: Double] {
@@ -292,6 +453,13 @@ enum IslandProbe {
             ("repouso, sem notch", "no-notch", { _ in }),
             ("aberta, parada", "notch", { $0.pointer(inside: true); $0.island.click() }),
             ("gravando", "notch", { $0.recording(since: 0, paused: false) }),
+            // O Kiwi pronto, com a resposta na ilha e o ponteiro longe: nada anima (T2441).
+            ("kiwi, resposta parada", "notch", { r in
+                r.island.openKiwiField()
+                r.island.kiwi.onSubmit("Oi") // i18n-ok: exemplo inventado da sondagem
+                r.catShow("pronto")
+                r.catBubble(kiwiAnswer)
+            }),
         ]
         for (name, screenName, prepare) in scenes {
             let rig = await Rig.open(screen(screenName), backdrop: "escuro", appearance: .black)
@@ -321,8 +489,12 @@ enum IslandProbe {
 final class IslandProbeRig {
     let island = Island()
     let screen: IslandScreen
+    /// O gato do app, quando a cena tem a página dele (a forma B); na forma A, sem página: ele só leva à ilha.
+    private(set) var cat: CatOverlay?
+    /// A janela das cenas do Kiwi: mais alta, para a conversa e o gato caberem.
+    static let tallHeight: CGFloat = 460
     private let back: NSWindow
-    private var simulated = CGPoint(x: -1, y: -1)
+    private(set) var simulated = CGPoint(x: -1, y: -1)
     private var since: TimeInterval = 0
     private static let origin = CGPoint(x: -30_000, y: -30_000)
 
@@ -333,11 +505,14 @@ final class IslandProbeRig {
         self.back = back
     }
 
-    static func open(_ screen: IslandScreen, backdrop: String, appearance: IslandAppearance) async -> IslandProbeRig {
-        let frame = CGRect(origin: origin, size: IslandLayout.window)
+    static func open(_ screen: IslandScreen, backdrop: String, appearance: IslandAppearance, kiwi: IslandKiwiForm = .grow,
+                     catPage: String? = nil, height: CGFloat = IslandLayout.window.height) async -> IslandProbeRig {
+        // O alto da janela de fundo encosta no alto da ilha; a mais alta desce.
+        let size = CGSize(width: IslandLayout.window.width, height: height)
+        let frame = CGRect(x: origin.x, y: origin.y + IslandLayout.window.height - height, width: size.width, height: size.height)
         let back = ProbePanel.make(frame: frame, opaque: true)
-        let host = NSHostingView(rootView: IslandProbeBackdrop(screen: screen, backdrop: backdrop))
-        host.frame = CGRect(origin: .zero, size: IslandLayout.window)
+        let host = NSHostingView(rootView: IslandProbeBackdrop(screen: screen, backdrop: backdrop, height: height))
+        host.frame = CGRect(origin: .zero, size: size)
         host.sizingOptions = []
         back.contentView = host
         let rig = IslandProbeRig(screen: screen, back: back)
@@ -349,12 +524,45 @@ final class IslandProbeRig {
         island.placeWindow = { window, _ in
             window.setFrame(CGRect(origin: origin, size: IslandLayout.window), display: false)
         }
-        island.apply(IslandSettings(on: true, appearance: appearance))
+        island.apply(IslandSettings(on: true, appearance: appearance, kiwi: kiwi))
         if let panel = island.panelForProbe {
             back.order(.below, relativeTo: panel.windowNumber)
         }
+        // O gato do app, ligado à ilha como no Helper. Na forma B, com a página do gato pequeno.
+        let cat = CatOverlay()
+        cat.island = island
+        // Nunca na tela de verdade (o probe roda com a pessoa usando o Mac): sem a ilha, o gato não aparece, e a sondagem falha.
+        cat.refuseRealScreen = { IslandProbe.catOnRealScreen += 1 }
+        cat.pointer = { [weak rig] in rig?.simulated ?? .zero }
+        island.onKiwiFormChange = { [weak cat] in cat?.islandChanged() }
+        rig.cat = cat
+        if let catPage {
+            let loaded = AsyncStream<Void> { c in cat.onLoaded = { c.yield(); c.finish() } }
+            var ready = false
+            if cat.load(dir: catPage) == nil {
+                for await _ in loaded { break }
+                for _ in 0..<300 where !ready {
+                    ready = (try? await cat.evaluate("return window.kiwiOverlayStats?.ready === true")) as? Bool == true
+                    if !ready { try? await Task.sleep(for: .milliseconds(50)) }
+                }
+            }
+            if !ready { rig.cat = nil }
+        }
         try? await Task.sleep(for: .milliseconds(500))
         return rig
+    }
+
+    // Os comandos do gato, como o app os manda (`catOverlay.*`).
+    func catShow(_ estado: String) { cat?.show(estado: estado, fadeMs: 180) }
+    func catState(_ estado: String) { cat?.state(estado: estado) }
+    func catBubble(_ text: String?, progress: Bool = false, heard: String? = nil) {
+        cat?.bubble(text: text, error: false, progress: progress, heard: heard)
+    }
+    func catHide() { cat?.hide(fadeMs: 160) }
+    /// O ponteiro em cima do gato: o balão dele aparece (o balão no mouse, spec #32534).
+    func pointerOnCat() {
+        guard let r = cat?.probeCatRect else { return }
+        pointer(at: CGPoint(x: r.midX, y: r.midY))
     }
 
     /// O ponteiro no meio da forma de agora, ou longe dela.
@@ -396,7 +604,17 @@ final class IslandProbeRig {
                 pending.removeFirst()
                 first.run(self)
             }
-            guard let panel, let image = ProbeCapture.composite([panel, back]) else { break }
+            // A ilha por cima do gato, e os dois por cima do fundo, recortados na janela de fundo.
+            // O gato só entra no quadro quando está à vista: capturar o painel escondido (a página parada) às vezes trava.
+            let near = cat?.probePanel.flatMap { $0.isVisible && $0.alphaValue > 0.001 && $0.frame.intersects(back.frame) ? $0 : nil }
+            let windows = [panel].compactMap { $0 } + (near.map { [$0] } ?? []) + [back]
+            guard panel != nil else { break }
+            // Uma captura que falha (o gato no meio de uma troca de janela) tenta de novo uma vez, sem o gato.
+            guard let image = ProbeCapture.composite(windows, in: back.frame)
+                    ?? ProbeCapture.composite([panel].compactMap { $0 } + [back], in: back.frame) else {
+                FileHandle.standardError.write(Data("island-probe: sem quadro \(n) (\(windows.count) janelas)\n".utf8))
+                break
+            }
             let url = dir.appendingPathComponent(String(format: "%04d.png", n))
             group.enter()
             queue.async {
@@ -414,6 +632,8 @@ final class IslandProbeRig {
     }
 
     func close() {
+        cat?.unload()
+        cat = nil
         island.apply(IslandSettings(on: false, appearance: .black))
         back.orderOut(nil)
         back.contentView = nil
@@ -427,6 +647,7 @@ typealias Rig = IslandProbeRig
 private struct IslandProbeBackdrop: View {
     let screen: IslandScreen
     let backdrop: String
+    var height = IslandLayout.window.height
 
     var body: some View {
         let dark = backdrop != "claro"
@@ -437,7 +658,7 @@ private struct IslandProbeBackdrop: View {
             case "escuro": Color(white: 0.11)
             default:
                 Image(nsImage: ProbeSurface.photo).resizable().aspectRatio(contentMode: .fill)
-                    .frame(width: IslandLayout.window.width, height: IslandLayout.window.height).clipped()
+                    .frame(width: IslandLayout.window.width, height: height).clipped()
             }
             // A janela começa 4 pt acima do alto da tela.
             VStack(spacing: 0) {
@@ -466,7 +687,7 @@ private struct IslandProbeBackdrop: View {
                     .frame(width: n.width - 4, height: n.height + IslandLayout.spill)
             }
         }
-        .frame(width: IslandLayout.window.width, height: IslandLayout.window.height)
+        .frame(width: IslandLayout.window.width, height: height)
         .clipped()
     }
 }

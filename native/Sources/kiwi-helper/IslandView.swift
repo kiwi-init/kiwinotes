@@ -49,6 +49,8 @@ struct IslandScene {
     var outsideFrame: CGRect?
     /// No hover, no lugar dos atalhos (`size.hover`): o Pausar e o Parar, o ✕ e o ✓.
     var hover: AnyView?
+    /// O hover não troca o conteúdo de baixo (a conversa com o Kiwi, o campo com o foco): ele fica, e a forma só pulsa.
+    var keepsBelowOnHover = false
     /// Mude para a view redesenhar quando só o conteúdo mudou (o "Reduzir movimento" troca pela chave).
     var version = 0
 }
@@ -259,7 +261,9 @@ private struct IslandContent: View {
     @ViewBuilder
     private var bottom: some View {
         if let scene = state.scene {
-            if open, let hover = scene.hover {
+            if scene.keepsBelowOnHover, let below = scene.below {
+                below.transition(.blurReplace)
+            } else if open, let hover = scene.hover {
                 hover.transition(.blurReplace)
             } else if open {
                 shortcuts.transition(.blurReplace)

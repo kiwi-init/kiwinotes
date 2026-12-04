@@ -14,12 +14,15 @@ public enum IslandAppearance: String, CaseIterable, Equatable {
 public struct IslandSettings: Equatable {
     public var on: Bool
     public var appearance: IslandAppearance
+    /// Como o Kiwi aparece na ilha (harry #2416, T2441): a resposta cresce dentro dela, ou o gato sai de dentro.
+    public var kiwi: IslandKiwiForm
 
-    public static let defaults = IslandSettings(on: true, appearance: .black)
+    public static let defaults = IslandSettings(on: true, appearance: .black, kiwi: .grow)
 
-    public init(on: Bool, appearance: IslandAppearance) {
+    public init(on: Bool, appearance: IslandAppearance, kiwi: IslandKiwiForm = .grow) {
         self.on = on
         self.appearance = appearance
+        self.kiwi = kiwi
     }
 
     /// O `island` do `config.set`, sobre os ajustes de agora. Nil se algum campo conhecido vier com um valor que não vale:
@@ -34,6 +37,10 @@ public struct IslandSettings: Equatable {
         if let v = fields["appearance"] {
             guard let name = v as? String, let appearance = IslandAppearance(rawValue: name) else { return nil }
             next.appearance = appearance
+        }
+        if let v = fields["kiwi"] {
+            guard let name = v as? String, let kiwi = IslandKiwiForm(rawValue: name) else { return nil }
+            next.kiwi = kiwi
         }
         return next
     }

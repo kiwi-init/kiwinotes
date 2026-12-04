@@ -131,7 +131,7 @@ export type Command =
        * A ilha no notch (spec #1957): ligada e a aparência. O helper só a mostra depois do primeiro `config.set {island}`
        * com `on`; as partes do ditado e do Kiwi na ilha põem os campos delas aqui.
        */
-      island?: { on?: boolean; appearance?: "black" | "glass"; dictation?: "wings" | "drop" | "center" };
+      island?: { on?: boolean; appearance?: "black" | "glass"; dictation?: "wings" | "drop" | "center"; kiwi?: "grow" | "cat" };
       /**
        * O modo preciso (T6602): o caminho do GGUF do Whisper small que o app baixou, ou null para desligar. Com o modelo
        * carregado (`stt.precise ready`), os ditados saem pelo Whisper, com o dicionário como prompt. Vai num `config.set`
@@ -180,6 +180,12 @@ export type Command =
   | { type: "catOverlay.state"; estado: CatOverlayState }
   | { type: "catOverlay.hide"; fadeMs: number }
   | { type: "catOverlay.unload" }
+  /**
+   * O Kiwi na ilha (spec #1957, T2441): `open` abre o campo de texto na ilha (o app já viu que o agente está ligado);
+   * `error`, a linha de por que o pedido do campo não saiu. Sem a ilha de pé, `island_off`.
+   */
+  | { type: "island.kiwi"; open: true; error?: never }
+  | { type: "island.kiwi"; error: string; open?: never }
   /** A paleta do gato (o id, spec #14963): o helper a guarda para o próximo `load` e a passa à página aberta. */
   | { type: "catOverlay.color"; cor: string }
   /** A posição e o tamanho do gato (spec #12949): antes do `load`, como a cor. */
@@ -309,6 +315,7 @@ export interface CommandResults {
   "catOverlay.state": Record<string, never>;
   "catOverlay.hide": Record<string, never>;
   "catOverlay.unload": Record<string, never>;
+  "island.kiwi": Record<string, never>;
   "catOverlay.color": Record<string, never>;
   "catOverlay.place": Record<string, never>;
   "catOverlay.bubble": Record<string, never>;
@@ -351,7 +358,7 @@ export interface CommandResults {
   "debug.meetingMicUsers": Record<string, never>;
   "debug.agentRecording": Record<string, never>;
   "debug.pasteEdit": { watching: boolean };
-  "debug.island": { on: boolean; appearance: "black" | "glass"; running: boolean; enabled: boolean; stage: "rest" | "peek" | "open"; dictation: "wings" | "drop" | "center" };
+  "debug.island": { on: boolean; appearance: "black" | "glass"; running: boolean; enabled: boolean; stage: "rest" | "peek" | "open"; dictation: "wings" | "drop" | "center"; kiwi: "grow" | "cat"; kiwiShown: boolean };
 }
 
 // ---------------------------------------------------------- sidecar → Bun
@@ -420,6 +427,8 @@ export type Event =
   | { type: "meeting.started"; session: string; app?: string; sampleRate: 16000; output: "headphones" | "speaker" | "unknown"; microphone?: Record<string, unknown>; mine?: false }
   /** Um atalho da ilha clicado (spec #1957): o helper já fez o ditado e as gravações; o `kiwi` o app abre (a Início). */
   | { type: "island.shortcut"; shortcut: "dictate" | "meeting" | "macAudio" | "kiwi" }
+  /** O pedido escrito no campo da ilha (T2441): o app o manda ao agente, e a resposta volta pelos `catOverlay.*`. */
+  | { type: "island.ask"; text: string }
   /** `reason: "error"` (R6): a captura caiu (o mic sumiu, o tap falhou), e o `meeting.error` veio antes. */
   | { type: "meeting.stopped"; session: string; pendingChunks: number; reason?: "error"; error?: string }
   /** O canal "você" pausou ou voltou: o mute do app de reunião, o "pausar meu mic" ou o app (R2, para o card do R6). */
@@ -631,6 +640,7 @@ const COMMAND_TYPES: ReadonlySet<string> = new Set<CommandType>([
   "catOverlay.state",
   "catOverlay.hide",
   "catOverlay.unload",
+  "island.kiwi",
   "catOverlay.color",
   "catOverlay.place",
   "catOverlay.bubble",
@@ -683,6 +693,7 @@ const EVENT_TYPES: ReadonlySet<string> = new Set<EventType>([
   "hotkey.notes",
   "hotkey.pasteLast",
   "island.shortcut",
+  "island.ask",
   "record.started",
   "record.stopped",
   "record.cancelled",

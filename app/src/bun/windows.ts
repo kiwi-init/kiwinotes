@@ -844,6 +844,9 @@ export function startCatOverlay(sidecar: Sidecar): void {
   catOverlay.setHubInView(hubInView());
 }
 
+/** O gato do overlay de agora, para o Kiwi da ilha (T2441): ele é refeito quando o helper reinicia. */
+export const islandKiwiOverlay = () => catOverlay?.overlay;
+
 /** A janela principal está na vista: aberta, com o foco e não minimizada (spec #9839). */
 export function hubInView(): boolean {
   const hub = open.get("hub");

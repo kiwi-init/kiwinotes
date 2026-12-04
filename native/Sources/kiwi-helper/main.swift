@@ -31,7 +31,8 @@ usage: kiwi-helper --socket <path> [--dump-wav <dir>]
                     screen; --shots: prints with the glass, with "Reduce transparency" switched on and off while they
                     are open (injected, the Mac's setting untouched) and as on macOS 25, and how much the backdrop
                     shows through; --cpu: the CPU of each scene, with the glass of the current rule (KIWI_GLASS=off)
-  --island-probe <dir> [--scenes abrir,clique,gravacao,audio-do-mac] [--screens notch,no-notch] [--backdrops foto,claro,escuro]
+  --island-probe <dir> [--scenes abrir,clique,gravacao,audio-do-mac,kiwi-cresce,kiwi-gato] [--screens notch,no-notch] [--backdrops foto,claro,escuro]
+                    [--cat-page <dist/catoverlay>] (the cat page, for the kiwi-gato scene and the cat-form checks)
                     [--appearances black,glass] [--reduce-motion] [--checks] [--island-cpu <s>]  the island in the notch
                     (spec #1957, T2439) in a window outside every screen, with an invented screen and a simulated pointer:
                     each scene as 30 fps PNGs; --checks: the hover timings, the click-through, the switch and the
@@ -189,6 +190,10 @@ while let arg = args.next() {
     case "--checks":
         guard islandProbe != nil else { fail("--checks, after --island-probe") }
         islandProbe?.checks = true
+    case "--cat-page":
+        // A página do gato (o `dist/catoverlay` do app): a cena "kiwi-gato" e as conferências da forma B (T2441).
+        guard let v = args.next(), islandProbe != nil else { fail("--cat-page <dist/catoverlay>, after --island-probe") }
+        islandProbe?.catPage = v
     case "--island-cpu":
         guard let v = args.next(), let s = Double(v), s > 0, islandProbe != nil else { fail("--island-cpu <seconds>, after --island-probe") }
         islandProbe?.cpu = s

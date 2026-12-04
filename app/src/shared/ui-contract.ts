@@ -421,7 +421,10 @@ export type { NoteModel };
 //   `config.set {island}`; o atalho Kiwi da ilha abre a Início. Só acréscimo.
 // 1.129.0 (T2440, spec #1957): o ditado na ilha, nas três formas (harry #2413). O `island.dictation` nas settings (`wings`,
 //   `drop` ou `center`; `wings` de fábrica), e o `settings.set {island: {dictation}}`. Só acréscimo.
-export const UI_CONTRACT_VERSION = "1.129.0";
+// 1.130.0 (T2441, spec #1957): o Kiwi na ilha. A `island.kiwi` nas settings, `grow` (de fábrica: a conversa cresce dentro
+//   da ilha) ou `cat` (o gato sai de trás dela), e o `settings.set {island: {kiwi}}`. Com o agente ligado, o atalho Kiwi
+//   da ilha abre o campo nela, em vez da Início. Só acréscimo.
+export const UI_CONTRACT_VERSION = "1.130.0";
 
 /** A voz do Kiwi pelo ElevenLabs nos Ajustes (T31628): só se há chave, nunca ela. */
 export interface ElevenLabsStatus {

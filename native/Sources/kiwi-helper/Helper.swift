@@ -516,10 +516,16 @@ final class Helper {
     // MARK: A ilha (spec #1957, T2439)
 
     private func startIsland() {
-        let island = island, enabled = !headless
+        let island = island, enabled = !headless, cat = catOverlay
         let meeting: MeetingController = meeting
         MainActor.assumeIsolated {
             island.enabled = enabled
+            // O Kiwi na ilha (T2441): o gato do app vai para ela, e o que a pessoa faz nela volta como os eventos dele.
+            cat.island = island
+            island.onKiwiFormChange = { cat.islandChanged() }
+            island.onKiwiAsk = { [weak self] text in self?.emit("island.ask", ["text": text]) }
+            island.onKiwiClose = { [weak self] in self?.emit("catOverlay.close") }
+            island.onKiwiHold = { [weak self] held in self?.emit("catOverlay.hold", ["held": held]) }
             island.onShortcut = { [weak self] s in self?.islandShortcut(s) }
             // O Pausar e o Parar, pelo mesmo caminho do atalho e da pílula da reunião (o detector decide).
             island.onPauseMine = { meeting.pauseMineShortcut() }
@@ -561,7 +567,7 @@ final class Helper {
                 MainActor.assumeIsolated { island.nextIsMacAudio = false }
             }
         case .kiwi:
-            // A Início do hub, onde se digita para o Kiwi (o app abre pelo `island.shortcut`); a parte C traz o campo à ilha.
+            // O app decide (T2441): com o agente pronto, o campo na ilha (o `island.kiwi {open}`); senão, a Início do hub.
             break
         }
     }
@@ -1179,13 +1185,27 @@ final class Helper {
                 islandShortcut(shortcut)
             }
             let fields = MainActor.assumeIsolated { () -> [String: Any] in
-                ["on": island.settings.on, "appearance": island.settings.appearance.rawValue, "running": island.running,
-                 "enabled": island.enabled, "stage": island.stage.rawValue]
+                ["on": island.settings.on, "appearance": island.settings.appearance.rawValue, "kiwi": island.settings.kiwi.rawValue,
+                 "running": island.running, "enabled": island.enabled, "stage": island.stage.rawValue, "kiwiShown": island.kiwiShown]
             }
             // T2440: a forma do ditado na ilha.
             var withDictation = fields
             withDictation["dictation"] = overlay.island.style.rawValue
             reply(id, ok: true, withDictation)
+        case "island.kiwi":
+            // O Kiwi na ilha (T2441): `open` abre o campo (o app já viu que o agente está pronto); `error` diz por que o
+            // pedido do campo não saiu. Sem a ilha de pé (desligada, no headless), nada abre.
+            let island = island
+            let open = message.fields["open"], error = message.fields["error"]
+            guard open != nil || error != nil, open == nil || open as? Bool == true, error == nil || error is String
+            else { return reply(id, ok: false, error: "invalid_value") }
+            let shown = MainActor.assumeIsolated { () -> Bool in
+                guard island.running else { return false }
+                if open != nil { island.openKiwiField() }
+                if let text = error as? String { island.kiwiFieldError(text) }
+                return true
+            }
+            shown ? reply(id, ok: true) : reply(id, ok: false, error: "island_off")
         case "learn.offer":
             // L26: the app found a correction after a paste and asks the person, on the card, before learning it.
             guard let offer = LearnOffer.parse(message.fields) else { return reply(id, ok: false, error: "invalid_value") }

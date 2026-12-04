@@ -1,9 +1,9 @@
 // Ajustes › Aparência › Ilha (spec #1957): a ilha do Kiwi no notch, ligada de fábrica (harry #2421), e a aparência, preta
 // ou de vidro (#2410). O helper recebe no `config.set {island}`. As escolhas do ditado e do Kiwi na ilha (partes B e C)
-// entram nesta seção, abaixo da aparência.
+// entram nesta seção, abaixo da aparência: o Kiwi (T2441) responde dentro da ilha ou saindo dela.
 import { useEffect, useState } from "react";
 
-import type { IslandAppearance, IslandDictation, IslandSettings } from "../../src/store/settings.ts";
+import type { IslandAppearance, IslandDictation, IslandKiwiForm, IslandSettings } from "../../src/store/settings.ts";
 import { api, has } from "../src/api.ts";
 import { useT } from "../src/i18n.ts";
 import { Row, Section, Segmented, Switch } from "../src/kit/index.tsx";
@@ -64,6 +64,20 @@ export function IslandSection() {
               { value: "wings", label: t("island.dictation.wings") },
               { value: "drop", label: t("island.dictation.drop") },
               { value: "center", label: t("island.dictation.center") },
+            ]}
+          />
+        </Row>
+      )}
+      {/* O Kiwi na ilha (T2441, harry #2416). Um engine de antes do 1.130.0 não manda o `kiwi`: a linha não aparece. */}
+      {island.kiwi !== undefined && (
+        <Row label={t("island.kiwi.label")} hint={t("island.kiwi.hint")}>
+          <Segmented<IslandKiwiForm>
+            label={t("island.kiwi.label")}
+            value={island.kiwi}
+            onChange={(kiwi) => change({ kiwi })}
+            options={[
+              { value: "grow", label: t("island.kiwi.grow") },
+              { value: "cat", label: t("island.kiwi.cat") },
             ]}
           />
         </Row>

@@ -463,6 +463,24 @@ enum ProbeCapture {
         guard let array = CFArrayCreate(nil, &ids, ids.count, nil) else { return nil }
         return many(.null, array, 1 | 8)?.takeRetainedValue()
     }
+
+    /// As janelas empilhadas (a primeira por cima) numa imagem do tamanho de `frame` (a janela de fundo, nas coordenadas
+    /// do AppKit), cada uma capturada sozinha e desenhada no lugar dela: o que passa de `frame` (o gato que sai de trás da
+    /// ilha, T2441) fica de fora, e a imagem tem sempre o mesmo tamanho.
+    @MainActor
+    static func composite(_ windows: [NSWindow], in frame: CGRect) -> CGImage? {
+        let layers = windows.reversed().compactMap { w in composite([w]).map { (w.frame, $0) } }
+        guard let base = layers.first(where: { $0.0 == frame }) ?? layers.first else { return nil }
+        let scale = CGFloat(base.1.width) / base.0.width
+        let w = Int((frame.width * scale).rounded()), h = Int((frame.height * scale).rounded())
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        for (r, image) in layers {
+            ctx.draw(image, in: CGRect(x: (r.minX - frame.minX) * scale, y: (r.minY - frame.minY) * scale,
+                                       width: r.width * scale, height: r.height * scale))
+        }
+        return ctx.makeImage()
+    }
 }
 
 /// Os pixels RGBA de um print.

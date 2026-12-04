@@ -95,7 +95,9 @@ export interface AppSettings {
   /**
    * A ilha do Kiwi no notch (spec #1957): ligada de fábrica (harry #2421), e a aparência, preta (some no notch) ou de vidro
    * abaixo da câmera (#2410). O helper recebe no `config.set {island}`; desligada, a pílula do ditado e a janela do Kiwi
-   * seguem como hoje. As partes B e C (o ditado e o Kiwi na ilha) põem os campos delas no mesmo objeto.
+   * seguem como hoje. As partes B e C (o ditado e o Kiwi na ilha) põem os campos delas no mesmo objeto. `kiwi` (T2441,
+   * harry #2416): o Kiwi na ilha, a conversa que cresce dentro dela (`grow`, de fábrica) ou o gato que sai de trás dela
+   * (`cat`).
    */
   island: IslandSettings;
   /**
@@ -351,6 +353,8 @@ export interface IslandSettings {
   appearance: IslandAppearance;
   /** O ditado na ilha (T2440, harry #2413): as asas dos lados do notch, a gota que sai da ilha ou o centro alargado. */
   dictation: IslandDictation;
+  /** O Kiwi na ilha (T2441, harry #2416): a conversa que cresce dentro dela ou o gato que sai de trás dela. */
+  kiwi: IslandKiwiForm;
 }
 export const ISLAND_APPEARANCES = ["black", "glass"] as const;
 export type IslandAppearance = (typeof ISLAND_APPEARANCES)[number];
@@ -358,7 +362,10 @@ export const isIslandAppearance = (v: unknown): v is IslandAppearance => (ISLAND
 export const ISLAND_DICTATIONS = ["wings", "drop", "center"] as const;
 export type IslandDictation = (typeof ISLAND_DICTATIONS)[number];
 export const isIslandDictation = (v: unknown): v is IslandDictation => (ISLAND_DICTATIONS as readonly unknown[]).includes(v);
-export const DEFAULT_ISLAND: IslandSettings = { on: true, appearance: "black", dictation: "wings" };
+export const ISLAND_KIWI_FORMS = ["grow", "cat"] as const;
+export type IslandKiwiForm = (typeof ISLAND_KIWI_FORMS)[number];
+export const isIslandKiwiForm = (v: unknown): v is IslandKiwiForm => (ISLAND_KIWI_FORMS as readonly unknown[]).includes(v);
+export const DEFAULT_ISLAND: IslandSettings = { on: true, appearance: "black", dictation: "wings", kiwi: "grow" };
 
 /** O `island` guardado, campo a campo: o que falta ou não vale vira o padrão. */
 export function sanitizeIsland(v: unknown): IslandSettings {
@@ -367,6 +374,7 @@ export function sanitizeIsland(v: unknown): IslandSettings {
     on: o.on !== false,
     appearance: isIslandAppearance(o.appearance) ? o.appearance : DEFAULT_ISLAND.appearance,
     dictation: isIslandDictation(o.dictation) ? o.dictation : DEFAULT_ISLAND.dictation,
+    kiwi: isIslandKiwiForm(o.kiwi) ? o.kiwi : DEFAULT_ISLAND.kiwi,
   };
 }
 

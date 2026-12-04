@@ -20,11 +20,12 @@ import { helperPath, Session, session, type SessionStatus } from "./session.ts";
 import { helperRunner } from "../notes/ocr.ts";
 import { helperPdf } from "../notes/export.ts";
 import { wireGate } from "../notes/semantic/gate.ts";
+import { attachIslandKiwi } from "./island-kiwi.ts";
 import { stores } from "./stores.ts";
 import { installFileLog } from "./file-log.ts";
 import { AppUpdates, channelOf, updateMenuLabel, updatesView } from "./updates.ts";
 import { watchBusy } from "./slow-log.ts";
-import { appSlowLog, closeWindow, setupChanged, hubInView, openFromFinder, openNotesFolderFromMenu, onIntroDone, onWindowClosed, openWindows, prepareHub, provideAbout, provideLoginItem, provideMdDefault, onSettingsChanged, revealHub, startCatOverlay, startGlass, startAgentVoice, startCatVoiceOutput, startCalendarAlerts, provideHubSection, provideOpenInHub, sendToWindow, homeChanged, showWindow, type WindowName } from "./windows.ts";
+import { appSlowLog, closeWindow, setupChanged, hubInView, islandKiwiOverlay, openFromFinder, openNotesFolderFromMenu, onIntroDone, onWindowClosed, openWindows, prepareHub, provideAbout, provideLoginItem, provideMdDefault, onSettingsChanged, revealHub, startCatOverlay, startGlass, startAgentVoice, startCatVoiceOutput, startCalendarAlerts, provideHubSection, provideOpenInHub, sendToWindow, homeChanged, showWindow, type WindowName } from "./windows.ts";
 import { loadNotices, NOTIFY_LIBRARY } from "./notices.ts";
 import { fakeLoginItem, loadLoginItem } from "./login-item.ts";
 import { fakeMdSystem, loadMdSystem, mdDefault } from "./md-default.ts";
@@ -218,9 +219,14 @@ dictation.onStatus(setMenu);
 dictation.onStatus(() => void setupChanged().catch(() => {}));
 // O atalho global da janela Notas (T1499): quem vê a tecla é o helper, que já tem o Monitoramento de Entrada.
 dictation.sidecar.on("hotkey.notes", () => openHub("notes"));
-// O atalho Kiwi da ilha no notch (spec #1957): a Início, onde se digita para ele. O ditado e as gravações o helper já fez.
-dictation.sidecar.on("island.shortcut", (e) => {
-  if (e.shortcut === "kiwi") openHub("home");
+// O atalho Kiwi da ilha no notch (spec #1957): com o agente ligado, o campo na ilha (T2441); senão, a Início, onde se
+// digita para ele. O ditado e as gravações o helper já fez.
+attachIslandKiwi({
+  helper: { send: (c) => dictation.sidecar.send(c), on: (type, fn) => dictation.sidecar.on(type, fn) },
+  agent: { ask: (text) => stores.agent.ask(text) },
+  overlay: islandKiwiOverlay,
+  openHome: () => openHub("home"),
+  log: (m) => console.log(m),
 });
 {
   const mic = micRecording((t, fn) => dictation.sidecar.on(t, fn));
