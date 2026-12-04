@@ -136,7 +136,7 @@ enum CatOverlayProbe {
     /// o vidro parado e com o vidro mudando de forma a cada quadro (como no "Ver mais"). O vidro só existe no macOS 26
     /// com o `KiwiGlass.on`; sem ele, as três medidas são do balão de hoje e `glassShown` sai falso.
     private static func glassCpu(_ o: Options, _ overlay: CatOverlay, _ result: inout [String: Any]) async -> Bool {
-        let bubble = CatOverlayBubble.script(text: "Li as três receitas da pasta Cozinha. A do bolo de laranja leva 3 ovos.", error: false)
+        let bubble = CatOverlayBubble.script(text: "Li as três receitas da pasta Cozinha. A do bolo de laranja leva 3 ovos.", error: false) // i18n-ok: sondagem fora da tela (spec #33), texto inventado que a pessoa nunca vê
         _ = try? await overlay.evaluate("window.kiwiOverlay.set({estado: \(json(o.estado)), visible: true, bubble: \(bubble)})")
         try? await Task.sleep(for: .milliseconds(600))
         func post(_ glass: String) async { _ = try? await overlay.evaluate("window.webkit.messageHandlers.kiwiCat.postMessage({glass: \(glass)})") }

@@ -265,6 +265,15 @@ final class CatOverlayModelTests: XCTestCase {
         XCTAssertFalse(CatOverlayBubble.script(text: "Pronto.", error: false).contains("ask"))
     }
 
+    func testBubbleWebOffAndOn() {
+        // A web desligada (spec #104, T235): "off" leva o botão, "on" a frase; sem o campo, ou com outro valor, nada.
+        XCTAssertTrue(CatOverlayBubble.script(text: "A web está desligada.", error: false, web: "off").contains("\"web\":\"off\""))
+        XCTAssertTrue(CatOverlayBubble.script(text: "A web está desligada.", error: false, web: "on").contains("\"web\":\"on\""))
+        XCTAssertFalse(CatOverlayBubble.script(text: "Oi", error: false).contains("web"))
+        XCTAssertFalse(CatOverlayBubble.script(text: "Oi", error: false, web: "<script>").contains("\"web\""))
+        XCTAssertEqual(CatOverlayBubble.script(text: nil, error: false, web: "off"), "null")
+    }
+
     func testBubbleScriptCarriesTheSummary() throws {
         // O resumo do balão fechado (spec #27881): vai quando é diferente do texto aberto; igual ou vazio, não vai.
         let js = CatOverlayBubble.script(text: "Antes.\n\nAchei a nota.", error: false, summary: "Achei a nota.")

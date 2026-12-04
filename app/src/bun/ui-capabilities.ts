@@ -80,6 +80,7 @@ import { AGENT_KINDS, isAgentKind, type AgentKind } from "../agent/kinds.ts";
 import { isAgentChoice } from "../store/settings.ts";
 import { type AppLocale, appLocale, isLanguageSetting, type LanguageSetting, translate } from "../shared/i18n/index.ts";
 import type { IntroLayout } from "../shared/intro-layout.ts";
+import { validMcpName } from "../shared/terminal-mcp.ts";
 
 /** O que as capacidades usam do app. Nos testes, tudo de mentira. */
 export interface CapabilityDeps {
@@ -159,7 +160,7 @@ export interface CapabilityDeps {
   systemLanguages?(): readonly string[];
   /** A hora e a semana do macOS (1.116.0, T34771). Sem isto (os testes), 24 h e a segunda. */
   systemClock?(): SystemClock;
-  /** O vidro do helper (1.122.0, spec #33). Sem isto (os testes, o headless), sem vidro. */
+  /** O vidro do helper (1.124.0, spec #33). Sem isto (os testes, o headless), sem vidro. */
   glass?(): boolean;
   /** O "hoje" do Calendário, `AAAA-MM-DD`. Sem isto (o app), o relógio; o headless fixa com `KIWI_TODAY` (T35893). */
   calendarToday?: CalendarToday;
@@ -205,7 +206,8 @@ export interface CapabilityDeps {
   > &
     // O inode de cada nota (spec #9874): sem ele (os vaults de mentira), o projeto só segue o que o watcher viu. Sem o
     // `folderList` (spec #12918), o `notes.folders` tira as pastas do `list()`. Sem o `saveFileBytes` (T21107), a planilha e o docx (T21152) não gravam.
-    Partial<Pick<Vault, "noteInodes" | "noteMetas" | "folderList" | "filesIn" | "filesMatching" | "resolveFiles" | "saveFileBytes" | "otherFiles" | "fileInfo">>;
+    // Sem a lixeira do Kiwi (T558), o `notes.kiwiTrash*` dá E_NO_TRASH.
+    Partial<Pick<Vault, "noteInodes" | "noteMetas" | "folderList" | "filesIn" | "filesMatching" | "resolveFiles" | "saveFileBytes" | "otherFiles" | "fileInfo" | "kiwiTrash" | "kiwiUntrash" | "kiwiTrashList">>;
   /**
    * O histórico de versões das notas (T2680), fora do vault. Sem ele (testes antigos), as capacidades `notes.version*`
    * respondem lista vazia e E_NOT_FOUND, e o save não guarda versão.
@@ -1332,6 +1334,31 @@ export function uiCapabilities(deps: CapabilityDeps,
     },
     "notes.duplicate": async (args) => (await vault()).duplicate(fields(args, "notes.duplicate", ["path"]).path),
     "notes.restore": async (args) => (await vault()).restore(fields(args, "notes.restore", ["path"]).path),
+    // A lixeira do Kiwi (spec #104, L8, T558): as Versões e os fixados andam com a nota, como num mover.
+    "notes.kiwiTrash": async (args) => {
+      const a = fields(args, "notes.kiwiTrash", ["path", "baseVersion"]);
+      const v = await vault();
+      if (!v.kiwiTrash) throw new CapabilityError("E_NO_TRASH", "this vault has no Kiwi trash");
+      const r = await v.kiwiTrash(a.path, a.baseVersion);
+      await deps.versions?.move((p) => (p === r.path ? r.trashPath : p));
+      // Sai dos fixados, como a nota que vai para a Lixeira; de propósito, a volta não a fixa de novo (revisão #837):
+      // ela pode voltar como "Plano 2", e o fixado de quem já reorganizou a lista não muda sozinho.
+      await fixPinned(dropUnder(notePath(r.path)));
+      return r;
+    },
+    "notes.kiwiUntrash": async (args) => {
+      const a = fields(args, "notes.kiwiUntrash", ["trashPath", "to", "baseVersion"]);
+      const v = await vault();
+      if (!v.kiwiUntrash) throw new CapabilityError("E_NO_TRASH", "this vault has no Kiwi trash");
+      const r = await v.kiwiUntrash(a.trashPath, a.to, a.baseVersion);
+      await deps.versions?.move((p) => (p === a.trashPath ? r.path : p));
+      return r;
+    },
+    "notes.kiwiTrashList": async (args) => {
+      fields(args, "notes.kiwiTrashList", []);
+      const v = await vault();
+      return { items: v.kiwiTrashList ? await v.kiwiTrashList() : [] };
+    },
     "notes.reveal": async (args) => {
       const abs = await (await vault()).locate(fields(args, "notes.reveal", ["path"]).path);
       deps.reveal?.(abs);
@@ -1962,7 +1989,7 @@ export function uiCapabilities(deps: CapabilityDeps,
     },
     "agent.configure": (args) => {
       const a = object(args, "agent.configure");
-      const extra = Object.keys(a).filter((k) => k !== "model" && k !== "effort" && k !== "economy" && k !== "controlShortcut" && k !== "showSpokenText" && k !== "catSpeaks" && k !== "meetings" && k !== "summary" && k !== "instructions" && k !== "webSearch" && k !== "onboarding" && k !== "routines" && k !== "kind");
+      const extra = Object.keys(a).filter((k) => k !== "model" && k !== "effort" && k !== "economy" && k !== "controlShortcut" && k !== "showSpokenText" && k !== "catSpeaks" && k !== "meetings" && k !== "summary" && k !== "instructions" && k !== "webSearch" && k !== "terminalMcp" && k !== "onboarding" && k !== "routines" && k !== "kind");
       if (extra.length) throw bad(`agent.configure: unknown arg ${extra[0]}`);
       // Qual agente (spec #24666): o Claude Code ou o Gemini.
       if (a.kind !== undefined && !isAgentKind(a.kind)) throw bad(`agent.configure: kind must be one of ${AGENT_KINDS.join(", ")}`);
@@ -1978,6 +2005,12 @@ export function uiCapabilities(deps: CapabilityDeps,
       if (a.instructions !== undefined && (typeof a.instructions !== "string" || a.instructions.length > 2000))
         throw bad("agent.configure: instructions must be a text up to 2000 characters");
       if (a.webSearch !== undefined && typeof a.webSearch !== "boolean") throw bad("agent.configure: webSearch must be a boolean");
+      // Um servidor MCP do terminal (spec #104, L5): o nome de um da lista, e ligar ou desligar.
+      if (a.terminalMcp !== undefined) {
+        const m = a.terminalMcp as Record<string, unknown>;
+        if (!m || typeof m !== "object" || Array.isArray(m) || Object.keys(m).some((k) => k !== "name" && k !== "on") || typeof m.on !== "boolean" || typeof m.name !== "string" || !validMcpName(m.name))
+          throw bad("agent.configure: terminalMcp must be {name, on} with the name of a server in the list");
+      }
       if (a.onboarding !== undefined) {
         const o = a.onboarding as Record<string, unknown>;
         if (!o || typeof o !== "object" || Array.isArray(o) || Object.keys(o).some((k) => k !== "state" && k !== "step"))
@@ -2015,6 +2048,7 @@ export function uiCapabilities(deps: CapabilityDeps,
           ...(a.summary !== undefined ? { summary: a.summary } : {}),
           ...(a.instructions !== undefined ? { instructions: a.instructions as string } : {}),
           ...(a.webSearch !== undefined ? { webSearch: a.webSearch as boolean } : {}),
+          ...(a.terminalMcp !== undefined ? { terminalMcp: a.terminalMcp as { name: string; on: boolean } } : {}),
           ...(a.onboarding !== undefined ? { onboarding: a.onboarding } : {}),
           ...(a.routines !== undefined ? { routines: a.routines } : {}),
         }),

@@ -177,7 +177,8 @@ export type Command =
    *
    * `progress` (spec #32534, T33177): o andamento do pedido, com o [Parar]; `heard`, o que a pessoa falou, em cima.
    */
-  | { type: "catOverlay.bubble"; text: string | null; error?: boolean; ask?: boolean; links?: BubbleLink[]; summary?: string; progress?: boolean; heard?: string }
+  /** `web` (spec #104, T235): "off" põe o [Ligar a pesquisa na web] embaixo da resposta; "on", a frase de ligada. */
+  | { type: "catOverlay.bubble"; text: string | null; error?: boolean; ask?: boolean; links?: BubbleLink[]; summary?: string; progress?: boolean; heard?: string; web?: "off" | "on" }
   /** A voz do gato (T26829): o nível do que ela tocou, de 0 a 1, para a boca do `falando`; `null` volta ao estado. */
   | { type: "catOverlay.fala"; nivel: number | null }
   /**
@@ -371,6 +372,8 @@ export type Event =
   | { type: "speech.played"; seq: number }
   /** Spec #17683: clicou num link `kiwi-file:` do balão; `path` é relativo à pasta, e o main confere de novo. */
   | { type: "catOverlay.openPath"; path: string }
+  /** O [Ligar a pesquisa na web] do balão (spec #104, T235): o app liga o "Pesquisar na web". */
+  | { type: "catOverlay.webOn" }
   /**
    * R3 (T4943): o texto ao vivo. `id` é o lugar no canal (o provisório leva o id do final que virá). `startFrame` e
    * `endFrame` são o relógio do R1 (16 kHz), para o `meeting.ack`. O helper manda sempre `session` e `channel` (#5064).
@@ -630,6 +633,7 @@ const EVENT_TYPES: ReadonlySet<string> = new Set<EventType>([
   "catOverlay.close",
   "speech.played",
   "catOverlay.openPath",
+  "catOverlay.webOn",
   "meeting.minePaused",
   "meeting.segment",
   "meeting.settled",

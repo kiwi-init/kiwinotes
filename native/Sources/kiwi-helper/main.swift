@@ -26,6 +26,11 @@ usage: kiwi-helper --socket <path> [--dump-wav <dir>]
                     show → first frame, and (with --blocked) a fetch, a WebSocket and a navigation that must be refused;
                     (with --glass-cpu, spec #33) the helper's CPU with the bubble's glass off, still and moving;
                     one JSON line, then exit. No mic, no hotkey, no permission asks, nothing on screen
+  --glass-probe <dir> [--page <dist/catoverlay>] [--shots] [--cpu <s>]  the liquid glass on and off (spec #33, T1298):
+                    the pill, the dictionary card, the meeting panel and the cat's bubble in windows outside every
+                    screen; --shots: prints with the glass, with "Reduce transparency" switched on and off while they
+                    are open (injected, the Mac's setting untouched) and as on macOS 25, and how much the backdrop
+                    shows through; --cpu: the CPU of each scene, with the glass of the current rule (KIWI_GLASS=off)
   --transcribe      transcribe 16 kHz mono WAV files the way a dictation is, one JSON line each, and exit
                     (--dictionary: one term per line; --ctc: also the CTC rescoring, on in the app since
                     T1973; downloads the model the first time and waits for it)
@@ -53,6 +58,7 @@ var transcribeFiles: [String] = []
 var ocrFiles: [String] = []
 var exportPDF: (String, String)?
 var catProbe: CatOverlayProbe.Options?
+var glassProbe: GlassProbe.Options?
 var dictionaryFile: String?
 var language = TranscriptionLanguage.auto
 var useVAD = false
@@ -147,6 +153,18 @@ while let arg = args.next() {
     case "--glass-cpu":
         guard let v = args.next(), let s = Double(v), s > 0, catProbe != nil else { fail("--glass-cpu <seconds>, after --cat-probe") }
         catProbe?.glassCpu = s
+    case "--glass-probe":
+        guard let dir = args.next() else { fail("--glass-probe needs an output folder") }
+        glassProbe = GlassProbe.Options(dir: dir)
+    case "--page":
+        guard let v = args.next(), glassProbe != nil else { fail("--page <dist/catoverlay>, after --glass-probe") }
+        glassProbe?.page = v
+    case "--shots":
+        guard glassProbe != nil else { fail("--shots, after --glass-probe") }
+        glassProbe?.shots = true
+    case "--cpu":
+        guard let v = args.next(), let s = Double(v), s > 0, glassProbe != nil else { fail("--cpu <seconds>, after --glass-probe") }
+        glassProbe?.cpu = s
     case "--ocr":
         guard let path = args.next() else { fail("--ocr needs a file") }
         ocrFiles.append(path)
@@ -211,6 +229,13 @@ if !ocrFiles.isEmpty {
     exit(OCRFiles.run(ocrFiles))
 }
 
+if let glassProbe {
+    // T1298: o vidro ligado e desligado, fora da tela.
+    let app = NSApplication.shared
+    app.setActivationPolicy(.prohibited)
+    Task { @MainActor in exit(await GlassProbe.run(glassProbe)) }
+    app.run()
+}
 if let catProbe {
     // Como o `--export-pdf`: sem Dock e sem janela na tela; a do gato fica fora de todas as telas.
     NSApplication.shared.setActivationPolicy(.prohibited)

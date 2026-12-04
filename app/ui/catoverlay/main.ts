@@ -95,6 +95,8 @@ const bubbleAskEl = document.getElementById("bubble-ask")!;
 const bubbleClose = document.getElementById("bubble-close")!;
 const bubbleHeard = document.getElementById("bubble-heard")!;
 const stopButton = document.getElementById("bubble-stop") as HTMLButtonElement;
+const webButton = document.getElementById("bubble-web") as HTMLButtonElement;
+const webOnEl = document.getElementById("bubble-web-on")!;
 
 /** Os textos fixos na língua de agora: o "Ver mais"/"Ver menos", a pergunta, os dois × e o `lang` do documento. */
 function paintTexts() {
@@ -104,11 +106,13 @@ function paintTexts() {
   bubbleClose.setAttribute("aria-label", t("catOverlay.closeBubble"));
   catClose.setAttribute("aria-label", t("catOverlay.closeCat"));
   stopButton.textContent = t("catOverlay.stop");
+  webButton.textContent = t("catOverlay.webOn");
+  webOnEl.textContent = t("catOverlay.webTurnedOn");
   bubbleHeard.title = t("catOverlay.heard");
 }
 paintTexts();
 type KiwiCatMessage = {
-  bubble?: unknown; open?: boolean; close?: unknown; touch?: true; closed?: true; link?: string; openPath?: string; glass?: GlassShape | null;
+  bubble?: unknown; open?: boolean; close?: unknown; touch?: true; closed?: true; link?: string; openPath?: string; glass?: GlassShape | null; webOn?: true;
 };
 const post = (m: KiwiCatMessage) =>
   (window as { webkit?: { messageHandlers?: { kiwiCat?: { postMessage(m: unknown): void } } } }).webkit?.messageHandlers?.kiwiCat?.postMessage(m);
@@ -195,6 +199,11 @@ for (const x of [bubbleClose, catClose, stopButton]) {
     post({ closed: true });
   });
 }
+/** O [Ligar a pesquisa na web] (spec #104, T235): quem liga é o main (o `catOverlay.webOn`), que troca o botão pela frase. */
+webButton.addEventListener("click", (e) => {
+  e.stopPropagation();
+  post({ webOn: true });
+});
 new ResizeObserver(report).observe(bubbleEl);
 // A entrada desliza 4 px: no fim dela, o lugar de verdade (o clique conta só em cima do balão).
 bubbleEl.addEventListener("transitionend", report);
@@ -346,8 +355,10 @@ function setAsk(on: boolean) {
  * O balão (spec #12938): só texto (`textContent`) ou o markdown montado em elementos (spec #17679), nunca HTML. Uma resposta nova chega fechada; a mesma resposta com ou
  * sem a pergunta (spec #13380) só muda a pergunta, e o balão fica como a pessoa deixou.
  */
-function setBubble(b: { text?: unknown; error?: unknown; ask?: unknown; links?: unknown; summary?: unknown; progress?: unknown; heard?: unknown } | null) {
+function setBubble(b: { text?: unknown; error?: unknown; ask?: unknown; links?: unknown; summary?: unknown; progress?: unknown; heard?: unknown; web?: unknown } | null) {
   const text = b && typeof b.text === "string" ? b.text : "";
+  // A web desligada (spec #104, T235): o botão ("off") ou a frase de ligada ("on"), embaixo da resposta.
+  bubbleEl.dataset.web = text && (b?.web === "off" || b?.web === "on") ? b.web : "none";
   // O andamento (spec #32534, T33177): o passo, com o [Parar], e o que a pessoa falou em cima.
   const progress = b?.progress === true;
   const heard = progress && typeof b?.heard === "string" && b.heard.trim() ? b.heard : undefined;

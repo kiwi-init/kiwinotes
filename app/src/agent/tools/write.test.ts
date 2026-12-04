@@ -133,13 +133,14 @@ describe("o servidor com o escritor (spec #8356)", () => {
     expect(list.result.tools[0].inputSchema.required).toEqual(["fazer"]);
   });
 
-  test("não há ferramenta para apagar, renomear nem mover", async () => {
+  test("não há ferramenta para apagar de vez, renomear nem mover; o apagar da kiwi pede a versão", async () => {
     const { config, read } = await setup();
     for (const name of ["notes_delete", "notes_rename", "notes_move", "folders_delete"]) {
       expect((await tool(config, name, { path: "Ideias.md" })).error).toContain("não tem a ferramenta");
     }
-    // Nem pela kiwi: não há o como para apagar; renomear e mover são de uma seção (T14650), e sem a seção nada muda.
-    expect((await tool(config, "kiwi", { fazer: "escrever", alvo: "Ideias.md", opcoes: { como: "apagar" } })).error).toContain("opcoes.como é um de: acrescentar (padrão), trocar, trecho, mover, renomear, juntar, criar, diario, organizar, arquivo");
+    // Pela kiwi, o apagar (T558) leva à lixeira do Kiwi, e só com a versão lida: sem ela, nada muda. Renomear e mover
+    // são de uma seção (T14650), e sem a seção nada muda.
+    expect((await tool(config, "kiwi", { fazer: "escrever", alvo: "Ideias.md", opcoes: { como: "apagar" } })).error).toContain("falta o campo version");
     for (const como of ["renomear", "mover"]) {
       expect((await tool(config, "kiwi", { fazer: "escrever", alvo: "Ideias.md", texto: como === "renomear" ? "Outra" : undefined, opcoes: { como } })).error).toContain("falta o campo section");
     }
@@ -460,6 +461,9 @@ describe("a fronteira do cofre", () => {
     // O .txt (spec #13379) se lê e grava pelos arquivos do cofre.
     await tool(config, "notes_append", { path: "Novo.txt", text: "y" });
     await tool(config, "notes_write", { path: "Nova.md", text: "z", version: versionOf("x\ny\n") });
+    // A lixeira do Kiwi (T558): o apagar e a lista.
+    await tool(config, "notes_trash", { path: "Nova.md", version: versionOf("z") });
+    await tool(config, "notes_trash_list", {});
     expect([...called].sort()).toEqual([...WRITER_CAPABILITIES].sort());
   });
 });

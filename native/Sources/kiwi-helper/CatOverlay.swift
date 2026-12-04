@@ -31,6 +31,8 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
     var onClose: (() -> Void)?
     /// Clicou num caminho do balão (spec #17683): o app abre, depois de conferir na pasta.
     var onOpenPath: ((String) -> Void)?
+    /// Clicou no [Ligar a pesquisa na web] do balão (spec #104, T235): o app liga o "Pesquisar na web".
+    var onWebOn: (() -> Void)?
 
     private var panel: CatOverlayPanel?
     private var web: WKWebView?
@@ -173,10 +175,10 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
     }
 
     /// O balão da resposta (spec #12938): `nil` tira. Com o gato esperando a pílula, ele aparece junto com o gato.
-    func bubble(text: String?, error: Bool, ask: Bool = false, links: Any? = nil, summary: String? = nil, progress: Bool = false, heard: String? = nil) {
+    func bubble(text: String?, error: Bool, ask: Bool = false, links: Any? = nil, summary: String? = nil, progress: Bool = false, heard: String? = nil, web: String? = nil) {
         let shown = CatOverlayBubble.links(links, textLength: text?.utf16.count ?? 0)
         bubblePaths = text == nil ? [] : shown.compactMap { $0["path"] as? String }
-        bubble = CatOverlayBubble.script(text: text, error: error, ask: ask, links: shown, summary: summary, progress: progress, heard: heard)
+        bubble = CatOverlayBubble.script(text: text, error: error, ask: ask, links: shown, summary: summary, progress: progress, heard: heard, web: web)
         if gate.shows { script("window.kiwiOverlay?.set({bubble: \(bubble)})") }
     }
 
@@ -274,6 +276,8 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
         NSWorkspace.shared.open(url)
         onTouch?()
     }
+
+    fileprivate func pageWebOn() { if gate.shows { onWebOn?() } }
 
     fileprivate func pageOpenPath(_ body: Any) {
         guard gate.shows, let path = CatOverlayBubble.openPath(body, shown: bubblePaths) else { return }
@@ -463,6 +467,12 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
         probeShown = true
     }
 
+    /// `--glass-probe` (T1298): a janela, para o print fora da tela.
+    var probePanel: NSWindow? { panel }
+
+    /// O processo `WebContent` da página, para a CPU do `--glass-probe`.
+    var webProcess: pid_t? { (web?.value(forKey: "_webProcessIdentifier") as? NSNumber).map { pid_t($0.int32Value) } }
+
     /// A janela do `--cat-probe` está à vista, fora da tela.
     private var probeShown = false
 
@@ -517,6 +527,8 @@ final class CatPageMessages: NSObject, WKScriptMessageHandler {
         if let link = body?["link"] { return MainActor.assumeIsolated { overlay?.pageLink(link) } }
         // Um caminho da pasta (spec #17683): o `kiwi-file:` do balão, só se veio nos links dele; quem abre é o app.
         if let path = body?["openPath"] { return MainActor.assumeIsolated { overlay?.pageOpenPath(path) } }
+        // O [Ligar a pesquisa na web] (spec #104, T235): só o clique; quem confere o balão e liga é o app.
+        if body?["webOn"] as? Bool == true { return MainActor.assumeIsolated { overlay?.pageWebOn() } }
         // A forma do balão para o vidro (spec #33, T539), junto com as medidas ou sozinha: sozinha, as medidas ficam.
         if let body, body.keys.contains("glass") {
             let shape = CatBubbleGlass.parse(body["glass"])

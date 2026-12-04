@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 /// Spec #33 (T538): when the floating surfaces of the helper (the pill, the meeting panel, the dictionary card, the
@@ -26,4 +27,31 @@ public struct GlassRule: Equatable {
     }
 
     public var on: Bool { osMajor >= Self.firstMajor && !reduceTransparency && !forcedOff }
+}
+
+/// The glass on or off now (spec #33, T1298): the rule read again each time `name` is posted on `center`. In the helper
+/// it is the "Reduce transparency" notice of `NSWorkspace`, so every surface switches while the app is open (D4: no
+/// switch of our own, the Kiwi follows the Mac). `on` only publishes when it changes.
+public final class GlassSwitch: ObservableObject {
+    @Published public private(set) var on: Bool
+    private let rule: () -> GlassRule
+    private let center: NotificationCenter
+    private var observer: NSObjectProtocol?
+
+    public init(center: NotificationCenter, name: Notification.Name, queue: OperationQueue? = .main, rule: @escaping () -> GlassRule) {
+        self.rule = rule
+        self.center = center
+        on = rule().on
+        observer = center.addObserver(forName: name, object: nil, queue: queue) { [weak self] _ in self?.refresh() }
+    }
+
+    deinit {
+        if let observer { center.removeObserver(observer) }
+    }
+
+    /// Reads the rule again.
+    public func refresh() {
+        let now = rule().on
+        if now != on { on = now }
+    }
 }

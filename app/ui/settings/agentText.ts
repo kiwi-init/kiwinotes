@@ -293,6 +293,9 @@ export function applyTurn(t: TestState, e: AgentTurnEvent, name: string, locale:
       return { ...t, status: "tool" in e ? toolStatus(e.tool, e.target, locale) : tr("agent.tool.any") };
     case "permission":
       return { ...t, status: tr("agent.turn.refused", { tool: e.tool }) };
+    // A web desligada (spec #104, T235): o agente pediu a web ao Kiwi; o balão oferece ligar.
+    case "webOff":
+      return { ...t, status: tr("agent.web.off") };
     // A fala do `cat_speak` (spec #27881) é o resumo do balão; o "Testar" mostra a resposta inteira.
     case "speech":
       return t;

@@ -20,6 +20,13 @@
 //                        Várias ferramentas num pedido: uma linha `/tool` para cada, depois de uma linha de texto ou
 //                        não (spec #9480: "Mude o prazo\n/tool notes_read …\n/tool notes_write …")
 //   /permissao-kiwi    pede permissão para usar o `mcp__kiwi__kiwi` e conta o que o Kiwi respondeu
+//   /web <busca>       a busca na web (spec #11908), no formato do adaptador 0.106.0 (spec #104, T235): com a `WebSearch`
+//                      na sessão, o `tool_call` e o pedido de permissão (o `name`, sem o `_meta`); sem ela, pede a web ao
+//                      Kiwi (`kiwi web/buscar`). O Gemini: a `google_web_search` no formato do Gemini CLI, se a regra do
+//                      Kiwi a libera (L2); o `agy`: a `search_web`, se o agente do Kiwi a tem no `tools`. Sem elas, o
+//                      `kiwi web`. "/web! <busca>" pede a busca mesmo sem ela na sessão ou na regra
+//   /pedido-gemini <tipo> <título>  um pedido de permissão cru no formato do Gemini CLI (sem `name` nem `_meta`), e o
+//                      que o Kiwi respondeu: a segunda trava com o grep, o glob e o ls (revisão do T557)
 //   (pacote do aberto)  T19969: com um arquivo aberto nas Notas, diz "No <nome>:" e lê pelo files_read; sem nada aberto,
 //                      pergunta qual
 //   (uma pergunta, com "?")  procura nas notas, lê a 1ª achada e responde com o começo dela: o "Testar" dos Ajustes
@@ -34,6 +41,7 @@
 //   KIWI_FAKE_AGENT_THINK_MS  uma pausa depois do "pensando…", como o agente de verdade antes da 1ª palavra: um print
 //                            pega o que o balão mostra enquanto ele pensa (T26063)
 //   KIWI_FAKE_AGENT_NO_MCP   "1": não anuncia o HTTP do MCP (`mcpCapabilities`), e o host não manda as ferramentas
+//   KIWI_FAKE_AGENT_RAW_NAME "1": o pedido do /permissao-kiwi leva também o `name` cru ("kiwi"), além do `_meta`
 //   KIWI_FAKE_AGENT_FLAVOR   "gemini": ele se apresenta como o Gemini CLI 0.70.0 (spec #24666), aberto pelo `fake/gemini.ts`:
 //                            o `initialize` dele (os quatro jeitos de logar, o `loadSession` e sem `session/resume`), o
 //                            `-32000` na abertura sem login (KIWI_FAKE_GEMINI_LOGGED_IN=0), o 429 do limite, as ferramentas
@@ -65,6 +73,23 @@ import { asKiwi } from "../tools/as-kiwi";
 const AGY = process.env.KIWI_FAKE_AGENT_FLAVOR === "agy";
 const GEMINI = AGY || process.env.KIWI_FAKE_AGENT_FLAVOR === "gemini";
 const GEMINI_VERSION = process.env.KIWI_FAKE_GEMINI_VERSION ?? "0.70.0";
+/**
+ * A web do Gemini e do `agy` (spec #104, L2): como os de verdade, o Gemini só tem a `google_web_search` quando a regra do
+ * Kiwi (`--admin-policy`) a libera, e o `agy` só tem a `search_web` quando o agente do Kiwi (`.agents/agents/kiwi.md`,
+ * no cwd) a põe no `tools`. Sem isso, a ferramenta não existe para o modelo.
+ */
+const GEMINI_WEB = AGY ? agyHasWeb() : GEMINI && geminiPolicyHasWeb();
+function agyHasWeb(): boolean {
+  const file = path.join(process.cwd(), ".agents", "agents", "kiwi.md");
+  return existsSync(file) && /^tools: \[search_web\]$/m.test(readFileSync(file, "utf8"));
+}
+function geminiPolicyHasWeb(): boolean {
+  const i = process.argv.indexOf("--admin-policy");
+  const dir = i >= 0 ? process.argv[i + 1] : undefined;
+  if (!dir || !existsSync(path.join(dir, "kiwi.toml"))) return false;
+  const { rule } = Bun.TOML.parse(readFileSync(path.join(dir, "kiwi.toml"), "utf8")) as { rule?: { toolName?: unknown; decision?: unknown }[] };
+  return (rule ?? []).some((r) => r.toolName === "google_web_search" && r.decision !== "deny");
+}
 /** O id do esforço no `agy` falso (T25553), inventado: o de verdade só o log do harry diz. */
 const AGY_EFFORT_ID = "fake_thinking";
 const AGY_VERSION = process.env.KIWI_FAKE_AGY_VERSION ?? "1.4.0";
@@ -136,6 +161,17 @@ const seenBySession = new Map<string, Map<string, string>>();
 
 /** O servidor de ferramentas do Kiwi que cada sessão recebeu (`type: "http"`, o nome `kiwi`). */
 const kiwiServers = new Map<string, { url: string; headers: Record<string, string>; ready?: Promise<void> }>();
+/**
+ * As sessões abertas com a busca na web (spec #104, T235): o `tools` do `_meta.claudeCode.options` com a `WebSearch`,
+ * como o Kiwi manda com o "Pesquisar na web" ligado. Sem ela, o falso faz o que o agente de verdade faria sem a busca:
+ * pede a web ao Kiwi (`kiwi web/buscar`).
+ */
+const webSessions = new Set<string>();
+function rememberWeb(sessionId: string, params: { _meta?: unknown }): void {
+  const tools = (params._meta as { claudeCode?: { options?: { tools?: unknown } } } | undefined)?.claudeCode?.options?.tools;
+  if (Array.isArray(tools) && tools.includes("WebSearch")) webSessions.add(sessionId);
+  else webSessions.delete(sessionId);
+}
 function rememberServers(sessionId: string, servers: McpServer[] | undefined): void {
   const kiwi = (servers ?? []).find((x) => "type" in x && x.type === "http" && x.name === "kiwi") as
     | { url: string; headers: { name: string; value: string }[] }
@@ -331,22 +367,74 @@ export const FAKE_REFERENCES = [
 ];
 
 /**
- * A web do agente (spec #11908): "/web <busca>" pede a permissão do `WebSearch`, como o Claude Code. Com o sim, a busca
- * aparece como uma ferramenta em andamento e termina; com o não, ela não acontece. O falso nunca vai à rede.
+ * A web do agente (spec #11908): "/web <busca>" pede a permissão do `WebSearch`. Com o sim, a busca aparece como uma
+ * ferramenta em andamento e termina; com o não, ela falha. O falso nunca vai à rede.
+ *
+ * O formato é o do adaptador do Claude Code 0.106.0 (spec #104, T235): primeiro o `tool_call`, com o nome no
+ * `_meta.claudeCode.toolName` e o título `Search "<busca>"`; depois o pedido de permissão, com o nome no `name` do ACP e
+ * **sem** o `_meta` (o adaptador só põe o `_meta` no pedido de uma ferramenta MCP: `permissionToolCallMeta`). O Gemini
+ * segue o formato dele.
  */
 async function webSearchFake(client: AgentContext, sessionId: string, query: string): Promise<string> {
   const toolCallId = `w${++rpcId}`;
-  const call = { toolCallId, title: GEMINI ? "GoogleSearch" : "WebSearch", kind: "fetch", _meta: toolMeta(GEMINI ? "google_web_search" : "WebSearch", false) };
+  if (AGY) {
+    // O `agy` (L2, harry #617): a `search_web`, num pedido do tipo `search`. A doc dele não diz o formato do pedido; o
+    // falso segue o do ACP (o título e o tipo, sem o `name`), como o Gemini.
+    const call = { toolCallId, status: "pending" as const, title: `Searching the web for "${query}"`, content: [], kind: "search" as const };
+    await client.notify("session/update", { sessionId, update: { sessionUpdate: "tool_call", ...call } });
+    const res = (await client.request("session/request_permission", { sessionId, toolCall: call, options: PERMISSION_OPTIONS })) as {
+      outcome: { outcome: string; optionId?: string };
+    };
+    if (res.outcome.outcome !== "selected" || res.outcome.optionId !== "agy-allow") {
+      await client.notify("session/update", { sessionId, update: { sessionUpdate: "tool_call_update", toolCallId, status: "failed" } });
+      return "web negada: a busca não aconteceu.";
+    }
+    await client.notify("session/update", { sessionId, update: { sessionUpdate: "tool_call_update", toolCallId, status: "completed" } });
+    return `busquei na web: ${query}`;
+  }
+  if (GEMINI) {
+    // O formato do Gemini CLI (`acpSession.ts`, `runTool`): o `tool_call` pendente e o pedido com o mesmo `toolCall`,
+    // com o título e o tipo do ACP (a `google_web_search` é do tipo Search), sem o `name` e sem o `_meta`, que só vem numa
+    // ferramenta MCP. As opções são as de um pedido "info" (`toPermissionOptions`).
+    const call = { toolCallId, status: "pending" as const, title: `Searching the web for: "${query}"`, content: [], locations: [], kind: "search" as const };
+    await client.notify("session/update", { sessionId, update: { sessionUpdate: "tool_call", ...call } });
+    const res = (await client.request("session/request_permission", {
+      sessionId,
+      toolCall: call,
+      options: [
+        { optionId: "proceed_always", name: "Allow for this session", kind: "allow_always" },
+        { optionId: "proceed_once", name: "Allow", kind: "allow_once" },
+        { optionId: "cancel", name: "Reject", kind: "reject_once" },
+      ],
+    })) as { outcome: { outcome: string; optionId?: string } };
+    if (res.outcome.outcome !== "selected" || res.outcome.optionId !== "proceed_once") {
+      await client.notify("session/update", { sessionId, update: { sessionUpdate: "tool_call_update", toolCallId, status: "failed", kind: "search" } });
+      return "web negada: a busca não aconteceu.";
+    }
+    await client.notify("session/update", { sessionId, update: { sessionUpdate: "tool_call_update", toolCallId, status: "in_progress", kind: "search" } });
+    await client.notify("session/update", { sessionId, update: { sessionUpdate: "tool_call_update", toolCallId, status: "completed", kind: "search" } });
+    return `busquei na web: ${query}`;
+  }
+  const input = { query };
+  const title = `Search "${query}"`;
+  await client.notify("session/update", {
+    sessionId,
+    update: { sessionUpdate: "tool_call", toolCallId, title, kind: "fetch", status: "pending", rawInput: input, _meta: { claudeCode: { toolName: "WebSearch" } } },
+  });
   const res = (await client.request("session/request_permission", {
     sessionId,
-    toolCall: call,
+    toolCall: { toolCallId, name: "WebSearch", status: "pending", rawInput: input, title, kind: "fetch", content: [] },
     options: [
-      { optionId: "allow", name: "Permitir", kind: "allow_once" },
-      { optionId: "reject", name: "Recusar", kind: "reject_once" },
+      { optionId: "allow", name: "Yes", kind: "allow_once" },
+      { optionId: "allowAlways", name: "Yes, and don't ask again for WebSearch commands", kind: "allow_always" },
+      { optionId: "reject", name: "No", kind: "reject_once" },
     ],
   })) as { outcome: { outcome: string; optionId?: string } };
-  if (res.outcome.outcome !== "selected" || res.outcome.optionId !== "allow") return "web negada: a busca não aconteceu.";
-  await client.notify("session/update", { sessionId, update: { sessionUpdate: "tool_call", ...call, status: "in_progress" } });
+  if (res.outcome.outcome !== "selected" || res.outcome.optionId !== "allow") {
+    await client.notify("session/update", { sessionId, update: { sessionUpdate: "tool_call_update", toolCallId, status: "failed" } });
+    return "web negada: a busca não aconteceu.";
+  }
+  await client.notify("session/update", { sessionId, update: { sessionUpdate: "tool_call_update", toolCallId, status: "in_progress" } });
   const pause = Number(process.env.KIWI_FAKE_AGENT_TOOL_DELAY_MS ?? 0);
   if (pause > 0) await Bun.sleep(pause);
   await client.notify("session/update", { sessionId, update: { sessionUpdate: "tool_call_update", toolCallId, status: "completed" } });
@@ -556,6 +644,7 @@ const app = agent({ name: "kiwi-fake-agent" })
     geminiLogin();
     const sessionId = crypto.randomUUID();
     rememberServers(sessionId, params.mcpServers);
+    rememberWeb(sessionId, params);
     saveSessions({ ...sessions(), [sessionId]: 0 });
     return { sessionId, configOptions: configOptions(sessionId) };
   })
@@ -564,6 +653,7 @@ const app = agent({ name: "kiwi-fake-agent" })
     geminiLogin();
     if (!(params.sessionId in sessions())) throw RequestError.sessionNotFound(params.sessionId);
     rememberServers(params.sessionId, params.mcpServers);
+    rememberWeb(params.sessionId, params);
     return { configOptions: configOptions(params.sessionId) };
   })
   .onRequest("session/load", async ({ params, client }) => {
@@ -571,6 +661,7 @@ const app = agent({ name: "kiwi-fake-agent" })
     geminiLogin();
     if (!(params.sessionId in sessions())) throw RequestError.sessionNotFound(params.sessionId);
     rememberServers(params.sessionId, params.mcpServers);
+    rememberWeb(params.sessionId, params);
     // O `session/load` repete a conversa antiga: o host não pode tomar isso pela resposta do pedido novo.
     await say(client, params.sessionId, "(a conversa antiga, repetida no load)");
     return { configOptions: configOptions(params.sessionId) };
@@ -752,6 +843,22 @@ const app = agent({ name: "kiwi-fake-agent" })
       return { stopReason: "end_turn" };
     }
 
+    // Uma ferramenta de um servidor MCP do terminal (spec #104, L5): o pedido de permissão com o nome dela, no formato
+    // de cada agente (`mcp__<servidor>__listar` no Claude Code, o `_meta["gemini-cli"].mcp` no Gemini e no `agy`). A
+    // ferramenta mesma não roda: o falso só diz o que o Kiwi respondeu.
+    if (text.startsWith("/permissao-mcp ")) {
+      const server = text.slice("/permissao-mcp ".length).trim();
+      const meta = GEMINI ? { "gemini-cli": { mcp: { server_name: server, tool_name: "listar" } } } : { claudeCode: { toolName: `mcp__${server}__listar` } };
+      const res = await client.request("session/request_permission", {
+        sessionId,
+        toolCall: { toolCallId: "t5", title: GEMINI ? `listar (${server} MCP Server)` : `mcp__${server}__listar`, kind: "other", _meta: meta },
+        options: PERMISSION_OPTIONS,
+      });
+      const outcome = res.outcome.outcome === "selected" ? res.outcome.optionId : res.outcome.outcome;
+      await say(client, sessionId, `permissão: ${outcome}`);
+      return { stopReason: "end_turn" };
+    }
+
     switch (text) {
       case "/sem-login":
         // O Gemini: a sessão aberta que perde o login (o token venceu) volta com o 401 da API do Google.
@@ -787,7 +894,14 @@ const app = agent({ name: "kiwi-fake-agent" })
       case "/permissao-kiwi": {
         const res = await client.request("session/request_permission", {
           sessionId,
-          toolCall: { toolCallId: "t3", title: toolTitle("kiwi", true), kind: "read", ...metaOf(toolMeta("kiwi", true)) },
+          toolCall: {
+            toolCallId: "t3",
+            // O `name` cru do ACP junto do `_meta` (revisão do T235): um Gemini que passe a mandá-lo.
+            ...(process.env.KIWI_FAKE_AGENT_RAW_NAME === "1" ? { name: "kiwi" } : {}),
+            title: toolTitle("kiwi", true),
+            kind: "read",
+            ...metaOf(toolMeta("kiwi", true)),
+          },
           options: PERMISSION_OPTIONS,
         });
         const outcome = res.outcome.outcome === "selected" ? res.outcome.optionId : res.outcome.outcome;
@@ -844,10 +958,43 @@ const app = agent({ name: "kiwi-fake-agent" })
           await say(client, sessionId, line[1]!.trim());
           return { stopReason: "end_turn" };
         }
-        // A web (spec #11908): só a permissão e o status; o falso nunca vai à rede.
-        const web = /^\/web\s+(.+)$/.exec(text);
+        // A web (spec #11908): só a permissão e o status; o falso nunca vai à rede. Numa sessão sem a busca na web (o
+        // "Pesquisar na web" desligado), o Claude não tem a `WebSearch`: ele pede a web ao Kiwi (`kiwi web/buscar`, spec
+        // #104, T235) e diz o que o Kiwi respondeu. "/web! <busca>" pede a `WebSearch` mesmo sem ela na sessão: um agente
+        // que não respeita a lista, para o teste da segunda trava (o pedido de permissão).
+        // Um pedido de permissão cru no formato do Gemini CLI (`acpSession.ts`): o tipo e o título, sem o `name` e sem o
+        // `_meta`, como o do grep, do glob ou do ls (revisão do T557, #745). Diz o que o Kiwi respondeu.
+        const cru = /^\/pedido-gemini\s+(\S+)\s+(.+)$/.exec(text);
+        if (cru) {
+          const toolCallId = `p${++rpcId}`;
+          const call = { toolCallId, status: "pending" as const, title: cru[2]!.trim(), content: [], locations: [], kind: cru[1]! };
+          await client.notify("session/update", { sessionId, update: { sessionUpdate: "tool_call", ...call } });
+          const res = (await client.request("session/request_permission", {
+            sessionId,
+            toolCall: call,
+            options: [
+              { optionId: "proceed_once", name: "Allow", kind: "allow_once" },
+              { optionId: "cancel", name: "Reject", kind: "reject_once" },
+            ],
+          })) as { outcome: { outcome: string; optionId?: string } };
+          await say(client, sessionId, `pedido: ${res.outcome.optionId ?? res.outcome.outcome}`);
+          return { stopReason: "end_turn" };
+        }
+        const web = /^\/web(!?)\s+(.+)$/.exec(text);
         if (web) {
-          await say(client, sessionId, await webSearchFake(client, sessionId, web[1]!.trim()));
+          const query = web[2]!.trim();
+          // Sem a busca (o Claude sem ela na sessão; o Gemini sem ela na regra; o `agy`, sempre): pede a web ao Kiwi.
+          if (web[1] !== "!" && (GEMINI ? !GEMINI_WEB : !webSessions.has(sessionId)) && kiwiServers.has(sessionId)) {
+            const r = await useTool(client, sessionId, "web_request", { busca: query });
+            const answer = r.isError
+              ? `Não consegui pedir a web: ${r.text}`
+              : r.text.includes('"web":"desligada"')
+                ? "A pesquisa na web está desligada. Dá para ligar no botão do balão."
+                : `a web está ligada: ${query}`;
+            await say(client, sessionId, answer);
+            return { stopReason: "end_turn" };
+          }
+          await say(client, sessionId, await webSearchFake(client, sessionId, query));
           return { stopReason: "end_turn" };
         }
         // Os arquivos (spec #11549).
