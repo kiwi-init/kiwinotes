@@ -103,7 +103,8 @@ describe.skipIf(!mac)("a cópia remarcada (spec #2980)", () => {
   test("a guarda: --check sai 1 com outro SDK e 0 com o do native/release-sdk.txt", () => {
     const check = (file: string) =>
       spawnSync("bun", [path.join(appDir, "scripts", "helper-release-sdk.ts"), "--check", file], { encoding: "utf8" });
-    const wrong = check(bin);
+    // O helper de teste vem do clang da máquina: no CI ele já sai com o SDK do release. O errado é marcado à mão.
+    const wrong = check(markWithSdk(bin, SDK));
     expect(wrong.status).toBe(1);
     expect(wrong.stderr).toContain(`diz ${releaseSdk()}`);
     const right = markWithSdk(bin, releaseSdk(RELEASE_SDK_FILE));
