@@ -408,7 +408,7 @@ enum GlassPillStyle {
     /// How close the live text and the pill get before their glass melts into one (`GlassEffectContainer`).
     static let fuse: CGFloat = 14
     /// The drop the pill comes out of and goes back into (spec #1942, T3020; the lab's `PilulaInteirica`).
-    static let drop: CGFloat = 16
+    static let drop: CGFloat = LiquidPlan.dropSide
 }
 
 /// The pill's glass at its size, or squeezed into the drop (spec #1942, T3020): the frame, the clip and the glass are one
@@ -422,13 +422,15 @@ private struct PillGlass: ViewModifier {
     let drop: Bool
     let shown: Bool
     let motion: Animation
+    /// "Reduce motion": the size changes in place, at once; only the content fades (harry #3012).
+    var still = false
     @State private var size: CGSize?
 
     func body(content: Content) -> some View {
         content
             .fixedSize()
             .onGeometryChange(for: CGSize.self) { $0.size } action: { new in
-                if size == nil { size = new } else if new != size { withAnimation(motion) { size = new } }
+                if size == nil || still { size = new } else if new != size { withAnimation(motion) { size = new } }
             }
             .opacity(drop ? 0 : 1)
             .frame(width: drop ? GlassPillStyle.drop : size?.width, height: drop ? GlassPillStyle.drop : size?.height)
@@ -470,38 +472,27 @@ struct GlassOverlayView: View {
                 }
                 // Always here: hidden, it is the drop, out of sight (the panel leaves the screen after the way back).
                 pill
-                    .modifier(PillGlass(drop: Self.drop(visible: state.visible, reduceMotion: still), shown: state.visible,
-                                        motion: Self.phaseMotion(state.phase, reduceMotion: still)))
+                    .modifier(PillGlass(drop: LiquidDrop.progress(shown: state.visible, reduceMotion: still) < 1, shown: state.visible,
+                                        motion: LiquidMotion.animation(LiquidDrop.pillPhase(state.phase, reduceMotion: still)), still: still))
                     .glassEffectID("pill", in: glass)
-                    .animation(Self.fade(state.visible, reduceMotion: still)) { $0.opacity(state.visible ? 1 : 0) }
             }
             .padding(.bottom, Overlay.pillBottom)
         }
+        // The fade on the whole container: inside it, the container draws the glass and a piece's own opacity doesn't
+        // reach it (the hidden drop stayed in sight, T3020).
+        .animation(Self.fade(state.visible, reduceMotion: still)) { $0.opacity(state.visible ? 1 : 0) }
         .frame(width: Overlay.panelSize.width, height: Overlay.panelSize.height)
         .coordinateSpace(name: "panel")
         .onPreferenceChange(PillFrameKey.self) { state.pillFrame = $0 }
-        .animation(Self.phaseMotion(state.phase, reduceMotion: still), value: state.phase)
+        .animation(LiquidMotion.animation(LiquidDrop.pillPhase(state.phase, reduceMotion: still)), value: state.phase)
         .animation(LiquidMotion.anim(state.live == nil ? LiquidMotion.fechar : LiquidMotion.surgir, reduceMotion: still), value: state.live == nil)
-        .animation(Self.visibleMotion(state.visible, reduceMotion: still), value: state.visible)
+        .animation(LiquidMotion.animation(LiquidDrop.step(shown: state.visible, reduceMotion: still)), value: state.visible)
     }
 
-    /// Hidden, the pill is the drop; with "Reduce motion", it stays at its size and only fades (harry #3012).
-    static func drop(visible: Bool, reduceMotion: Bool) -> Bool { !visible && !reduceMotion }
-
-    /// The drop shows at once coming out; going back, it fades at the end of the way, into nothing.
+    /// The fade of the pill itself (`LiquidDrop.fade`): at once out of the drop, at the end of the way back.
     static func fade(_ visible: Bool, reduceMotion: Bool) -> Animation {
-        if reduceMotion { return LiquidMotion.esmaecer }
-        return visible ? .easeOut(duration: 0.1) : .easeIn(duration: 0.16).delay(0.22)
-    }
-
-    /// Out of the drop with `surgir`, back into it with `fechar`; "Reduce motion", the short fade.
-    static func visibleMotion(_ visible: Bool, reduceMotion: Bool) -> Animation {
-        LiquidMotion.anim(visible ? LiquidMotion.surgir : LiquidMotion.fechar, reduceMotion: reduceMotion)
-    }
-
-    /// The piece closing on the ✓ or the dots: `fechar`; growing again (a message, an error): `crescer`.
-    static func phaseMotion(_ phase: OverlayPhase, reduceMotion: Bool) -> Animation {
-        LiquidMotion.anim(phase == .done || phase == .processing ? LiquidMotion.fechar : LiquidMotion.crescer, reduceMotion: reduceMotion)
+        let f = LiquidDrop.fade(shown: visible, reduceMotion: reduceMotion)
+        return (visible ? Animation.easeOut(duration: f.duration) : .easeIn(duration: f.duration)).delay(f.delay)
     }
 
     /// The ✓ of the end with no message: the piece closes on it, a circle as tall as the pill.

@@ -71,32 +71,21 @@ struct CatGlassBackdrop: View {
             if let glass = model.shape {
                 // Out of the drop at the tip and back into it (the approved springs, `LiquidMotion`); with "Reduce
                 // motion" the bubble only fades, at its size.
-                let shape = CatGlassShape(glass: glass, progress: Self.progress(shown: shown, reduceMotion: reduce))
+                let shape = CatGlassShape(glass: glass, progress: LiquidDrop.progress(shown: shown, reduceMotion: reduce))
                 Color.clear
                     .glassEffect(Self.glass(glass), in: shape)
                     .overlay(Self.outline(glass).map { shape.stroke($0, lineWidth: 1.5) })
                     .animation(Self.opacity(shown: shown, reduceMotion: reduce)) { $0.opacity(shown ? 1 : 0) }
             }
         }
-        .animation(Self.motion(shown: shown, reduceMotion: reduce), value: shown)
+        .animation(LiquidMotion.animation(LiquidDrop.step(shown: shown, reduceMotion: reduce)), value: shown)
         .allowsHitTesting(false)
     }
 
-    /// How far out of the drop the glass is: 1 (the bubble) when shown, 0 (the drop) when not. With "Reduce motion",
-    /// always the bubble.
-    static func progress(shown: Bool, reduceMotion: Bool) -> CGFloat {
-        shown || reduceMotion ? 1 : 0
-    }
-
-    /// The spring of the shape: `surgir` coming out, `fechar` going back.
-    static func motion(shown: Bool, reduceMotion: Bool) -> Animation {
-        LiquidMotion.anim(shown ? LiquidMotion.surgir : LiquidMotion.fechar, reduceMotion: reduceMotion)
-    }
-
-    /// The drop shows at once coming out; going back, it fades at the end of the way, into the cat.
+    /// The fade of the glass itself (`LiquidDrop.fade`): at once out of the drop, at the end of the way back.
     static func opacity(shown: Bool, reduceMotion: Bool) -> Animation {
-        if reduceMotion { return LiquidMotion.esmaecer }
-        return shown ? .easeOut(duration: 0.12) : .easeIn(duration: 0.2).delay(0.22)
+        let f = LiquidDrop.fade(shown: shown, reduceMotion: reduceMotion)
+        return (shown ? Animation.easeOut(duration: f.duration) : .easeIn(duration: f.duration)).delay(f.delay)
     }
 
     static func glass(_ glass: CatBubbleGlass) -> Glass {

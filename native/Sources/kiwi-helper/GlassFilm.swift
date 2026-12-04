@@ -132,6 +132,11 @@ enum GlassFilm {
         var bubble: CatOverlay?
         if scene == .balao {
             guard let page, let overlay = await catOverlay(page: page, appearance: appearance) else { return .done(0) }
+            // A janela do gato fora da tela, antes de qualquer coisa à vista; senão, nada aparece e a sonda sai com 1.
+            if let p = overlay.probePanel, !offscreen(p.frame) {
+                overlay.unload()
+                return .escaped("\(p.frame)")
+            }
             bubble = overlay
         }
         defer { bubble?.unload() }
@@ -182,6 +187,10 @@ enum GlassFilm {
         try? await Task.sleep(for: .milliseconds(400))
 
         let length = (steps.map(\.t).max() ?? 0) + 1.2
+        // O caminho de entrada e de saída (T3020): a largura da peça em cada quadro, contra o primeiro (só o fundo).
+        let windows = motionWindows(scene)
+        // Medido depois, dos PNGs: medir no laço atrasa a captura (o balão caía para ~7 quadros por segundo).
+        var measured: [(window: Int, t: Double, frame: Int)] = []
         let start = Date()
         var next = 0
         var frames = 0
@@ -199,6 +208,7 @@ enum GlassFilm {
                 return .escaped("\(front.frame)")
             }
             if let img = ProbeCapture.composite([front, back]) {
+                if let w = windows.firstIndex(where: { $0.contains(t) }) { measured.append((w, t, frames)) }
                 let url = dir.appendingPathComponent(String(format: "%04d.png", frames))
                 if let png = NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:]) {
                     try? png.write(to: url)
@@ -209,12 +219,68 @@ enum GlassFilm {
             let wait = due.timeIntervalSinceNow
             if wait > 0 { try? await Task.sleep(for: .milliseconds(Int(wait * 1000))) } else { await Task.yield() }
         }
+        if !windows.isEmpty, let base = png(dir, 0) {
+            var widths: [[Int]] = Array(repeating: [], count: windows.count)
+            var times: [[Int]] = Array(repeating: [], count: windows.count)
+            for m in measured {
+                guard let img = png(dir, m.frame) else { continue }
+                widths[m.window].append(changedWidth(img, base, upTo: scene == .balao ? 0.62 : 1))
+                times[m.window].append(Int((m.t * 1000).rounded()))
+            }
+            // Reduzir movimento: só esmaece, no tamanho; sem ele, a peça passa pelas larguras pequenas da gota.
+            checks["movimento"] = widths.allSatisfy { LiquidDrop.widthsFit($0, reduceMotion: LiquidMotion.reduceInjected) }
+            FileHandle.standardError.write(Data("glass-film: larguras \(widths)\nglass-film: ms \(times)\n".utf8))
+        }
         if let bubble {
             // O clique no gato mandou fechar (`{closed: true}`), como o × fazia (harry #3014, lead #3126).
             checks["cliqueNoGatoFecha"] = bubbleClosed
             bubbleClosed = false
         }
         return .done(frames)
+    }
+
+    /// As janelas de tempo das entradas e saídas de cada cena (T3020), para medir a largura da peça quadro a quadro.
+    /// A reunião e o cartão (T3021) não medem.
+    private static func motionWindows(_ scene: Scene) -> [ClosedRange<Double>] {
+        switch scene {
+        case .pilula: [0.25...1.3, 4.85...5.8, 5.85...6.8, 9.35...10.6]
+        case .balao: [0.45...2.1, 4.75...5.85, 5.86...7.35, 7.36...8.6]
+        case .reuniao, .cartao: []
+        }
+    }
+
+    private static func png(_ dir: URL, _ frame: Int) -> CGImage? {
+        let url = dir.appendingPathComponent(String(format: "%04d.png", frame))
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
+
+    /// A largura, em pixels, do que mudou contra o fundo (`base`), até `upTo` da largura (o balão para antes do gato,
+    /// que se mexe sozinho).
+    static func changedWidth(_ image: CGImage, _ base: CGImage, upTo: CGFloat) -> Int {
+        guard image.width == base.width, image.height == base.height, let a = rgba(image), let b = rgba(base) else { return 0 }
+        let w = image.width, h = image.height, limit = Int(CGFloat(w) * upTo)
+        var minX = Int.max, maxX = -1
+        for y in stride(from: 0, to: h, by: 2) {
+            for x in 0..<limit {
+                let i = (y * w + x) * 4
+                let d = abs(Int(a[i]) - Int(b[i])) + abs(Int(a[i + 1]) - Int(b[i + 1])) + abs(Int(a[i + 2]) - Int(b[i + 2]))
+                if d > 30 { minX = min(minX, x); maxX = max(maxX, x) }
+            }
+        }
+        return maxX < 0 ? 0 : maxX - minX + 1
+    }
+
+    private static func rgba(_ image: CGImage) -> [UInt8]? {
+        var data = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        let ok = data.withUnsafeMutableBytes { raw -> Bool in
+            guard let ctx = CGContext(data: raw.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8,
+                                      bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            return true
+        }
+        return ok ? data : nil
     }
 
     /// O helper recebeu o `{closed: true}` da página no filme do balão.
@@ -230,7 +296,7 @@ enum GlassFilm {
         }
         for _ in 0..<200 {
             if (try? await overlay.evaluate("return window.kiwiCatReady === true")) as? Bool == true {
-                guard let window = overlay.probePanel, offscreen(window.frame) else { return nil }
+                guard let window = overlay.probePanel else { return nil }
                 window.appearance = appearance
                 return overlay
             }
