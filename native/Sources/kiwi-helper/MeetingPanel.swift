@@ -544,7 +544,11 @@ struct MeetingView: View {
     /// Today's surface around the piece: the card's rounded rectangle or the pill's capsule.
     @ViewBuilder
     private func surfaced(_ view: some View) -> some View {
-        if isPill {
+        if liquid {
+            // On the glass the one piece behind it is the surface, and the view keeps its identity from the invitation to
+            // the pill: a branch here would rebuild it, and its content would swap in one frame (T3021, rodada 1).
+            view
+        } else if isPill {
             view.meetingSurface(glass: glass, Capsule(style: .continuous), shadow: 10, scheme: scheme)
         } else {
             view.meetingSurface(glass: glass, RoundedRectangle(cornerRadius: glass ? Self.glassRadius : 14, style: .continuous), shadow: 12, scheme: scheme)
