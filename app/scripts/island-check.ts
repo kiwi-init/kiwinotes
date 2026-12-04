@@ -16,9 +16,13 @@
 // Máquina compartilhada: pegue `kiwi lock bench --ttl 10m` antes (AGENTS.md).
 //
 //   (cd ../native && swift build -c release --product kiwi-helper)
-//   bun scripts/island-check.ts [--seconds 6] [--video <pasta> [--video-only kiwi]] [--no-checks]
+//   bun scripts/island-check.ts [--seconds 6] [--video <pasta> [--video-only kiwi]] [--no-checks] [--json <arquivo>]
+//
+// `--json <arquivo>`: o JSON inteiro da sondagem das conferências, como o helper o devolveu (para achar uma falha que só
+// aparece de vez em quando, #3154). Um `ok: false` fora das conferências (o ditado, o gato numa tela de verdade) também
+// faz o check falhar, com o motivo.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -133,11 +137,21 @@ async function ipc(): Promise<void> {
 
 // MARK: 2 e 3. A ilha fora da tela: as conferências e a CPU
 
-type Probe = { ok: boolean; checks?: { check: string; ok: boolean; detail: unknown }[]; cpu?: Record<string, number>; scenes?: { name: string; frames: number }[] };
+type Row = { check: string; ok: boolean; detail: unknown };
+type Probe = {
+  ok: boolean;
+  checks?: Row[];
+  dictationChecks?: Row[];
+  dictationFailures?: string[];
+  catOnRealScreen?: number;
+  cpu?: Record<string, number>;
+  scenes?: { name: string; frames: number }[];
+};
 
-function probe(args: string[], timeout = 240_000): Probe {
+function probe(args: string[], timeout = 240_000, json?: string): Probe {
   const r = spawnSync(helper, ["--island-probe", tmp, ...args], { encoding: "utf8", timeout });
   const line = r.stdout.trim().split("\n").at(-1) ?? "{}";
+  if (json) writeFileSync(json, line + "\n");
   try {
     return JSON.parse(line) as Probe;
   } catch {
@@ -145,11 +159,23 @@ function probe(args: string[], timeout = 240_000): Probe {
   }
 }
 
+/** Por que a sondagem saiu `ok: false` sem nenhuma conferência dela vermelha: o ditado (T2440) ou o gato do probe. */
+function outsideFailures(r: Probe): string[] {
+  const out: string[] = [];
+  for (const c of r.dictationChecks ?? []) if (!c.ok) out.push(`ditado ${c.check} (${JSON.stringify(c.detail)})`);
+  for (const f of r.dictationFailures ?? []) out.push(`ditado ${f}`);
+  if (r.catOnRealScreen) out.push(`catOnRealScreen ${r.catOnRealScreen}`);
+  if (!out.length && !r.ok && (r.checks ?? []).every((c) => c.ok)) out.push("ok: false sem motivo no JSON");
+  return out;
+}
+
 function checks(): void {
-  const r = probe(["--checks", "--cat-page", CAT_PAGE]);
+  const json = arg("--json");
+  const r = probe(["--checks", "--cat-page", CAT_PAGE], 240_000, json && path.resolve(json));
   for (const c of r.checks ?? []) if (!c.ok) fail(`probe ${c.check} (${JSON.stringify(c.detail)})`);
+  for (const f of outsideFailures(r)) fail(`probe ${f}`);
   if (!r.checks?.length) fail("probe: nenhuma conferência voltou");
-  else if (r.ok) console.log(`ok probe: ${r.checks.length} conferências (o hover, o clique que passa, o interruptor, a acessibilidade, o Kiwi nas duas formas)`);
+  else if (r.ok) console.log(`ok probe: ${r.checks.length} conferências (o hover, o clique que passa, o interruptor, a acessibilidade, o Kiwi nas duas formas, o repouso sem nada à vista)`);
 }
 
 function cpu(): void {

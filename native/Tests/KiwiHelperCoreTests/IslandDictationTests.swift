@@ -182,7 +182,10 @@ final class IslandDictationTests: XCTestCase {
         XCTAssertEqual(l.left, [])
         XCTAssertEqual(l.drop, IslandDictationDrop(width: IslandDictation.dropWidth, marks: [.waves]))
         let s = shape(l)
-        XCTAssertEqual(s, IslandLayout.shape(withNotch, stage: .rest, activity: nil), "the same shape as the island at rest")
+        // The dot's wing only, on the right of the camera: the island shows the dot while dictating (harry #3068).
+        XCTAssertEqual(s.width, withNotch.notch!.width + IslandLayout.dotWing)
+        XCTAssertTrue(s.visible)
+        XCTAssertFalse(IslandLayout.shape(withNotch, stage: .rest, activity: nil).visible, "at rest, nothing")
     }
 
     func testTheDropSitsUnderTheShapeCenteredOnTheCamera() throws {

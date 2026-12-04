@@ -50,17 +50,22 @@ final class IslandTests: XCTestCase {
 
     // MARK: - A forma
 
-    func testRestWithNotchIsTheNotchPlusTheDotWingOnTheRight() {
+    func testRestShowsNothingAndIsOnlyTheNotch() {
+        // Harry #3068: em repouso, sem ponto e sem asa. A forma guarda o notch (para o hover), invisível.
         let s = IslandLayout.shape(notch, stage: .rest, activity: nil)
-        XCTAssertEqual(s.width, 193 + 26)
+        XCTAssertFalse(s.visible)
+        XCTAssertEqual(s.width - 193, 0, "nenhuma largura além do notch")
         XCTAssertEqual(s.height, 32)
-        XCTAssertEqual(s.offsetX, 13, "a asa de um lado só: a câmera continua no meio")
-        XCTAssertEqual(s.shoulder, 6)
-        XCTAssertEqual(s.corner, 14)
-        XCTAssertFalse(s.shadow, "em repouso, nenhuma sombra, para sumir no notch")
+        XCTAssertEqual(s.offsetX, 0)
+        XCTAssertFalse(s.shadow)
         let camera = IslandLayout.camera(s, screen: notch)
         XCTAssertEqual(camera.left, 0)
         XCTAssertEqual(camera.width, 193)
+        // Sem notch, a pílula do repouso também não aparece.
+        XCTAssertFalse(IslandLayout.shape(external, stage: .rest, activity: nil).visible)
+        // Com uma atividade (a gravação, o ditado, o Kiwi), a forma aparece, com o ponto dela.
+        XCTAssertTrue(IslandLayout.shape(notch, stage: .rest, activity: IslandActivitySize(left: 0, right: 26)).visible)
+        XCTAssertTrue(IslandLayout.shape(external, stage: .rest, activity: IslandActivitySize(left: 22, right: 22)).visible)
     }
 
     func testPeekGrowsEightPointsWithShadow() {
@@ -68,7 +73,10 @@ final class IslandTests: XCTestCase {
         let peek = IslandLayout.shape(notch, stage: .peek, activity: nil)
         XCTAssertEqual(peek.width - rest.width, 8)
         XCTAssertEqual(peek.height - rest.height, 8)
+        XCTAssertEqual(peek.offsetX, 0, "o espiar cresce igual para os dois lados do notch")
         XCTAssertTrue(peek.shadow)
+        XCTAssertTrue(peek.visible)
+        XCTAssertTrue(IslandLayout.shape(notch, stage: .open, activity: nil).visible)
         let pill = IslandLayout.shape(external, stage: .rest, activity: nil)
         let pillPeek = IslandLayout.shape(external, stage: .peek, activity: nil)
         XCTAssertEqual(pill.width, 44)
@@ -128,10 +136,11 @@ final class IslandTests: XCTestCase {
     func testOnlyTheShapeTakesTheMouseAndTheRestPassesThrough() {
         let rest = IslandLayout.shape(notch, stage: .rest, activity: nil)
         let r = IslandLayout.shapeOnScreen(rest, screen: notch)
-        XCTAssertEqual(r.midX, notch.frame.midX + 13)
-        // Na câmera e na asa do ponto: sim.
+        XCTAssertEqual(r.midX, notch.frame.midX)
+        // No notch: sim. Ao lado dele, onde ficava a asa do ponto (o ícone da barra, #2614): não.
         XCTAssertTrue(IslandLayout.hits(CGPoint(x: 756, y: 975), shape: rest, screen: notch))
-        XCTAssertTrue(IslandLayout.hits(CGPoint(x: 756 + 96 + 20, y: 965), shape: rest, screen: notch))
+        XCTAssertTrue(IslandLayout.hits(CGPoint(x: 756 + 96 - 2, y: 965), shape: rest, screen: notch))
+        XCTAssertFalse(IslandLayout.hits(CGPoint(x: 756 + 96 + 20, y: 965), shape: rest, screen: notch))
         // No alto da tela, encostado na borda: sim.
         XCTAssertTrue(IslandLayout.hits(CGPoint(x: 756, y: 982), shape: rest, screen: notch))
         // A barra de menus ao lado, e o que fica debaixo da janela transparente: não.
@@ -141,10 +150,16 @@ final class IslandTests: XCTestCase {
         let open = IslandLayout.shape(notch, stage: .open, activity: nil)
         XCTAssertTrue(IslandLayout.hits(CGPoint(x: 756, y: 900), shape: open, screen: notch))
         XCTAssertFalse(IslandLayout.hits(CGPoint(x: 756, y: 790), shape: open, screen: notch))
-        // A pílula solta: os 6 pt acima dela não são dela.
+        // Sem notch, em repouso: a faixa do alto, no centro, da largura da pílula, desde a borda da tela.
         let pill = IslandLayout.shape(external, stage: .rest, activity: nil)
         XCTAssertTrue(IslandLayout.hits(CGPoint(x: external.frame.midX, y: 1080 - 6 - 11), shape: pill, screen: external))
-        XCTAssertFalse(IslandLayout.hits(CGPoint(x: external.frame.midX, y: 1080 - 2), shape: pill, screen: external))
+        XCTAssertTrue(IslandLayout.hits(CGPoint(x: external.frame.midX, y: 1080 - 2), shape: pill, screen: external))
+        XCTAssertTrue(IslandLayout.hits(CGPoint(x: external.frame.midX + 21, y: 1080), shape: pill, screen: external))
+        XCTAssertFalse(IslandLayout.hits(CGPoint(x: external.frame.midX + 30, y: 1080 - 2), shape: pill, screen: external))
+        XCTAssertFalse(IslandLayout.hits(CGPoint(x: external.frame.midX, y: 1080 - 6 - 22 - 2), shape: pill, screen: external))
+        // À vista (o espiar), os 6 pt acima da pílula solta não são dela.
+        let pillPeek = IslandLayout.shape(external, stage: .peek, activity: nil)
+        XCTAssertFalse(IslandLayout.hits(CGPoint(x: external.frame.midX, y: 1080 - 2), shape: pillPeek, screen: external))
         // O lugar de fora da forma (a gota, o gato), quando há.
         let extra = CGRect(x: 330, y: 60, width: 100, height: 40)
         XCTAssertTrue(IslandLayout.hits(CGPoint(x: 756, y: 982 + 4 - 80), shape: rest, screen: notch, extra: extra))

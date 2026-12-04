@@ -160,6 +160,8 @@ struct IslandView: View {
             .contentShape(outline)
             .onTapGesture { state.onShapeTap() }
             .shadow(color: .black.opacity(s.shadow ? 0.38 : 0), radius: s.shadow ? 14 : 0, y: s.shadow ? 6 : 0)
+            // Em repouso, sem nada acontecendo, nada à vista (harry #3068): o hover no notch a faz aparecer.
+            .opacity(s.visible ? 1 : 0)
             .offset(x: rect.minX - (IslandLayout.window.width - rect.width) / 2, y: rect.minY)
     }
 
@@ -246,14 +248,8 @@ private struct IslandContent: View {
                 }
             }
             .transition(.blurReplace)
-        } else if !left || !state.screen.hasNotch {
-            // O ponto: a única coisa à vista em repouso. Sem notch, uma zona só: o ponto vai uma vez.
-            if !left {
-                Circle().fill(IslandStyle.kiwi).frame(width: 8, height: 8)
-                    .frame(maxWidth: .infinity)
-                    .transition(.blurReplace)
-            }
         }
+        // Em repouso não há ponto (harry #3068): ele só vem com uma atividade (a gravação, o ditado, o Kiwi), na cena dela.
     }
 
     // MARK: Embaixo

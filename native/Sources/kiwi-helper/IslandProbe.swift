@@ -77,8 +77,9 @@ enum IslandProbe {
         if o.checks {
             let checks = await self.checks()
             let kiwi = await kiwiChecks(catPage: o.catPage)
-            result["checks"] = checks.rows + kiwi.rows
-            ok = ok && checks.ok && kiwi.ok
+            let rest = await restChecks()
+            result["checks"] = checks.rows + kiwi.rows + rest.rows
+            ok = ok && checks.ok && kiwi.ok && rest.ok
         }
         if o.checks {
             // O ditado na ilha (T2440).
@@ -147,7 +148,8 @@ enum IslandProbe {
                 Step(at: 2.0) { $0.pointer(inside: false) },
             ])
         case "gravacao":
-            return (7.4, [
+            // Até o fim: depois do "Salva", a ilha some de novo (T3070).
+            return (8.6, [
                 Step(at: 0.5) { $0.recording(since: 725, paused: false) },
                 Step(at: 1.8) { $0.pointer(inside: true) },
                 Step(at: 2.9) { $0.island.state.onPress("pause") },
@@ -156,6 +158,7 @@ enum IslandProbe {
                 Step(at: 4.3) { $0.island.state.onPress(nil); $0.recording(paused: false) },
                 Step(at: 5.2) { $0.island.state.onPress("stop") },
                 Step(at: 5.42) { $0.island.state.onPress(nil); $0.stopRecording() },
+                Step(at: 6.0) { $0.pointer(inside: false) },
             ])
         case "audio-do-mac":
             return (4.6, [
@@ -219,6 +222,60 @@ enum IslandProbe {
     static let kiwiAnswer = "Uns **40 minutos** a 180 °C, pela sua nota *Bolo de laranja*. Espete um palito no meio: se sair seco, está pronto." // i18n-ok: exemplo inventado da sondagem
 
     // MARK: - As conferências
+
+    /**
+     O repouso sem nada à vista (harry #3068, T3070): sem ponto e sem asa, nenhum pixel da ilha fora do notch (sem notch,
+     nenhum pixel). O hover no notch (sem notch, na faixa invisível do alto) espia e abre; ao lado do notch, onde ficava a
+     asa, o clique passa para o ícone da barra (#2614). O ponto vem com a gravação, o ditado e o Kiwi, e vai embora com eles.
+     */
+    private static func restChecks() async -> (ok: Bool, rows: [[String: Any]]) {
+        var rows: [[String: Any]] = []
+        var ok = true
+        func check(_ name: String, _ pass: Bool, _ detail: Any = "") {
+            rows.append(["check": name, "ok": pass, "detail": detail])
+            ok = ok && pass
+        }
+        for screenName in ["notch", "no-notch"] {
+            let rig = await Rig.open(screen(screenName), backdrop: "escuro", appearance: .black)
+            let island = rig.island, tag = "rest.\(screenName)"
+            let top = rig.screen.frame.maxY, mid = rig.screen.frame.midX
+            let ink0 = rig.inkOutsideNotch()
+            check("\(tag).nothing-outside-notch", ink0 == 0 && !island.state.shape.visible, ink0)
+
+            // Ao lado: com notch, onde ficava a asa do ponto (o ícone da barra); sem notch, logo fora da faixa.
+            let beside = rig.screen.notch.map { mid + $0.width / 2 + 13 } ?? mid + IslandLayout.pill.width / 2 + 12
+            rig.pointer(at: CGPoint(x: beside, y: top - 6))
+            check("\(tag).beside-passes-through", rig.panel?.ignoresMouseEvents == true && island.stage == .rest, island.stage.rawValue)
+
+            // O hover no notch (sem notch, encostado no alto da tela, na faixa invisível).
+            rig.pointer(at: CGPoint(x: mid, y: rig.screen.hasNotch ? top - 10 : top))
+            check("\(tag).hover-peeks", island.stage == .peek && island.state.shape.visible, island.stage.rawValue)
+            try? await Task.sleep(for: .milliseconds(450))
+            check("\(tag).hover-opens", island.stage == .open, island.stage.rawValue)
+            rig.pointer(inside: false)
+            try? await Task.sleep(for: .milliseconds(1100))
+            let closed = rig.inkOutsideNotch()
+            check("\(tag).closed-nothing-again", island.stage == .rest && closed == 0, "\(island.stage.rawValue) \(closed)")
+
+            // O ponto, só com algo acontecendo; quando acaba, some de novo.
+            func comesAndGoes(_ name: String, start: () -> Void, end: () -> Void, linger: Int) async {
+                start()
+                try? await Task.sleep(for: .milliseconds(700))
+                let on = rig.inkOutsideNotch()
+                end()
+                try? await Task.sleep(for: .milliseconds(linger))
+                let off = rig.inkOutsideNotch()
+                check("\(tag).\(name)-dot-comes-and-goes", on > 40 && off == 0 && !island.state.shape.visible, "\(on) → \(off)")
+            }
+            await comesAndGoes("recording", start: { rig.recording(since: 10, paused: false) }, end: { rig.stopRecording() }, linger: 2600)
+            await comesAndGoes("paused", start: { rig.recording(since: 10, paused: true) }, end: { rig.stopRecording() }, linger: 2600)
+            let d = IslandDictationProbe.driver(rig)
+            await comesAndGoes("dictation", start: { d.start(.drop) }, end: { d.cancel() }, linger: 1100)
+            await comesAndGoes("kiwi", start: { island.kiwiShow(estado: "thinking") }, end: { island.endKiwi() }, linger: 1100)
+            rig.close()
+        }
+        return (ok, rows)
+    }
 
     private static func checks() async -> (ok: Bool, rows: [[String: Any]]) {
         var rows: [[String: Any]] = []
@@ -350,7 +407,9 @@ enum IslandProbe {
             guard alpha(first - gap) < 100, alpha(last + gap) < 100 else { return nil }
             return (CGFloat(last - first + 1) / scale).rounded()
         }
+        // O clique de verdade vem depois do espiar: em repouso a forma não aparece (T3070), e é o hover que a mostra.
         rig.pointer(inside: true)
+        try? await Task.sleep(for: .milliseconds(150))
         rig.island.click()
         var widths: [CGFloat] = []
         let start = Date()
@@ -653,6 +712,27 @@ final class IslandProbeRig {
         }
         try? await Task.sleep(for: .milliseconds(500))
         return rig
+    }
+
+    /// Quantos pixels da ilha (sem o fundo) ficam fora do notch desenhado; sem notch, todos. -1: a captura falhou.
+    func inkOutsideNotch() -> Int {
+        guard let panel, let image = ProbeCapture.composite([panel]) else { return -1 }
+        let px = Pixels(image)
+        let scale = CGFloat(px.w) / IslandLayout.window.width
+        // O notch do fundo: `notch.width - 4` de largura, do alto da janela até a altura dele mais o `spill`.
+        let notch = screen.notch.map { n -> (Int, Int, Int) in
+            let w = n.width - 4
+            return (Int(((IslandLayout.window.width - w) / 2 * scale).rounded()), Int(((IslandLayout.window.width + w) / 2 * scale).rounded()),
+                    Int(((n.height + IslandLayout.spill) * scale).rounded()))
+        }
+        var ink = 0
+        for y in 0..<px.h {
+            for x in 0..<px.w where px.data[(y * px.w + x) * 4 + 3] > 16 {
+                if let (x0, x1, y1) = notch, x >= x0, x < x1, y < y1 { continue }
+                ink += 1
+            }
+        }
+        return ink
     }
 
     /// O clique em outro app, como o monitor de mentira o recebeu (nil: o monitor está desligado).

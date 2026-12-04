@@ -83,7 +83,7 @@ export const ptSettings = {
   "liveText.hint": "A pílula mostra as suas palavras enquanto você dita. Desligado, a pílula só mostra as ondas, e o ditado gasta menos CPU.",
   "island.section": "A ilha no notch",
   "island.on.label": "Mostrar a ilha no alto da tela",
-  "island.on.hint": "Um ponto verde ao lado do notch (ou no alto, no centro, num Mac sem notch). Com o ponteiro em cima, ele abre com a data, a bateria e os atalhos. Desligada, a pílula do ditado e a janela do Kiwi seguem como hoje.",
+  "island.on.hint": "Em repouso, nada aparece. Com o ponteiro no notch (ou no alto, no centro, num Mac sem notch), ela abre com a data, a bateria e os atalhos. Um ponto só aparece gravando, ditando ou com o Kiwi respondendo. Desligada, a pílula do ditado e a janela do Kiwi seguem como hoje.",
   "island.appearance.label": "Aparência",
   "island.appearance.hint": "A preta some no notch. A de vidro mostra o fundo abaixo da câmera; com o “Reduzir transparência” do macOS, ela fica preta.",
   "island.appearance.black": "Preta",

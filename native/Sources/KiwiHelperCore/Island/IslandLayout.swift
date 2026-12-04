@@ -83,9 +83,12 @@ public struct IslandShape: Equatable {
     public var shadow: Bool
     /// Larga: o painel aberto ou o conteúdo abaixo da câmera.
     public var wide: Bool
+    /// À vista. Em repouso e sem nada acontecendo, a forma não aparece (harry #3068): o notch fica como o do sistema, e ela
+    /// só guarda o lugar do hover (o notch, ou a faixa do alto sem notch).
+    public var visible: Bool
 
     public init(width: CGFloat, height: CGFloat, shoulder: CGFloat, corner: CGFloat, topCorner: CGFloat,
-                offsetX: CGFloat = 0, drop: CGFloat = 0, shadow: Bool = false, wide: Bool = false) {
+                offsetX: CGFloat = 0, drop: CGFloat = 0, shadow: Bool = false, wide: Bool = false, visible: Bool = true) {
         self.width = width
         self.height = height
         self.shoulder = shoulder
@@ -95,6 +98,7 @@ public struct IslandShape: Equatable {
         self.drop = drop
         self.shadow = shadow
         self.wide = wide
+        self.visible = visible
     }
 }
 
@@ -106,9 +110,9 @@ public enum IslandLayout {
     public static let spill: CGFloat = 4
     /// O espiar: o repouso cresce 8 pt na largura e na altura.
     public static let peek: CGFloat = 8
-    /// A asa só do ponto, à direita do notch, em repouso.
+    /// A asa só do ponto, à direita do notch (o ditado na forma da gota; em repouso, nada aparece).
     public static let dotWing: CGFloat = 26
-    /// A pílula do Mac sem notch, em repouso.
+    /// A pílula do Mac sem notch: o tamanho da faixa do hover em repouso, e o do espiar.
     public static let pill = CGSize(width: 44, height: 22)
     /// A altura da pílula com uma atividade, no Mac sem notch.
     public static let pillActive: CGFloat = 30
@@ -137,6 +141,8 @@ public enum IslandLayout {
         var height: CGFloat
         var offset: CGFloat = 0
         var wide = false
+        // Em repouso, sem atividade, nada aparece: a forma guarda o tamanho do notch (ou da pílula), invisível.
+        let visible = activity != nil || stage != .rest
 
         if let a = activity {
             let activeBase = notch?.height ?? pillActive
@@ -161,10 +167,9 @@ public enum IslandLayout {
         } else if stage == .open {
             (width, height, wide) = (open.width, (notch?.height ?? 0) + open.height, true)
         } else if notch != nil {
-            // Com notch, só a asa do ponto, à direita.
-            width = gap + dotWing + pulse
+            // Com notch, o próprio notch; no espiar, ele cresce igual para os dois lados.
+            width = gap + pulse
             height = base + pulse
-            offset = (dotWing + pulse) / 2
         } else {
             width = pill.width + pulse
             height = pill.height + pulse
@@ -174,11 +179,11 @@ public enum IslandLayout {
         let shadow = stage != .rest || wide
         if notch != nil {
             return IslandShape(width: width, height: height, shoulder: wide ? 19 : 6, corner: wide ? 24 : 14, topCorner: 0,
-                               offsetX: offset, drop: 0, shadow: shadow, wide: wide)
+                               offsetX: offset, drop: 0, shadow: shadow, wide: wide, visible: visible)
         }
         let radius = wide ? 24 : height / 2
         return IslandShape(width: width, height: height, shoulder: 0, corner: radius, topCorner: radius,
-                           offsetX: 0, drop: pillDrop, shadow: shadow, wide: wide)
+                           offsetX: 0, drop: pillDrop, shadow: shadow, wide: wide, visible: visible)
     }
 
     /// O retângulo da forma dentro da janela, com a origem em cima, à esquerda (o do SwiftUI). A forma passa 4 pt da borda
@@ -202,6 +207,8 @@ public enum IslandLayout {
     /// barra de menus, o app da frente). `extra`: a forma de baixo (a gota, o gato), quando há.
     public static func hits(_ point: CGPoint, shape: IslandShape, screen: IslandScreen, extra: CGRect? = nil) -> Bool {
         var r = shapeOnScreen(shape, screen: screen)
+        // Invisível em repouso, sem notch: a faixa do alto, do tamanho da pílula, desde a borda de cima da tela.
+        if !shape.visible { r = CGRect(x: r.minX, y: r.minY, width: r.width, height: screen.frame.maxY + spill - r.minY) }
         // O alto da tela conta: o ponteiro encostado na borda de cima está na ilha (a forma passa 4 pt dela).
         r = r.intersection(screen.frame.insetBy(dx: 0, dy: -spill))
         if r.contains(point) { return true }
