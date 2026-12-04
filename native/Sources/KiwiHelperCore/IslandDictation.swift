@@ -166,12 +166,12 @@ public enum IslandDictation {
         }
         // The hover: ✕ and ✓ while listening; otherwise the island stays as it is (the room under the camera, if any).
         l.controls = state.phase == .listening
-        let strip = notch == nil ? IslandLayout.pillActive : 0
+        // The island adds the strip of the camera (or of the pill, without a notch) on top of this.
         if l.controls {
             // As wide as the text under the camera, if any: the island doesn't shrink under the pointer.
-            l.size.hover = CGSize(width: max(controls.width, l.size.belowWidth), height: controls.height + strip)
+            l.size.hover = CGSize(width: max(controls.width, l.size.belowWidth), height: controls.height)
         } else {
-            l.size.hover = CGSize(width: l.size.belowWidth, height: l.size.below + strip)
+            l.size.hover = CGSize(width: l.size.belowWidth, height: l.size.below)
         }
         return l
     }
