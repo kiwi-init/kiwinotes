@@ -65,6 +65,10 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
     private var bubblePaths: [String] = []
     /// A página terminou o carregamento inicial: daí em diante, nenhuma navegação é aceita.
     private var pageLoaded = false
+    /// A página avisou que o `window.kiwiOverlay` existe (T1965): só daí os scripts chegam a ela. O `didFinish` não
+    /// serve: com o helper linkado no SDK 26, o WebKit o chama com o documento ainda `interactive`, antes do módulo da
+    /// página rodar, e o vidro, a cor e a língua caíam no `window.kiwiOverlay?.` vazio.
+    private var pageReady = false
     private var pendingLoad: URL?
     /// O balão na página (spec #13378), como ela o mede (a origem em cima, à esquerda), e se está aberto no "ver mais".
     private var bubbleRect: CGRect?
@@ -132,6 +136,7 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
         Self.keepRunningWhenCovered(view)
         park(panel)
         pageLoaded = false
+        pageReady = false
         pendingLoad = index
         WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "kiwi-cat-overlay-no-network", encodedContentRuleList: Self.blockAll) { [weak self] list, error in
             MainActor.assumeIsolated {
@@ -269,6 +274,7 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
         probeShown = false
         panel = nil
         pageLoaded = false
+        pageReady = false
         pendingLoad = nil
     }
 
@@ -576,7 +582,7 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
     }
 
     private func script(_ js: String) {
-        guard pageLoaded, let web else { return }
+        guard pageReady, let web else { return }
         web.evaluateJavaScript(js, completionHandler: nil)
     }
 
@@ -626,19 +632,23 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
     }
 
     nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        MainActor.assumeIsolated {
-            pageLoaded = true
-            // Pronta e pausada até o primeiro `show`.
-            script("window.kiwiOverlay?.set({visible: false})")
-            // Com o vidro, a página tira o fundo e o rabicho do balão e manda a forma (spec #33, T539).
-            if glass != nil { script("window.kiwiOverlay?.set({glass: \(KiwiGlass.on)})") }
-            // Uma paleta que chegou enquanto a página carregava (a URL leva a de antes).
-            if let cor { script("window.kiwiOverlay?.set({cor: '\(cor)'})") }
-            // E uma língua que mudou enquanto ela carregava (T29351).
-            script(CatOverlayLang.script(HelperLocale.code))
-            if gate.shows { present() }
-            onLoaded?()
-        }
+        MainActor.assumeIsolated { pageLoaded = true }
+    }
+
+    /// A página avisou que está pronta (T1965): o estado de agora vai a ela. Uma vez por `load`.
+    fileprivate func pageIsReady() {
+        guard web != nil, !pageReady else { return }
+        pageReady = true
+        // Pronta e pausada até o primeiro `show`.
+        script("window.kiwiOverlay?.set({visible: false})")
+        // Com o vidro, a página tira o fundo e o rabicho do balão e manda a forma (spec #33, T539).
+        if glass != nil { script("window.kiwiOverlay?.set({glass: \(KiwiGlass.on)})") }
+        // Uma paleta que chegou enquanto a página carregava (a URL leva a de antes).
+        if let cor { script("window.kiwiOverlay?.set({cor: '\(cor)'})") }
+        // E uma língua que mudou enquanto ela carregava (T29351).
+        script(CatOverlayLang.script(HelperLocale.code))
+        if gate.shows { present() }
+        onLoaded?()
     }
 }
 
@@ -658,6 +668,8 @@ final class CatPageMessages: NSObject, WKScriptMessageHandler {
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         let body = message.body as? [String: Any]
         // Uma mensagem por vez: um toque, o ×, um link, ou as medidas (o balão e o × da cabeça).
+        // A página pronta (T1965): o `window.kiwiOverlay` existe, e o helper manda o estado de agora.
+        if body?["ready"] as? Bool == true { return MainActor.assumeIsolated { overlay?.pageIsReady() } }
         if body?["touch"] as? Bool == true { return MainActor.assumeIsolated { overlay?.pageTouched() } }
         if body?["closed"] as? Bool == true { return MainActor.assumeIsolated { overlay?.pageClosed() } }
         // Um link do balão que a pessoa clicou (spec #17679): abre no app padrão, só http(s) e mailto.

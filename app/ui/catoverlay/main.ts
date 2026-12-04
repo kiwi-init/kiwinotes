@@ -112,7 +112,7 @@ function paintTexts() {
 }
 paintTexts();
 type KiwiCatMessage = {
-  bubble?: unknown; open?: boolean; close?: unknown; touch?: true; closed?: true; link?: string; openPath?: string; glass?: GlassShape | null; webOn?: true;
+  bubble?: unknown; open?: boolean; close?: unknown; touch?: true; closed?: true; link?: string; openPath?: string; glass?: GlassShape | null; webOn?: true; ready?: true;
 };
 const post = (m: KiwiCatMessage) =>
   (window as { webkit?: { messageHandlers?: { kiwiCat?: { postMessage(m: unknown): void } } } }).webkit?.messageHandlers?.kiwiCat?.postMessage(m);
@@ -596,3 +596,6 @@ const api = {
 };
 
 Object.assign(window, { kiwiOverlay: api, kiwiOverlayStats: stats, kiwiCatReady: true });
+// O helper manda o vidro, a cor e a língua quando recebe este aviso (T1965): o `didFinish` do WebKit chega antes do
+// `await` acima com o helper linkado no SDK 26, e o que ele mandava ali se perdia.
+post({ ready: true });
