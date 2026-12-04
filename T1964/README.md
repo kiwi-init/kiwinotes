@@ -25,7 +25,7 @@ O que o macOS desenha sozinho e o que o lab imita:
 **Como ver o nativo** (para o harry, no Mac dele): no Terminal, na pasta do Kiwi Notes, rode `cd lab/vidro-liquido && .build/debug/Liquido nativo`. Abre uma janela com um seletor de cenas, para clicar com o mouse de verdade:
 - **Botões:** os mesmos botões duas vezes, em cima só o `.interactive()` do macOS, embaixo o `vidroLiquido` da proposta. Clique, segure e arraste um pouco antes de soltar.
 - **Pílula e Balão:** as cenas deste vídeo, com as trocas de forma de verdade. "Ditar" faz a gota virar a pílula, e o ✓ a recolhe. "Abrir" tira o balão do gato, "Ver mais" o cresce, e o X o devolve.
-- **Reunião, Cartão e Menu:** as cenas do T2030, passo a passo, pelos botões embaixo.
+- **Reunião, Cartão e Menu:** as cenas do T2030, passo a passo, pelos botões embaixo. Cada uma tem um seletor, "Como no vídeo" × "glassEffectID", para comparar a troca de forma do vídeo com a do `glassEffectID`.
 
 Feche a janela para sair. É a única coisa do lab que abre na tela, e só quem roda vê.
 
@@ -189,7 +189,7 @@ Medida **durante a cena inteira**, com o lab em **build release** (`swift build 
 - **A base de ~20 % é do lab**, não do vidro: o relógio da linha do tempo e o mic de mentira, que mexe as ondas 30 vezes por segundo. No balão, a medida soma o `WebContent` da página do gato.
 - **"O processo" é só o do lab.** O vidro é composto pelo **WindowServer**. A coluna dele vem do `ps` (centésimos de segundo) e leva o ruído da tela inteira do Mac. Uma janela fora da tela pode nem ser composta como seria na tela, então **o custo na tela de verdade ainda falta medir**. É um passo da fase 2, com o app.
 - **Na rodada 1, a tabela era de um build de debug**, que dava de +2 a +7 pontos para a proposta. Em release, isso some.
-- **O menu não tem um "hoje".** A proposta dele mede 16,1 % no processo e 36,2 % no WindowServer, num build de debug ([LEIA do T2030](../T2030/LEIA.md)).
+- **O menu não tem um "hoje".** A proposta dele mede 6,2 % no processo e 29,5 % no WindowServer, em release, mediana de 10.
 - **Parado, o vidro não custa nada a mais.** Nas cenas paradas do T2030 ([`cpu.tsv`](../T2030/cpu.tsv)), a proposta fica entre 0,01 e 0,04 % de um núcleo, e hoje entre 0,02 e 0,04 %.
 - **A ressalva do `glass-cpu-check` do T1298:** aquele helper era linkado com o SDK 14, ou seja, com o comportamento antigo do AppKit (#2118). A medida dele ainda não vale para o app linkado com o SDK 26.5 do release.
 
