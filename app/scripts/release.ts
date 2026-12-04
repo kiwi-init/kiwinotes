@@ -18,6 +18,7 @@ import pkg from "../package.json" with { type: "json" };
 import { NOTIFY_LIBRARY } from "../src/bun/notices.ts";
 import { SERVICE_APP, SERVICE_EXECUTABLE } from "./app-plist.ts";
 import { metallibIn, MLX_BUNDLE, VOICE_EXE } from "./build-voice.ts";
+import { MARKDOWN_UTI } from "./app-plist.ts";
 import { pack, unpack } from "./signing.ts";
 import { updateManifest } from "./update-feed.ts";
 
@@ -130,6 +131,9 @@ try {
   if (typeof built !== "string" || built !== pkg.version) {
     throw new Error(`release: the app says ${String(built)}, package.json ${pkg.version}`);
   }
+  // O Markdown no "Abrir com" (spec #1141, T1337): só o release declara, pelo KIWI_DOCTYPES=1 do build.
+  const docType = spawnSync("plutil", ["-extract", "CFBundleDocumentTypes.0.LSItemContentTypes.0", "raw", path.join(app, "Contents", "Info.plist")], { encoding: "utf8" });
+  if (docType.status !== 0 || docType.stdout.trim() !== MARKDOWN_UTI) throw new Error(`release: the app doesn't declare ${MARKDOWN_UTI} (KIWI_DOCTYPES=1 in the build)`);
 
   const mainExe = path.join(app, "Contents", "MacOS", plist(app, "CFBundleExecutable"));
   const bun = path.join(app, "Contents", "MacOS", "bun");

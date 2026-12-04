@@ -54,7 +54,8 @@ let package = Package(
         .target(name: "KiwiExport"),
         // A notificação quando o agente espera uma resposta (spec #9839, T10525). Nunca pede a permissão sozinha.
         // Também o "Abrir ao iniciar a sessão" (issue #3, T36876): o `SMAppService.mainApp` precisa do processo do app.
-        .target(name: "KiwiNotify", linkerSettings: [.linkedFramework("UserNotifications"), .linkedFramework("ServiceManagement")]),
+        // E o app padrão de Markdown (spec #1141 B, T1338): o botão pergunta se este `.app` abre `.md`.
+        .target(name: "KiwiNotify", linkerSettings: [.linkedFramework("UserNotifications"), .linkedFramework("ServiceManagement"), .linkedFramework("AppKit"), .linkedFramework("CoreServices"), .linkedFramework("UniformTypeIdentifiers")]),
         // The sidecar the Bun app starts with `--socket <path>`.
         .executableTarget(
             name: "kiwi-helper",
@@ -72,6 +73,8 @@ let package = Package(
         .executableTarget(name: "kiwi-ipc-probe", dependencies: ["KiwiHelperCore"]),
         .testTarget(name: "KiwiHelperCoreTests", dependencies: ["KiwiHelperCore"]),
         .testTarget(name: "KiwiOCRTests", dependencies: ["KiwiOCR"]),
+        // O app padrão de Markdown (spec #1141 B, T1338) contra um macOS falso.
+        .testTarget(name: "KiwiNotifyTests", dependencies: ["KiwiNotify"]),
         .testTarget(name: "KiwiExportTests", dependencies: ["KiwiExport"]),
     ]
 )

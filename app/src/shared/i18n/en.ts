@@ -37,6 +37,7 @@ const enBase: { readonly [K in keyof typeof PT_PARTS.base]: Entry } = {
   "settings.tab.yours": "Your meetings",
   "settings.tab.language": "Language",
   "settings.tab.startup": "Startup",
+  "settings.tab.files": "Files",
   "settings.tab.theme": "Theme",
   "settings.tab.text": "Text",
   "settings.tab.menuBar": "Menu bar",
@@ -71,6 +72,13 @@ const enBase: { readonly [K in keyof typeof PT_PARTS.base]: Entry } = {
   "settings.loginItem.needsApproval": "macOS is waiting for your permission to open Kiwi Notes at login.",
   "settings.loginItem.openSettings": "Open System Settings",
   "settings.loginItem.unavailable": "This copy of Kiwi Notes can't open at login: only the app installed in Applications can.",
+  // "Open .md in Kiwi Notes" (spec #1141 B, T1338).
+  "settings.mdDefault.section": "Markdown files",
+  "settings.mdDefault.label": "Open .md in Kiwi Notes",
+  "settings.mdDefault.hint": "Double-clicking a .md or .markdown file in the Finder opens it in Kiwi Notes.",
+  "settings.mdDefault.current": "Today it opens in {app}.",
+  "settings.mdDefault.on": "Kiwi Notes opens .md and .markdown files. Turned off, the previous app comes back.",
+  "settings.mdDefault.unavailable": "Only the app installed in Applications: this copy of Kiwi Notes doesn't open .md files.",
   "settings.startWithoutWindow.label": "Open without a window",
   "settings.startWithoutWindow.hint": "Kiwi Notes opens with only its icon in the menu bar, without the window. Click the icon or use the shortcut to open it.",
 

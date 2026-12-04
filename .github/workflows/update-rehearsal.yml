@@ -93,6 +93,8 @@ jobs:
           # Sem feed: um app de ensaio nunca busca atualização.
           KIWI_UPDATE_URL: ""
           KIWI_VERSION: ${{ steps.version.outputs.version }}
+          # O Markdown no "Abrir com" do Finder (spec #1141, T1337): só o release declara (app-plist.ts).
+          KIWI_DOCTYPES: "1"
           # Como o release (spec #71 B, T601): o app do Serviço com o NSServices, que o release.ts exige. Aqui é o runner,
           # não o Mac de ninguém.
           KIWI_SERVICES: "1"

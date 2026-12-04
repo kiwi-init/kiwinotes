@@ -431,3 +431,11 @@ describe.skipIf(!hasWebkit)("no WebKit headless", () => {
     expect(r.blocked).toContain("https://example.com/aba");
   }, 60_000);
 });
+
+test("--note //avulso/… vale só se está na lista Abertos pelo Finder (spec #1141 A)", async () => {
+  const { openedProblem } = await import("./ui-page.ts");
+  const loose = "//avulso/0123456789abcdef/Leia-me.md";
+  expect(openedProblem(loose, { ok: true, value: { items: [{ path: loose }] } })).toBeNull();
+  expect(openedProblem(loose, { ok: true, value: { items: [] } })).toContain("não está na lista");
+  expect(openedProblem(loose, { ok: false, code: "E_X" })).toContain("opened.list: E_X");
+});

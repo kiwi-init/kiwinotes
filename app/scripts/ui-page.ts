@@ -14,6 +14,7 @@
 // Usa o WebKit do Playwright (o mais perto do WKWebView do app; é o único que respeita o -webkit-font-smoothing, #1765)
 // ou o Chromium headless com `browser: "chromium"`.
 
+import { isLoosePath } from "../src/shared/opened-path.ts";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -348,7 +349,10 @@ export async function openWindow(browser: Browser, ctx: UiContext, opts: PageOpt
     // A janela Notas abre a nota pelo caminho exato da lista (`n.path === asked`); uma que não está lá, ou que só bate
     // ignorando maiúsculas (o APFS acha pelo notes.get), faz a janela cair em outra nota sem erro na página (#1835, #1864).
     if (opts.window === "notes" && opts.query.note) {
-      const problem = noteProblem(opts.query.note, await ctx.send({ cmd: "invoke", cap: "notes.list", args: {} }).catch((e) => ({ ok: false, code: String(e?.code ?? "E_ENGINE") })));
+      // O avulso aberto pelo Finder (spec #1141 A) não está no cofre: ele vale se está na lista "Abertos pelo Finder".
+      const loose = isLoosePath(opts.query.note);
+      const listed = await ctx.send({ cmd: "invoke", cap: loose ? "opened.list" : "notes.list", args: {} }).catch((e) => ({ ok: false, code: String(e?.code ?? "E_ENGINE") }));
+      const problem = loose ? openedProblem(opts.query.note, listed) : noteProblem(opts.query.note, listed);
       if (problem) report.problems.push(problem);
     }
     await settle(p);
@@ -370,6 +374,13 @@ export function noteProblem(asked: string, list: Record<string, unknown>): strin
   if (paths.includes(asked)) return null;
   const near = paths.find((p) => p.toLowerCase() === asked.toLowerCase());
   return near ? `--note ${asked}: a nota não abriu (existe como ${near}; o caminho é exato)` : `--note ${asked}: a nota não abriu (E_NOT_FOUND)`;
+}
+
+/** O avulso pedido por `--note //avulso/…` (spec #1141 A): só o que está na lista "Abertos pelo Finder" abre. */
+export function openedProblem(asked: string, list: Record<string, unknown>): string | null {
+  if (list.ok !== true) return `--note ${asked}: não deu para conferir (opened.list: ${String(list.code ?? "E_FAILED")})`;
+  const items = (list.value as { items?: { path?: string }[] } | undefined)?.items ?? [];
+  return items.some((i) => i.path === asked) ? null : `--note ${asked}: o avulso não está na lista (abra com \`cli open-url\` antes)`;
 }
 
 /** Espera as fontes e dois quadros: o print sai com o layout e o texto assentados. */

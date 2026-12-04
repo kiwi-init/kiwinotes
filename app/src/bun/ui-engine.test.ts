@@ -3,7 +3,8 @@
 
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { DEFAULT_APPEARANCE } from "../shared/appearance.ts";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { DEFAULT_MEETING_SETTINGS } from "../shared/meetings.ts";
 import { DEFAULT_SHORTCUTS } from "../shared/shortcuts.ts";
@@ -26,6 +27,7 @@ import { ENGINE_CONTRACT_GLOBAL } from "./appengine-devkit.ts";
 import { uiChannelFetch } from "./ui-channel-fetch.ts";
 import { type CapabilityDeps, uiCapabilities } from "./ui-capabilities.ts";
 import { fakeLoginItem } from "./login-item.ts";
+import { fakeMdSystem, mdDefault } from "./md-default.ts";
 import { revertWindow } from "./ui-appearance.ts";
 import {
   builtInFrom,
@@ -332,6 +334,29 @@ describe("contrato 1.0.0 (T1192)", () => {
     const caps = uiCapabilities({ ...f.deps, systemClock: () => ({ hour12: true, weekStart: 0 }) });
     expect(await directInvoke(caps, "app.clock", {})).toEqual({ ok: true, value: { hour12: true, weekStart: 0 } });
     expect(await directInvoke(caps, "app.clock", { x: 1 })).toMatchObject({ ok: false, code: "E_BAD_ARGS" });
+  });
+
+  test("app.mdDefault e app.setMdDefault: o app padrão de Markdown pelo falso; sem ele, unavailable (T1338, spec #1141 B)", async () => {
+    const f = fakeDeps();
+    const none = uiCapabilities(f.deps);
+    expect(await directInvoke(none, "app.mdDefault", {})).toEqual({ ok: true, value: { state: "unavailable", current: null } });
+    expect(await directInvoke(none, "app.setMdDefault", { on: true })).toEqual({ ok: true, value: { state: "unavailable", current: null } });
+    const dir = mkdtempSync(path.join(tmpdir(), "kn-md-caps-"));
+    try {
+      const sets: string[] = [];
+      const caps = uiCapabilities({ ...f.deps, mdDefault: Promise.resolve(mdDefault(fakeMdSystem({ onSet: (id) => sets.push(id) }), dir)) });
+      expect(await directInvoke(caps, "app.mdDefault", {})).toEqual({ ok: true, value: { state: "off", current: "Editor Exemplo" } });
+      expect(await directInvoke(caps, "app.setMdDefault", { on: true })).toEqual({ ok: true, value: { state: "on", current: null } });
+      expect(await directInvoke(caps, "app.setMdDefault", { on: false })).toEqual({ ok: true, value: { state: "off", current: "Editor Exemplo" } });
+      expect(sets).toEqual(["com.exemplo.kiwinotes", "com.exemplo.editor"]);
+      for (const bad of [{}, { on: "sim" }, { on: true, x: 1 }, null])
+        expect(await directInvoke(caps, "app.setMdDefault", bad)).toMatchObject({ ok: false, code: "E_BAD_ARGS" });
+      expect(await directInvoke(caps, "app.mdDefault", { x: 1 })).toMatchObject({ ok: false, code: "E_BAD_ARGS" });
+      const refuses = uiCapabilities({ ...f.deps, mdDefault: mdDefault(fakeMdSystem({ fail: true }), dir) });
+      expect(await directInvoke(refuses, "app.setMdDefault", { on: true })).toMatchObject({ ok: false, code: "E_MD_DEFAULT" });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("app.glass: o vidro do helper; sem ele (os testes, o headless), sem vidro (spec #33, T543)", async () => {

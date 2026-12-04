@@ -52,6 +52,7 @@ type ShortcutGroup = ShortcutDef["group"];
 export const SETTINGS_BLOCKS = [
   "language",
   "startup",
+  "mdDefault",
   "appearance",
   "appearanceText",
   "trayIcon",
@@ -95,8 +96,12 @@ const tab = (id: string, label: TextKey, blocks: readonly SettingsBlock[]): Topi
 
 export const TOPIC_TABS: Record<SettingsTopic, readonly TopicTab[]> = {
   // Os assuntos de um grupo só mostram a barra com uma aba, para a tela ser igual em todo lugar (T31766).
-  // O idioma do app e o "Abrir ao iniciar a sessão" (T36876).
-  general: [tab("language", "settings.tab.language", ["language"]), tab("startup", "settings.tab.startup", ["startup"])],
+  // O idioma do app, o "Abrir ao iniciar a sessão" (T36876) e o "Abrir .md no Kiwi Notes" (spec #1141 B, T1338).
+  general: [
+    tab("language", "settings.tab.language", ["language"]),
+    tab("startup", "settings.tab.startup", ["startup"]),
+    tab("files", "settings.tab.files", ["mdDefault"]),
+  ],
   // O modo e os temas; o tamanho do texto, a fonte e o movimento.
   appearance: [
     tab("theme", "settings.tab.theme", ["appearance"]),

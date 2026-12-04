@@ -129,7 +129,7 @@ try {
     if (step("off")) {
       await withHeadless(null, lang, browser, async (p, invoke, clicks) => {
         const names = await p.locator(".kn-prefs-topic[data-topic=general] .kn-prefs-tab").allTextContents();
-        assert.deepEqual(names, [tr("settings.tab.language"), tr("settings.tab.startup")], "as abas do Geral");
+        assert.deepEqual(names, [tr("settings.tab.language"), tr("settings.tab.startup"), tr("settings.tab.files")], "as abas do Geral");
         assert.deepEqual(await row(p), { section: tr("settings.loginItem.section"), label: tr("settings.loginItem.label"), hint: tr("settings.loginItem.hint"), checked: "false", disabled: false, button: null });
         await Bun.sleep(150);
         await p.screenshot({ path: join(out, `login-item-desligado-${lang}.png`) });
