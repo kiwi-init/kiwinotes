@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 
 import { type ReactNode } from "react";
 
-import { BUBBLE_ENTER_DELAY_MS, BUBBLE_ENTER_MS, BUBBLE_EXIT_MS, BUBBLE_FADE_MS, flipFrames, nextItems } from "./BubblePresence";
+import { BUBBLE_ENTER_DELAY_MS, BUBBLE_ENTER_MS, BUBBLE_EXIT_MS, BUBBLE_FADE_MS, flipFrames, flipStart, nextItems } from "./BubblePresence";
 
 /** Sem o id da instância (que só cresce), para comparar. */
 const plain = (items: { key: string; node: ReactNode; leaving: boolean }[]) => items.map(({ key, node, leaving }) => ({ key, node, leaving }));
@@ -60,5 +60,24 @@ describe("flipFrames", () => {
     expect(content[0]!.transform).toBe("scale(2, 0.5)");
     expect(content.at(-1)!.transform).toBe("scale(1, 1)");
     expect(shell.map((k) => k.offset)).toEqual([0, 0.25, 0.5, 0.75, 1]);
+  });
+});
+
+describe("flipStart (T1186)", () => {
+  test("sem FLIP andando, parte do layout de antes", () => {
+    expect(flipStart({ w: 100, h: 60 }, { x: 1, y: 1 }, { w: 200, h: 60 })).toEqual({ sx: 0.5, sy: 1 });
+  });
+
+  test("com um FLIP no começo, parte do que está na tela, e não do layout de antes", () => {
+    // O 1º pedaço: 101 → 215, e a mola mal saiu do lugar (a casca na tela tem 101). O 2º pedaço: 215 → 192.
+    const { sx } = flipStart({ w: 215, h: 62 }, { x: 101 / 215, y: 1 }, { w: 192, h: 62 });
+    // Na tela, a casca segue com 101: nada de salto para 215.
+    expect(Math.round(sx * 192)).toBe(101);
+  });
+
+  test("com a mola passando do ponto, parte do tamanho a mais que está na tela", () => {
+    const { sx, sy } = flipStart({ w: 200, h: 80 }, { x: 1.05, y: 0.9 }, { w: 210, h: 80 });
+    expect(sx * 210).toBeCloseTo(210, 5);
+    expect(sy * 80).toBeCloseTo(72, 5);
   });
 });

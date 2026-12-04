@@ -1,3 +1,4 @@
+import Combine
 import CoreAudio
 import Foundation
 import KiwiHelperCore
@@ -89,6 +90,8 @@ final class Helper {
     private var sttStatus = STTStatus()
     private var lastDownload: (percent: Int, phase: String) = (-1, "")
     private let frontApp = FrontApp()
+    /// The glass changes ("Reduce transparency"): the app passes it to the hub's bubbles (spec #33, T543).
+    private var glassChange: AnyCancellable?
     /// `debug.transcribe` exists only with `KIWI_DEBUG=1` (development; never in a release build's environment).
     private let debugCommands = ProcessInfo.processInfo.environment["KIWI_DEBUG"] == "1"
     /// `--headless` (T1739): for the agents' CLI. No hotkey tap, no overlay, no mic, no permission asks, and every
@@ -311,6 +314,8 @@ final class Helper {
             "permissionHelp": Permission.explanations(),
             "llm": llm.status,
             "headless": headless,
+            // The floating surfaces' glass (spec #33, T543): the hub's bubbles follow the same rule.
+            "glass": KiwiGlass.on,
         ])
         // Read only after `ready` is queued, so it is always the first line the app sees.
         connection.start()
@@ -341,6 +346,8 @@ final class Helper {
         prepareSTT()
         frontApp.onChange = { [weak self] app in self?.emit("app.active", app.fields) }
         frontApp.start()
+        // Only the change: `ready` already carried the value.
+        glassChange = KiwiGlass.shared.$on.dropFirst().removeDuplicates().sink { [weak self] on in self?.emit("glass", ["on": on]) }
     }
 
     /// `stt.status`, only when it changes. Main thread.

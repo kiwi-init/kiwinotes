@@ -160,6 +160,8 @@ export interface CapabilityDeps {
   systemLanguages?(): readonly string[];
   /** A hora e a semana do macOS (1.116.0, T34771). Sem isto (os testes), 24 h e a segunda. */
   systemClock?(): SystemClock;
+  /** O vidro do helper (1.124.0, spec #33). Sem isto (os testes, o headless), sem vidro. */
+  glass?(): boolean;
   /** O "hoje" do Calendário, `AAAA-MM-DD`. Sem isto (o app), o relógio; o headless fixa com `KIWI_TODAY` (T35893). */
   calendarToday?: CalendarToday;
   /**
@@ -1035,6 +1037,10 @@ export function uiCapabilities(deps: CapabilityDeps,
     "app.clock": (args) => {
       noArgs(args, "app.clock");
       return deps.systemClock?.() ?? DEFAULT_CLOCK;
+    },
+    "app.glass": (args) => {
+      noArgs(args, "app.glass");
+      return { on: deps.glass?.() === true };
     },
     // O item pode ainda estar carregando (a dylib, no app): as três esperam por ele.
     "app.loginItem": async (args) => {

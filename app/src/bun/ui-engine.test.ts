@@ -334,6 +334,17 @@ describe("contrato 1.0.0 (T1192)", () => {
     expect(await directInvoke(caps, "app.clock", { x: 1 })).toMatchObject({ ok: false, code: "E_BAD_ARGS" });
   });
 
+  test("app.glass: o vidro do helper; sem ele (os testes, o headless), sem vidro (spec #33, T543)", async () => {
+    const f = fakeDeps();
+    expect(await directInvoke(uiCapabilities(f.deps), "app.glass", {})).toEqual({ ok: true, value: { on: false } });
+    let on = true;
+    const caps = uiCapabilities({ ...f.deps, glass: () => on });
+    expect(await directInvoke(caps, "app.glass", {})).toEqual({ ok: true, value: { on: true } });
+    on = false;
+    expect(await directInvoke(caps, "app.glass", {})).toEqual({ ok: true, value: { on: false } });
+    expect(await directInvoke(caps, "app.glass", { x: 1 })).toMatchObject({ ok: false, code: "E_BAD_ARGS" });
+  });
+
   test("app.loginItem e app.setLoginItem: o item de início pelo falso; sem ele, unavailable (T36876, issue #3)", async () => {
     const f = fakeDeps();
     // Sem o item (os testes de antes), nada a ligar, e ligar não faz nada.

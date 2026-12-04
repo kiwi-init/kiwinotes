@@ -536,6 +536,32 @@
 .kn-memory-actions { display: flex; gap: 4px; justify-content: flex-end; }
 /* O aviso da memória (revisão do T12771): [Abrir a memória] na frente e o Ok em texto, como no balão da proposta. */
 .kn-memory-actions[data-warn="true"] { justify-content: flex-start; align-items: center; }
+
+/* O vidro dos balões (spec #33, parte D, T543; a folha 2 da proposta, #514): com o `data-glass` do hub (o helper diz
+   que o vidro vale: macOS 26, sem "Reduzir transparência"), a resposta, a proposta, a memória, a rotina, o aviso e o erro
+   ficam num vidro de CSS, com o contorno fino na cor do Kiwi. O conteúdo é o mesmo; só as cores seguem o tema do app (o
+   balão de hoje é sempre escuro, harry #14908). Sem o `data-glass`, o balão de hoje. */
+.kn-hub[data-glass="true"] :is(.kn-bubble-shell, .kn-bubble-big) {
+  /* Os tokens do tema do app, no lugar dos do escuro de `bubble.css`. */
+  --bg: inherit; --surface: inherit; --surface-2: inherit; --border: inherit;
+  --text: inherit; --text-2: inherit; --text-3: inherit;
+  --accent: inherit; --accent-text: inherit; --danger: inherit; --on-accent: inherit;
+  --ink: inherit; --ink-2: inherit; --line: inherit; --line-2: inherit; --line-3: inherit;
+  --float: inherit; --float-2: inherit; --float-3: inherit; --float-highlight: inherit; --shadow-float: inherit;
+  --kn-bubble-ink: var(--text);
+  --kn-glass-tint: color-mix(in srgb, var(--bg) 62%, transparent);
+  color-scheme: inherit;
+  border: 1.5px solid color-mix(in srgb, var(--kn-bubble-accent) 85%, transparent);
+  background: var(--kn-glass-tint);
+  -webkit-backdrop-filter: blur(22px) saturate(1.8);
+  backdrop-filter: blur(22px) saturate(1.8);
+  color: var(--text);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 45%, transparent), 0 6px 22px rgb(0 0 0 / 0.16);
+}
+/* O rabo no mesmo vidro: o tint, o traço do contorno e sem a sombra dura de 4 px. */
+.kn-hub[data-glass="true"] .kn-bubble-tail .kn-tail-shadow { display: none; }
+.kn-hub[data-glass="true"] .kn-bubble-tail .kn-tail-fill { fill: color-mix(in srgb, var(--bg) 78%, transparent); }
+.kn-hub[data-glass="true"] .kn-bubble-tail .kn-tail-line { stroke-width: 1.5; }
 .kn-memory-actions[data-warn="true"] .kn-button[data-role="dismiss"] { padding: 0 var(--space-1, 4px); border-color: transparent; background: none; box-shadow: none; color: var(--text-2); }
 .kn-memory-actions[data-warn="true"] .kn-button[data-role="dismiss"]:hover { color: var(--text); background: none; }
 

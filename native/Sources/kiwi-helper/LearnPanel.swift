@@ -142,14 +142,19 @@ struct LearnView: View {
     /// Transparent room under the card for its shadow.
     static let bottom: CGFloat = 14
 
+    /// The card's corner on the glass (harry #513): a little rounder than today's 14, like the panels of macOS 26.
+    static let glassRadius: CGFloat = 18
+
     @ObservedObject var state: LearnViewState
+    /// Spec #33 (T538): the liquid glass on macOS 26 (`KiwiGlass`); off, the card is exactly today's.
+    @ObservedObject var glass = KiwiGlass.shared
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack {
             Spacer(minLength: 0)
-            card
+            surface
                 .background(GeometryReader { g in
                     Color.clear.preference(key: LearnCardFrameKey.self, value: g.frame(in: .named("learn")))
                 })
@@ -162,6 +167,53 @@ struct LearnView: View {
         .frame(width: Self.panelSize.width, height: Self.panelSize.height)
         .coordinateSpace(name: "learn")
         .onPreferenceChange(LearnCardFrameKey.self) { state.cardFrame = $0 }
+    }
+
+    @ViewBuilder
+    private var surface: some View {
+        if glass.on, #available(macOS 26, *) {
+            glassCard
+        } else {
+            card
+        }
+    }
+
+    /// The card on the glass (harry #513, scene 3): the same icon, texts and buttons, on the `regular` glass, which follows
+    /// the Mac's theme. The texts take the system's colors (they read on the 4 backgrounds of the proposal), and the glass
+    /// draws its own edge and shadow.
+    @available(macOS 26, *)
+    private var glassCard: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "character.book.closed")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(MeetingStyle.accent(scheme))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(LearnText.title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.primary)
+                Text(LearnText.swap(state.offer))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: 220, alignment: .leading)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 20)
+            MeetingButton(label: LearnText.notNow, fill: Color.primary.opacity(0.1), text: .primary) {
+                state.onAnswer(.notNow)
+            }
+            MeetingButton(label: LearnText.add, fill: MeetingStyle.accent(scheme), text: MeetingStyle.onAccent(scheme)) {
+                state.onAnswer(.add)
+            }
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 10)
+        .frame(height: 56)
+        .fixedSize()
+        .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: Self.glassRadius, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(LearnText.title) \(LearnText.swap(state.offer))")
     }
 
     private var card: some View {
