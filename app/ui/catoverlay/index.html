@@ -65,15 +65,11 @@
       }
       .kn-x:hover { background: var(--accent-soft); }
       .kn-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-      /* O × em cima da cabeça do gato, à direita: só com o mouse sobre ele (o helper diz, `set({catHover})`). */
-      #cat-close {
-        position: absolute; top: 15%; right: 10%; z-index: 2; width: 26px; height: 26px; border: 2px solid var(--text);
-        background: var(--surface); box-shadow: 2px 2px 0 var(--text); opacity: 0; pointer-events: none;
-        transition: opacity var(--fast, 140ms) var(--ease, ease);
-      }
-      body[data-cat-hover="true"] #cat-close { opacity: 1; pointer-events: auto; }
+      /* O clique no gato o fecha (spec #1942, harry #3014, T3020): o × da cabeça saiu. Só com o mouse sobre ele o helper
+         deixa o clique chegar aqui (`set({catHover})`). */
+      body[data-cat-hover="true"] #cat { cursor: pointer; }
       /* A marca (spec #32534): um ponto na cor de destaque, no ombro do gato, enquanto há balão que a pessoa não viu.
-         Some com o mouse no gato, quando o balão aparece e o × da cabeça toma o lugar. */
+         Some com o mouse no gato e quando o balão aparece. */
       #cat-mark {
         /* Encostada no Kiwi (T33053, #33052): o centro na quina de cima à direita do corpo, o `CAT_BODY` (x1 0,74, y0 0,44) do
            quadro do gato, metade dentro e metade fora da silhueta, com um anel da cor do fundo. */
@@ -155,7 +151,7 @@
       <!-- O que o VoiceOver lê: a resposta inteira e a pergunta, não o resumo cortado (revisão do #526). -->
       <div id="bubble-sr" class="kn-sr" role="status" aria-live="polite"></div>
     </div>
-    <div id="cat"><button id="cat-close" class="kn-x" type="button" aria-label="Fechar o Kiwi">×</button><span id="cat-mark" aria-hidden="true"></span><div id="root"></div></div>
+    <div id="cat" role="button" aria-label="Fechar o Kiwi"><span id="cat-mark" aria-hidden="true"></span><div id="root"></div></div>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

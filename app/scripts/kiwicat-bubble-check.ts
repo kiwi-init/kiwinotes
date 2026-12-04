@@ -235,7 +235,7 @@ try {
     const { ctx, p, width, height } = await openPage("escala=1.00&lado=right&balao=acima", theme, 360);
     await p.evaluate((t) => (window as any).kiwiOverlay.set({ estado: "pronto", visible: true, bubbleHover: true, sala: 360, bubble: { text: t, error: false } }), LONG);
     await settle(p);
-    // A pergunta com o balão fechado, e o × da cabeça com o mouse sobre o gato.
+    // A pergunta com o balão fechado, e o mouse sobre o gato: sem o × da cabeça (T3020), o gato pega o clique.
     await p.evaluate((t) => (window as any).kiwiOverlay.set({ bubble: { text: t, error: false, ask: true }, catHover: true }), LONG);
     await settle(p);
     let s = await stats(p);
@@ -243,12 +243,13 @@ try {
     assert.equal(s.catHover, true);
     assert.equal(await p.isVisible("#bubble-ask"), true);
     assert.equal(await p.textContent("#bubble-ask"), "Precisa de mais alguma coisa?");
-    assert.equal(await p.evaluate(() => getComputedStyle(document.getElementById("cat-close")!).opacity), "1");
+    assert.equal(await p.evaluate(() => document.getElementById("cat-close")), null, "o × da cabeça saiu (harry #3014)");
+    assert.equal(await p.evaluate(() => getComputedStyle(document.getElementById("cat")!).cursor), "pointer");
     let last = (await posts(p)).at(-1)!;
-    assert.ok((last as any).close, `o helper sabe onde está o × da cabeça: ${JSON.stringify(last)}`);
+    assert.equal((last as any).close, undefined, `a página não manda mais o lugar de um ×: ${JSON.stringify(last)}`);
     const b = await bubbleBox(p);
     assert.ok(b.y >= 0 && b.bottom <= height, `com a pergunta, o balão fechado fica na janela: ${JSON.stringify(b)}`);
-    await shot(p, `4-pergunta-${theme}.png`, `Sem interação (${tema}): a pergunta e, com o mouse no gato, o ×`, width, height);
+    await shot(p, `4-pergunta-${theme}.png`, `Sem interação (${tema}): a pergunta, com o mouse no gato e sem o ×`, width, height);
     // O VoiceOver lê a resposta inteira e a pergunta, não o resumo cortado (revisão do #526).
     const sr = await p.textContent("#bubble-sr");
     assert.equal(sr, `${LONG} Precisa de mais alguma coisa?`);
@@ -274,7 +275,25 @@ try {
     await p.click("#bubble-close");
     last = (await posts(p)).at(-1)!;
     assert.deepEqual(last, { closed: true });
-    report.checks.push(`(${theme}) the question appears under the answer without closing 'Ver mais' or moving the text; the head × shows on hover and reports its rect; scrolling sends touch; the bubble × sends closed; VoiceOver gets the whole answer and the question`);
+    // O clique no gato (T3020, lead #3126): sem o mouse sobre ele, nada (no app, o clique nem chega: passa ao app de
+    // trás); com o mouse sobre ele, fecha, com balão ou sem.
+    await p.evaluate(() => (window as any).kiwiOverlay.set({ catHover: false }));
+    let n = (await posts(p)).length;
+    await p.dispatchEvent("#cat", "click");
+    assert.equal((await posts(p)).slice(n).some((m: any) => m.closed), false, "sem o mouse no gato, o clique não fecha");
+    await p.evaluate(() => (window as any).kiwiOverlay.set({ catHover: true }));
+    n = (await posts(p)).length;
+    await p.dispatchEvent("#cat", "click");
+    assert.ok((await posts(p)).slice(n).some((m: any) => m.closed === true), "com o mouse no gato, o clique fecha");
+    await p.evaluate(() => (window as any).kiwiOverlay.set({ bubble: null }));
+    n = (await posts(p)).length;
+    await p.dispatchEvent("#cat", "click");
+    assert.ok((await posts(p)).slice(n).some((m: any) => m.closed === true), "sem balão, o clique no gato também fecha");
+    n = (await posts(p)).length;
+    await p.evaluate(() => (window as any).kiwiOverlay.escape());
+    assert.ok((await posts(p)).slice(n).some((m: any) => m.closed === true), "sem balão, o Esc com o mouse no gato fecha");
+    await p.evaluate(() => (window as any).kiwiOverlay.set({ catHover: false }));
+    report.checks.push(`(${theme}) the question appears under the answer without closing 'Ver mais' or moving the text; no head ×, the cat takes the click on hover and closes, with or without a bubble, and Esc too; scrolling sends touch; the bubble × sends closed; VoiceOver gets the whole answer and the question`);
     await ctx.close();
   }
 
@@ -438,7 +457,7 @@ try {
       "the earlier talks about the name, so you get to the meeting with the options and what each person thought.";
     const { ctx, p, width, height } = await openPage("escala=1.00&lado=right&balao=acima&lang=en", "dark", 360);
     assert.equal(await p.evaluate(() => document.documentElement.lang), "en");
-    assert.equal(await p.getAttribute("#cat-close", "aria-label"), "Close Kiwi");
+    assert.equal(await p.getAttribute("#cat", "aria-label"), "Close Kiwi");
     assert.equal(await p.getAttribute("#bubble-close", "aria-label"), "Close");
     await p.evaluate((t) => (window as any).kiwiOverlay.set({ estado: "pronto", visible: true, bubbleHover: true, sala: 360, bubble: { text: t, error: false, ask: true }, catHover: true }), EN);
     await settle(p);
@@ -462,7 +481,7 @@ try {
     assert.equal(s.bubble.text, EN);
     assert.equal(await p.textContent("#bubble-more"), "Ver menos");
     assert.equal(await p.textContent("#bubble-ask"), "Precisa de mais alguma coisa?");
-    assert.equal(await p.getAttribute("#cat-close", "aria-label"), "Fechar o Kiwi");
+    assert.equal(await p.getAttribute("#cat", "aria-label"), "Fechar o Kiwi");
     assert.equal(await p.evaluate(() => document.documentElement.lang), "pt-BR");
     // Uma língua que não é do app fica em português, e nada quebra.
     await p.evaluate(() => (window as any).kiwiOverlay.set({ lang: "fr" }));

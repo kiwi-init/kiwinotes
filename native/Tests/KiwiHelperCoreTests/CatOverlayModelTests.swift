@@ -220,12 +220,13 @@ final class CatOverlayModelTests: XCTestCase {
         XCTAssertNil(CatOverlayBubble.rect(["x": Double.nan, "y": 0, "w": 10, "h": 10]))
     }
 
-    /// Spec #32534 (#32777): o Esc só é engolido com um balão à vista e o mouse no gato ou nele.
-    func testTheEscapeIsTakenOnlyWithABubbleAndTheMouseOnIt() {
+    /// Spec #32534 (#32777) e T3020: o Esc é engolido com o mouse no gato (fecha o balão, ou o gato sozinho) ou no balão.
+    func testTheEscapeIsTakenWithTheMouseOnTheCatOrOnTheBubble() {
         XCTAssertTrue(CatOverlayBubble.escapeArmed(bubbleShown: true, catHover: true, overBubble: false))
         XCTAssertTrue(CatOverlayBubble.escapeArmed(bubbleShown: true, catHover: false, overBubble: true))
         XCTAssertFalse(CatOverlayBubble.escapeArmed(bubbleShown: true, catHover: false, overBubble: false), "o mouse longe")
-        XCTAssertFalse(CatOverlayBubble.escapeArmed(bubbleShown: false, catHover: true, overBubble: false), "nada para fechar")
+        XCTAssertTrue(CatOverlayBubble.escapeArmed(bubbleShown: false, catHover: true, overBubble: false), "o gato sozinho sai pelo Esc")
+        XCTAssertFalse(CatOverlayBubble.escapeArmed(bubbleShown: false, catHover: false, overBubble: false), "sem o mouse, a tecla passa")
     }
 
     /// Spec #32534 (Cena 3): o mouse no Kiwi com o balão à vista segura o relógio, como o mouse no balão.
@@ -246,16 +247,16 @@ final class CatOverlayModelTests: XCTestCase {
         XCTAssertFalse(CatOverlayBubble.clickedOutside(open: true, pressed: false, wasPressed: true, overBubble: false), "o botão subindo")
     }
 
-    /// Spec #13380: o × da cabeça aparece com o mouse sobre o gato e continua enquanto ele vai até o ×.
-    func testTheHeadCloseShowsOverTheCatAndStaysOnTheWayToIt() {
-        let panel = CGRect(x: 100, y: 100, width: 300, height: 600)
+    /// T3020 (harry #3014, lead #3126): sem o × da cabeça. Com o mouse no gato, ele pega o clique (e o clique o fecha);
+    /// fora do gato e do balão, o clique passa ao app de trás, como hoje.
+    func testTheCatTakesTheClickOnlyUnderTheMouse() {
         let cat = CGRect(x: 154, y: 100, width: 192, height: 240)
-        // O × na página: 250 pt da esquerda, 370 do topo, 26 × 26; na tela, x 350–376, y 304–330 (700 − 396).
-        let close = CGRect(x: 250, y: 370, width: 26, height: 26)
-        XCTAssertTrue(CatOverlayBubble.catHover(panel: panel, cat: cat, close: nil, showing: false, mouse: CGPoint(x: 250, y: 200)))
-        XCTAssertFalse(CatOverlayBubble.catHover(panel: panel, cat: cat, close: nil, showing: false, mouse: CGPoint(x: 250, y: 500)), "o espaço do balão")
-        XCTAssertTrue(CatOverlayBubble.catHover(panel: panel, cat: cat, close: close, showing: true, mouse: CGPoint(x: 360, y: 315)), "em cima do ×, fora do gato")
-        XCTAssertFalse(CatOverlayBubble.catHover(panel: panel, cat: cat, close: close, showing: false, mouse: CGPoint(x: 360, y: 315)), "o × escondido não segura")
+        let onCat = CGPoint(x: 250, y: 200), away = CGPoint(x: 250, y: 500)
+        XCTAssertTrue(CatOverlayBubble.catHover(cat: cat, mouse: onCat))
+        XCTAssertFalse(CatOverlayBubble.catHover(cat: cat, mouse: away), "o espaço do balão")
+        XCTAssertTrue(CatOverlayBubble.takesClick(overBubble: false, catHover: CatOverlayBubble.catHover(cat: cat, mouse: onCat)), "no gato, o clique é dele")
+        XCTAssertFalse(CatOverlayBubble.takesClick(overBubble: false, catHover: CatOverlayBubble.catHover(cat: cat, mouse: away)), "fora, o clique passa")
+        XCTAssertTrue(CatOverlayBubble.takesClick(overBubble: true, catHover: false), "no balão, como hoje")
     }
 
     func testTheBubbleCarriesTheQuestion() throws {

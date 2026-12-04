@@ -74,7 +74,6 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
     private var bubbleRect: CGRect?
     private var bubbleOpen = false
     /// O × da cabeça na página (spec #13380), quando aparece, e o mouse sobre o gato.
-    private var closeRect: CGRect?
     private var catHover = false
     /// Onde está o ponteiro. A sondagem da ilha (T2441) o simula, fora da tela.
     var pointer: () -> CGPoint = { NSEvent.mouseLocation }
@@ -327,7 +326,7 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
         let largura = Int(p.openShellWidth(in: frame))
         script("window.kiwiOverlay?.set({estado: '\(Self.safe(estado))', visible: true, sala: \(sala), largura: \(largura), bubble: \(bubble)})")
         if !panel.isVisible { panel.orderFrontRegardless() }
-        // O mouse sobre o gato mostra o × da cabeça, e só o balão e os × pegam o clique (spec #13378, #13380).
+        // Só o balão e o gato pegam o clique, com o mouse em cima (spec #13378; o clique no gato fecha, T3020).
         trackMouse(true)
         if slide {
             move(panel, to: frame, alpha: 1, ms: Self.slideInMs, timing: CAMediaTimingFunction(controlPoints: 0.2, 1.3, 0.4, 1))
@@ -377,12 +376,11 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
 
     // MARK: - o balão pega o clique (spec #13378)
 
-    /// A página mediu o balão (`rect` nil é sem balão) e o × da cabeça. Com o gato na tela, a janela acompanha o mouse
-    /// para pegar o clique só em cima deles (como o `LearnPanel`, #504).
-    fileprivate func pageBubble(rect: CGRect?, open: Bool, close: CGRect?) {
+    /// A página mediu o balão (`rect` nil é sem balão). Com o gato na tela, a janela acompanha o mouse para pegar o
+    /// clique só em cima do balão e do gato (como o `LearnPanel`, #504).
+    fileprivate func pageBubble(rect: CGRect?, open: Bool) {
         bubbleRect = rect
         bubbleOpen = rect != nil && open
-        closeRect = close
         updateMouse()
     }
 
@@ -429,7 +427,6 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
         glass?.page(nil)
         bubbleRect = nil
         bubbleOpen = false
-        closeRect = nil
         held = false
         bubbleHover = false
         mouseWasDown = false
@@ -461,10 +458,9 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
             return
         }
         let mouse = pointer()
-        let hover = CatOverlayBubble.catHover(panel: panel.frame, cat: active.catRect(in: panel.frame), close: closeRect, showing: catHover, mouse: mouse)
+        let hover = CatOverlayBubble.catHover(cat: active.catRect(in: panel.frame), mouse: mouse)
         if hover != catHover {
             catHover = hover
-            if !hover { closeRect = nil }
             script("window.kiwiOverlay?.set({catHover: \(hover)})")
         }
         let overBubble = CatOverlayBubble.takesClick(panel: panel.frame, rect: bubbleRect, mouse: mouse)
@@ -479,7 +475,7 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
             script("window.kiwiOverlay?.collapse()")
         }
         mouseWasDown = down
-        let take = overBubble || (catHover && CatOverlayBubble.takesClick(panel: panel.frame, rect: closeRect, mouse: mouse))
+        let take = CatOverlayBubble.takesClick(overBubble: overBubble, catHover: catHover)
         if panel.ignoresMouseEvents == take { panel.ignoresMouseEvents = !take }
         setHeld(CatOverlayBubble.holds(open: bubbleOpen, overBubble: overBubble, catHover: catHover, bubbleShown: bubbleRect != nil))
     }
@@ -686,8 +682,7 @@ final class CatPageMessages: NSObject, WKScriptMessageHandler {
         }
         let rect = CatOverlayBubble.rect(body?["bubble"])
         let open = body?["open"] as? Bool ?? false
-        let close = CatOverlayBubble.rect(body?["close"])
-        MainActor.assumeIsolated { overlay?.pageBubble(rect: rect, open: open, close: close) }
+        MainActor.assumeIsolated { overlay?.pageBubble(rect: rect, open: open) }
     }
 }
 

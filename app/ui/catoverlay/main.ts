@@ -90,7 +90,7 @@ const bubbleEl = document.getElementById("bubble")!;
 const bubbleText = document.getElementById("bubble-text")!;
 const moreButton = document.getElementById("bubble-more") as HTMLButtonElement;
 const bubbleSr = document.getElementById("bubble-sr")!;
-const catClose = document.getElementById("cat-close") as HTMLButtonElement;
+const catEl = document.getElementById("cat")!;
 const bubbleAskEl = document.getElementById("bubble-ask")!;
 const bubbleClose = document.getElementById("bubble-close")!;
 const bubbleHeard = document.getElementById("bubble-heard")!;
@@ -98,13 +98,13 @@ const stopButton = document.getElementById("bubble-stop") as HTMLButtonElement;
 const webButton = document.getElementById("bubble-web") as HTMLButtonElement;
 const webOnEl = document.getElementById("bubble-web-on")!;
 
-/** Os textos fixos na língua de agora: o "Ver mais"/"Ver menos", a pergunta, os dois × e o `lang` do documento. */
+/** Os textos fixos na língua de agora: o "Ver mais"/"Ver menos", a pergunta, o ×, o gato e o `lang` do documento. */
 function paintTexts() {
   document.documentElement.lang = stats.lang === "en" ? "en" : "pt-BR";
   moreButton.textContent = t(stats.bubbleOpen ? "catOverlay.less" : "catOverlay.more");
   bubbleAskEl.textContent = t("catOverlay.ask");
   bubbleClose.setAttribute("aria-label", t("catOverlay.closeBubble"));
-  catClose.setAttribute("aria-label", t("catOverlay.closeCat"));
+  catEl.setAttribute("aria-label", t("catOverlay.closeCat"));
   stopButton.textContent = t("catOverlay.stop");
   webButton.textContent = t("catOverlay.webOn");
   webOnEl.textContent = t("catOverlay.webTurnedOn");
@@ -112,7 +112,7 @@ function paintTexts() {
 }
 paintTexts();
 type KiwiCatMessage = {
-  bubble?: unknown; open?: boolean; close?: unknown; touch?: true; closed?: true; link?: string; openPath?: string; glass?: GlassShape | null; webOn?: true; ready?: true;
+  bubble?: unknown; open?: boolean; touch?: true; closed?: true; link?: string; openPath?: string; glass?: GlassShape | null; webOn?: true; ready?: true;
 };
 const post = (m: KiwiCatMessage) =>
   (window as { webkit?: { messageHandlers?: { kiwiCat?: { postMessage(m: unknown): void } } } }).webkit?.messageHandlers?.kiwiCat?.postMessage(m);
@@ -128,8 +128,7 @@ const rectOf = (el: Element) => {
 function report() {
   // Escondido (spec #32534), o balão não pega o clique: o lugar dele vai como nenhum, e o clique passa ao app de trás.
   const on = stats.bubble !== null && stats.peek;
-  // O × da cabeça (spec #13380) também pega o clique, quando aparece.
-  const m: KiwiCatMessage = { bubble: on ? rectOf(bubbleEl) : null, open: on && stats.bubbleOpen, close: stats.catHover ? rectOf(catClose) : null };
+  const m: KiwiCatMessage = { bubble: on ? rectOf(bubbleEl) : null, open: on && stats.bubbleOpen };
   // A forma do vidro (spec #33, T543), só quando mudou: a casca de verdade, com o deslize da entrada e a altura da mola.
   if (stats.glass) {
     const shape = on ? shellShape() : null;
@@ -190,15 +189,24 @@ bubbleText.addEventListener("click", (e) => {
   post({ link: a.dataset.href });
 });
 /**
- * O × do balão e o da cabeça: o gato sai na hora. Com o pedido em andamento, eles e o [Parar] (T33177) cancelam: quem
- * decide é o main (o `catOverlay.close`).
+ * O × do balão: o gato sai na hora. Com o pedido em andamento, ele e o [Parar] (T33177) cancelam: quem decide é o main
+ * (o `catOverlay.close`).
  */
-for (const x of [bubbleClose, catClose, stopButton]) {
+for (const x of [bubbleClose, stopButton]) {
   x.addEventListener("click", (e) => {
     e.stopPropagation();
     post({ closed: true });
   });
 }
+/**
+ * O clique no gato o fecha, com balão ou sem (T3020, harry #3014, lead #3126), no lugar do × da cabeça. O helper só
+ * deixa o clique chegar com o mouse sobre o gato; fora dele, o clique passa ao app de trás.
+ */
+catEl.addEventListener("click", (e) => {
+  if (!stats.catHover) return;
+  e.stopPropagation();
+  post({ closed: true });
+});
 /** O [Ligar a pesquisa na web] (spec #104, T235): quem liga é o main (o `catOverlay.webOn`), que troca o botão pela frase. */
 webButton.addEventListener("click", (e) => {
   e.stopPropagation();
@@ -487,7 +495,7 @@ const api = {
       paintTexts();
       setAsk(stats.bubbleAsk);
     }
-    // O mouse sobre o gato (spec #13380): o × da cabeça aparece, e o helper passa a deixar o clique nele.
+    // O mouse sobre o gato: o helper passa a deixar o clique nele, e o clique o fecha (T3020).
     if (typeof input.catHover === "boolean" && input.catHover !== stats.catHover) {
       stats.catHover = input.catHover;
       document.body.dataset.catHover = String(input.catHover);
@@ -584,10 +592,14 @@ const api = {
   collapse() {
     if (stats.bubbleOpen) setOpen(false, true);
   },
-  /** O Esc com o mouse no gato ou no balão (spec #32534, #32777): fecha o "Ver mais"; fechado, o balão, como o × dele. */
+  /**
+   * O Esc com o mouse no gato ou no balão (spec #32534, #32777): fecha o "Ver mais"; fechado, o balão, como o × dele.
+   * Sem balão, com o mouse no gato, o gato sai (T3020, lead #3124).
+   */
   escape() {
     if (stats.bubbleOpen) setOpen(false, true);
     else if (stats.bubble && stats.peek) post({ closed: true });
+    else if (stats.catHover) post({ closed: true });
   },
   async dispose() {
     stats.visible = false;
