@@ -91,5 +91,5 @@ try {
   rmSync(tmp, { recursive: true, force: true });
   rmSync(marked, { force: true });
 }
-console.log(failed ? "FALHOU: o balão abriu sem o vidro" : "ok");
+console.log(failed ? "FALHOU: a 1ª abertura perdeu o vidro, a língua ou a cor" : "ok");
 process.exit(failed ? 1 : 0);
