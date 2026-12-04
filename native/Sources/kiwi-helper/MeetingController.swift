@@ -77,6 +77,8 @@ final class MeetingController {
 
     /// The app's `meeting.pauseMine`/`resumeMine`: kept in the detector, so the mute doesn't undo the person's pause.
     func minePausedByApp(_ paused: Bool) { run(detector.setMinePaused(paused)) }
+    /// Só o áudio do Mac (a ilha, T2439): o mic fica fechado até o fim da gravação.
+    func macAudioOnly() { run(detector.macAudioOnly()) }
 
     /// The dictation pill came up or left: the meeting panel steps aside meanwhile.
     func setDictating(_ on: Bool) { panel.setDictating(on) }

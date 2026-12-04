@@ -12,6 +12,8 @@ public final class MeetingCapture {
     public let root: URL
     public private(set) var session: String?
     public private(set) var minePaused = false
+    /// Uma gravação só do áudio do Mac (`mine: false`): o mic não abre até ela acabar, nem por um `resumeMine`.
+    public private(set) var macAudioOnly = false
     public var onChunk: ((MeetingChunk) -> Void)?
     /// Live ASR/diarization input, after the same packet has been durably spooled.
     public var onSamples: ((MeetingChannel, Int, [Float]) -> Void)?
@@ -40,13 +42,14 @@ public final class MeetingCapture {
     }
 
     /// `mine: false`: só o áudio do Mac (a ilha, spec #1957, T2439). O mic da pessoa nem abre: a gravação começa com o canal
-    /// "você" pausado, e só um `resumeMine` o abriria.
+    /// "você" pausado, e fica assim até o fim (o `resumeMine` recusa).
     @discardableResult
     public func start(chunkDuration: Double, mine withMine: Bool = true) throws -> String {
         guard session == nil else { throw MeetingFailure.alreadyRecording }
         let spool = try MeetingBuffer(root: root, chunkDuration: chunkDuration)
         session = spool.session
         minePaused = !withMine
+        macAudioOnly = !withMine
         queue.sync {
             buffer = spool
             nextFrame = [:]
@@ -84,6 +87,7 @@ public final class MeetingCapture {
         }
         session = nil
         minePaused = false
+        macAudioOnly = false
         chunks.forEach { onChunk?($0) }
     }
 
@@ -97,6 +101,8 @@ public final class MeetingCapture {
 
     public func resumeMine() throws {
         guard session != nil else { throw MeetingFailure.notRecording }
+        // Só o áudio do Mac (revisão do T2439, #2569): quem pediu só o Mac não ganha o mic sem ver.
+        guard !macAudioOnly else { throw MeetingFailure.macAudioOnly }
         guard minePaused else { return }
         let token = generation
         let mineToken = queue.sync { () -> Int in mineGeneration += 1; return mineGeneration }

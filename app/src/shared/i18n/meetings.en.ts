@@ -35,6 +35,7 @@ export const enMeetings: { readonly [K in keyof typeof ptMeetings]: Entry } = {
   "meetings.live.title": "Recording",
   "meetings.live.titleApp": "Recording · {app}",
   "meetings.live.minePaused": "your mic is paused",
+  "meetings.live.macAudioOnly": "only the Mac's audio, without your mic",
   "meetings.live.silent": "We can't hear the meeting audio. Check Screen & System Audio Recording in System Settings › Privacy & Security.",
   "meetings.live.noTranscription": "Transcription didn't start. The audio is kept and transcribed later.",
   "meetings.live.noteRecreated": "This meeting's note was deleted or changed. The transcript continues in a new note, in {folder}.",

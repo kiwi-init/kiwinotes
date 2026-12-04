@@ -306,7 +306,7 @@ export function LiveCard({ live }: { live: Extract<MeetingLive, { recording: tru
         <div className="kn-meet-live-title">{live.app ? t("meetings.live.titleApp", { app: live.app }) : t("meetings.live.title")}</div>
         <div className="kn-meet-live-hint">
           <span className="kn-meet-clock">{elapsed}</span>
-          {live.minePaused ? <span> · {t("meetings.live.minePaused")}</span> : null}
+          {live.macAudioOnly ? <span> · {t("meetings.live.macAudioOnly")}</span> : live.minePaused ? <span> · {t("meetings.live.minePaused")}</span> : null}
         </div>
         {live.warning === "system_audio_silent" ? (
           <div className="kn-meet-live-error">{t("meetings.live.silent")}</div>
@@ -317,13 +317,15 @@ export function LiveCard({ live }: { live: Extract<MeetingLive, { recording: tru
         ) : null}
         {error ? <div className="kn-meet-live-error">{error}</div> : null}
       </div>
-      <Button
-        disabled={busy}
-        aria-pressed={live.minePaused}
-        onClick={() => act(() => api.meetings.pauseMine(!live.minePaused), t("meetings.live.pauseFailed"))}
-      >
-        {live.minePaused ? t("meetings.live.resumeMine") : t("meetings.live.pauseMine")}
-      </Button>
+      {live.macAudioOnly ? null : (
+        <Button
+          disabled={busy}
+          aria-pressed={live.minePaused}
+          onClick={() => act(() => api.meetings.pauseMine(!live.minePaused), t("meetings.live.pauseFailed"))}
+        >
+          {live.minePaused ? t("meetings.live.resumeMine") : t("meetings.live.pauseMine")}
+        </Button>
+      )}
       <Button variant="primary" disabled={busy} onClick={() => act(() => api.meetings.stop(), t("meetings.live.stopFailed"))}>
         {t("meetings.live.stop")}
       </Button>

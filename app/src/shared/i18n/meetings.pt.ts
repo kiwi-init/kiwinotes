@@ -37,6 +37,7 @@ export const ptMeetings = {
   "meetings.live.title": "Gravando",
   "meetings.live.titleApp": "Gravando · {app}",
   "meetings.live.minePaused": "seu mic está pausado",
+  "meetings.live.macAudioOnly": "só o áudio do Mac, sem o seu mic",
   "meetings.live.silent": "Não estamos ouvindo o áudio da reunião. Confira a Gravação de áudio do sistema em Ajustes do Sistema › Privacidade.",
   "meetings.live.noTranscription": "A transcrição não subiu. O áudio fica guardado e é transcrito depois.",
   "meetings.live.noteRecreated": "A nota desta reunião foi apagada ou mudada. A transcrição segue numa nota nova, em {folder}.",

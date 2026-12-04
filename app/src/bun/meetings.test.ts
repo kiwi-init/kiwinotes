@@ -107,6 +107,18 @@ test("o estado ao vivo segue os eventos do helper", () => {
   expect(nextLive(NOT_RECORDING, { type: "meeting.minePaused", paused: true }, at)).toEqual(NOT_RECORDING);
 });
 
+test("só o áudio do Mac (a ilha, revisão do T2439): começa com o mic pausado, e nenhum evento o volta", () => {
+  const at = new Date("2026-11-05T17:32:00.000Z");
+  let live = nextLive(NOT_RECORDING, { type: "meeting.started", session: "s2", mine: false }, at);
+  expect(live).toEqual({ recording: true, session: "s2", app: null, since: at.toISOString(), minePaused: true, macAudioOnly: true });
+  live = nextLive(live, { type: "meeting.minePaused", paused: false }, at);
+  expect(live).toMatchObject({ minePaused: true, macAudioOnly: true });
+  // A gravação de reunião seguinte não herda nada.
+  live = nextLive(nextLive(live, { type: "meeting.stopped", session: "s2" }, at), { type: "meeting.started", session: "s3" }, at);
+  expect(live).not.toHaveProperty("macAudioOnly");
+  expect(live).toMatchObject({ minePaused: false });
+});
+
 test("o rastreador avisa só quando muda, e o helper que cai leva a gravação", () => {
   const sent: unknown[] = [];
   const t = new MeetingLiveTracker(async (c) => (sent.push(c), { ok: true }));

@@ -1495,7 +1495,7 @@ final class Helper {
                 DispatchQueue.main.async {
                     if type == "meeting.started" { self?.meeting.captureStarted(appName: fields["app"] as? String) }
                     // Só o áudio do Mac (a ilha, T2439): o canal "você" começou pausado; o detector e o app ficam sabendo.
-                    if type == "meeting.started", fields["mine"] as? Bool == false { self?.meeting.minePausedByApp(true) }
+                    if type == "meeting.started", fields["mine"] as? Bool == false { self?.meeting.macAudioOnly() }
                     if type == "meeting.stopped" { self?.meeting.captureStopped() }
                 }
             })

@@ -218,12 +218,15 @@ enum IslandProbe {
         try? await Task.sleep(for: .milliseconds(300))
         check("glass-back", island.state.appearance == (KiwiGlass.on ? .glass : .black), island.state.appearance.rawValue)
 
-        // O "Reduzir movimento".
-        setenv("KIWI_REDUCE_MOTION", "1", 1)
-        island.refreshAppearance()
-        check("reduce-motion-no-springs", island.state.reduceMotion)
-        unsetenv("KIWI_REDUCE_MOTION")
-        island.refreshAppearance()
+        // O "Reduzir movimento", pelo que se vê (revisão do T2439, #2569): a abertura medida nos quadros de verdade. Numa
+        // linha abaixo do notch, a forma só tem a largura da aberta (ela aparece num esmaecer), nunca uma no meio. O
+        // controle, com as molas, prova que a medida vê o crescer.
+        // A largura aberta na linha é a do corpo, sem os ombros de cima: a que as molas alcançam no fim.
+        let springs = await openingWidths(rig, reduceMotion: false)
+        let open = springs.suffix(3).sorted().dropFirst().first ?? 0
+        check("springs-grow-control", open > 300 && springs.contains { $0 > 40 && $0 < open - 40 }, springs.map { Int($0) })
+        let reduced = await openingWidths(rig, reduceMotion: true)
+        check("reduce-motion-no-growth", open > 300 && !reduced.isEmpty && reduced.allSatisfy { abs($0 - open) <= 8 }, reduced.map { Int($0) })
 
         // O interruptor: desligada, a ilha sai; ligada, volta.
         island.apply(IslandSettings(on: false, appearance: .black))
@@ -232,6 +235,40 @@ enum IslandProbe {
         check("on-again-shows", island.isShowing)
         rig.close()
         return (ok, rows)
+    }
+
+    /// A largura da forma, em pontos, numa linha 30 pt abaixo do notch, a cada quadro dos primeiros 0,6 s depois do clique
+    /// que abre. Só os pixels quase opacos contam (a sombra fica de fora); 0 é sem forma na linha.
+    private static func openingWidths(_ rig: Rig, reduceMotion: Bool) async -> [CGFloat] {
+        if reduceMotion { setenv("KIWI_REDUCE_MOTION", "1", 1) } else { unsetenv("KIWI_REDUCE_MOTION") }
+        rig.island.refreshAppearance()
+        rig.pointer(inside: false)
+        try? await Task.sleep(for: .milliseconds(700))
+        guard let panel = rig.panel else { return [] }
+        rig.pointer(inside: true)
+        rig.island.click()
+        var widths: [CGFloat] = []
+        let start = Date()
+        while Date().timeIntervalSince(start) < 0.6 {
+            if let image = ProbeCapture.composite([panel]) {
+                let px = Pixels(image)
+                let scale = CGFloat(px.w) / IslandLayout.window.width
+                let y = Int(((rig.screen.notch?.height ?? IslandLayout.pillActive) + IslandLayout.spill + 30) * scale)
+                var first = -1, last = -1
+                for x in 0..<px.w where px.data[(y * px.w + x) * 4 + 3] > 230 {
+                    if first < 0 { first = x }
+                    last = x
+                }
+                let w = first < 0 ? 0 : CGFloat(last - first + 1) / scale
+                if w > 0 { widths.append(w.rounded()) }
+            }
+            try? await Task.sleep(for: .milliseconds(15))
+        }
+        rig.pointer(inside: false)
+        unsetenv("KIWI_REDUCE_MOTION")
+        rig.island.refreshAppearance()
+        try? await Task.sleep(for: .milliseconds(700))
+        return widths
     }
 
     // MARK: - A CPU
