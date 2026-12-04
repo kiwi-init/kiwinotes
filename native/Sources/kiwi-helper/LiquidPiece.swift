@@ -54,8 +54,9 @@ enum LiquidTrace {
     static var press: ((CGFloat) -> Void)?
 }
 
-/// Hands each drawn frame of the outline to `LiquidTrace.outline` (its animatable value is the in-between one).
-struct LiquidTraced: ViewModifier, Animatable {
+/// Hands each drawn frame of the outline to `LiquidTrace.outline`: a geometry effect that moves nothing, whose
+/// animatable value is the in-between one, every frame.
+struct LiquidTraced: GeometryEffect {
     let name: String
     var rect: CGRect
 
@@ -64,14 +65,14 @@ struct LiquidTraced: ViewModifier, Animatable {
         set { rect.animatableData = newValue }
     }
 
-    func body(content: Content) -> some View {
-        let _ = LiquidTrace.outline?(name, rect)
-        content
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        LiquidTrace.outline?(name, rect)
+        return ProjectionTransform()
     }
 }
 
 /// Hands each drawn frame of a button's scale to `LiquidTrace.press`.
-struct LiquidPressTraced: ViewModifier, Animatable {
+struct LiquidPressTraced: GeometryEffect {
     var scale: CGFloat
 
     var animatableData: CGFloat {
@@ -79,8 +80,8 @@ struct LiquidPressTraced: ViewModifier, Animatable {
         set { scale = newValue }
     }
 
-    func body(content: Content) -> some View {
-        let _ = LiquidTrace.press?(scale)
-        content
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        LiquidTrace.press?(scale)
+        return ProjectionTransform()
     }
 }
