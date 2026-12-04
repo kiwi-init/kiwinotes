@@ -245,6 +245,14 @@ enum IslandDictationText {
 
 /// Puts the dictation in the island and keeps it there while it changes: a new scene only when what it shows changed (not
 /// at every level of the mic: the waves read the bars on their own).
+extension Island {
+    /// Where the dictation goes, decided when it starts (`Overlay.islandOn`): the island, if it is in sight on this
+    /// desktop; otherwise today's pill. `onActiveSpace` is only for the probe, which fakes a full-screen desktop.
+    func dictationHere(onActiveSpace injected: Bool? = nil) -> Bool {
+        IslandDictation.goesToIsland(showing: isShowing, onActiveSpace: injected ?? (panelForProbe?.isOnActiveSpace ?? false))
+    }
+}
+
 @MainActor
 final class IslandDictationPresenter {
     private var last: IslandDictationLayout?

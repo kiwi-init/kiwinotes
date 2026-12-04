@@ -529,7 +529,7 @@ final class Helper {
         }
         // T2440: with the island on screen, the dictation goes into it instead of the pill.
         let overlay = overlay, presenter = MainActor.assumeIsolated { IslandDictationPresenter() }
-        overlay.islandOn = { MainActor.assumeIsolated { island.isShowing } }
+        overlay.islandOn = { MainActor.assumeIsolated { island.dictationHere() } }
         overlay.onIslandChange = { MainActor.assumeIsolated { presenter.update(overlay.island, island: island) } }
         meeting.onRecording = { recording in MainActor.assumeIsolated { island.meetingRecording(recording) } }
     }

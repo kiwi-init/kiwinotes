@@ -270,6 +270,14 @@ final class IslandDictationTests: XCTestCase {
         XCTAssertEqual(layout(s, .drop).drop?.marks, [.done, .words("O texto também ficou no clipboard", dim: false)])
     }
 
+    /// Full screen (#2786): the island stays "showing" but out of this desktop; the dictation goes to the pill there.
+    func testDictationGoesToTheIslandOnlyInSightOnThisDesktop() {
+        XCTAssertTrue(IslandDictation.goesToIsland(showing: true, onActiveSpace: true))
+        XCTAssertFalse(IslandDictation.goesToIsland(showing: true, onActiveSpace: false))
+        XCTAssertFalse(IslandDictation.goesToIsland(showing: false, onActiveSpace: true))
+        XCTAssertFalse(IslandDictation.goesToIsland(showing: false, onActiveSpace: false))
+    }
+
     func testNoFormCoversTheCamera() {
         // A wider camera too (a made-up notch): the content zones never shrink to nothing beside it.
         for n in [notch, CGSize(width: 240, height: 38)] {

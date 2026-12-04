@@ -176,6 +176,12 @@ public enum IslandDictation {
         return l
     }
 
+    /// Where a dictation goes when it starts: the island only if it is in sight on this desktop. The island has no
+    /// `fullScreenAuxiliary` (T2439), so over a full-screen app it stays "visible" but out of this desktop: there the
+    /// dictation goes to today's pill, which does show over full screen (T2440 review, #2786). The same rule as the
+    /// Kiwi's route (T2441).
+    public static func goesToIsland(showing: Bool, onActiveSpace: Bool) -> Bool { showing && onActiveSpace }
+
     /// The `count` bars in the middle of `bars` (the newest level is in the middle, `OverlayModel.bars`), so a narrow
     /// zone keeps the part that moves the most.
     public static func bars(_ bars: [Float], count: Int) -> [Float] {

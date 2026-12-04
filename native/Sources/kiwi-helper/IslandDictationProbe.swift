@@ -138,6 +138,23 @@ enum IslandDictationProbe {
             d.cancel()
             try? await Task.sleep(for: .milliseconds(300))
 
+            // Full screen (T2440 review, #2786): the island out of this desktop. The dictation goes to today's pill, which
+            // shows over a full-screen app (in the probe, off every screen), and the island stays at rest. Back on this
+            // desktop, the next dictation goes to the island again.
+            d.offSpace = true
+            d.start(.wings)
+            try? await Task.sleep(for: .milliseconds(150))
+            check("\(tag).off-space-to-pill", !d.overlay.inIsland && d.overlay.pillOnScreen && island.state.scene == nil,
+                  "inIsland=\(d.overlay.inIsland) pill=\(d.overlay.pillOnScreen)")
+            d.cancel()
+            d.offSpace = false
+            try? await Task.sleep(for: .milliseconds(500))
+            d.start(.wings)
+            try? await Task.sleep(for: .milliseconds(150))
+            check("\(tag).on-space-back-to-island", d.overlay.inIsland && island.state.scene?.id == IslandDictationScene.id)
+            d.cancel()
+            try? await Task.sleep(for: .milliseconds(300))
+
             // "Reduce motion", by what is seen: the drop's top edge, frame by frame, as it comes out. With the springs it
             // starts behind the island and slides down (the control proves the measure sees it); reduced, it only fades in
             // its place.
@@ -270,10 +287,14 @@ enum IslandDictationProbe {
         let overlay = Overlay()
         private let presenter = IslandDictationPresenter()
         private var levels: Timer?
+        /// The island out of this desktop, as over a full-screen app (the panel at -30000 is always on it).
+        var offSpace = false
 
         init(_ rig: Rig) {
             let island = rig.island, overlay = overlay, presenter = presenter
-            overlay.islandOn = { MainActor.assumeIsolated { island.isShowing } }
+            overlay.islandOn = { [weak self] in
+                MainActor.assumeIsolated { island.dictationHere(onActiveSpace: self?.offSpace == true ? false : nil) }
+            }
             overlay.onIslandChange = { MainActor.assumeIsolated { presenter.update(overlay.island, island: island) } }
             // As the helper does: ✓ stops and transcribes, ✕ throws it away.
             overlay.onFinish = { [weak self] in MainActor.assumeIsolated { self?.finish() } }
@@ -285,7 +306,7 @@ enum IslandDictationProbe {
         func start(_ style: IslandDictationStyle) {
             overlay.applyIsland(["dictation": style.rawValue])
             overlay.set(.listening)
-            if !overlay.inIsland { IslandDictationProbe.failures.append("dictation-missed-island:\(style.rawValue)") }
+            if !overlay.inIsland, !offSpace { IslandDictationProbe.failures.append("dictation-missed-island:\(style.rawValue)") }
             levels?.invalidate()
             let t0 = ProcessInfo.processInfo.systemUptime
             // A made-up voice, at about the pace of `audio.level`.
