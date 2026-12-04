@@ -355,6 +355,24 @@ enum IslandProbe {
         try? await Task.sleep(for: .milliseconds(300))
         check("glass-back", island.state.appearance == (KiwiGlass.on ? .glass : .black), island.state.appearance.rawValue)
 
+        // O vidro mostra o fundo nos quadros (lead #3651): capturado sem a janela de fundo, ele sai do mesmo cinza sobre
+        // qualquer fundo. Sobre o claro e o escuro, o meio da ilha aberta, como a cena o grava, tem de sair diferente.
+        if KiwiGlass.on {
+            var levels: [String: Double] = [:]
+            for backdrop in ["claro", "escuro"] {
+                let g = await Rig.open(screen("no-notch"), backdrop: backdrop, appearance: .glass)
+                g.pointer(inside: true)
+                g.island.click()
+                try? await Task.sleep(for: .milliseconds(900))
+                levels[backdrop] = g.glassLevel() ?? -1
+                g.close()
+            }
+            let light = levels["claro"] ?? -1, dark = levels["escuro"] ?? -1
+            check("glass-shows-backdrop", light >= 0 && dark >= 0 && light - dark > 20, ["claro": Int(light), "escuro": Int(dark)])
+        } else {
+            check("glass-shows-backdrop", true, "pulado: sem vidro neste Mac")
+        }
+
         // O "Reduzir movimento", pelo que se vê (revisão do T2439, #2569): a abertura medida nos quadros de verdade. Numa
         // linha abaixo do notch, a forma só tem a largura da aberta (ela aparece num esmaecer), nunca uma no meio. O
         // controle, com as molas, prova que a medida vê o crescer.
@@ -712,6 +730,24 @@ final class IslandProbeRig {
         }
         try? await Task.sleep(for: .milliseconds(500))
         return rig
+    }
+
+    /// O cinza médio (0–255) de uma faixa no meio da ilha aberta, entre a data e os botões, no quadro como a cena o grava.
+    func glassLevel() -> Double? {
+        guard let panel, let image = ProbeCapture.composite([panel, back], in: back.frame) else { return nil }
+        let px = Pixels(image)
+        let scale = CGFloat(px.w) / back.frame.width
+        let x0 = Int(((back.frame.width / 2 - 120) * scale).rounded()), x1 = Int(((back.frame.width / 2 + 120) * scale).rounded())
+        let y0 = Int((40 * scale).rounded()), y1 = min(px.h, Int((52 * scale).rounded()))
+        var sum = 0.0, n = 0.0
+        for y in y0..<y1 {
+            for x in x0..<min(x1, px.w) {
+                let i = (y * px.w + x) * 4
+                sum += Double(px.data[i]) + Double(px.data[i + 1]) + Double(px.data[i + 2])
+                n += 3
+            }
+        }
+        return n > 0 ? sum / n : nil
     }
 
     /// Quantos pixels da ilha (sem o fundo) ficam fora do notch desenhado; sem notch, todos. -1: a captura falhou.

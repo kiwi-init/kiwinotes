@@ -464,22 +464,21 @@ enum ProbeCapture {
         return many(.null, array, 1 | 8)?.takeRetainedValue()
     }
 
-    /// As janelas empilhadas (a primeira por cima) numa imagem do tamanho de `frame` (a janela de fundo, nas coordenadas
-    /// do AppKit), cada uma capturada sozinha e desenhada no lugar dela: o que passa de `frame` (o gato que sai de trás da
-    /// ilha, T2441) fica de fora, e a imagem tem sempre o mesmo tamanho.
+    /// As janelas juntas, como o WindowServer as compõe, recortadas em `frame` (a janela de fundo, nas coordenadas do
+    /// AppKit): o que passa de `frame` (o gato que sai de trás da ilha, T2441) fica de fora, e a imagem tem sempre o mesmo
+    /// tamanho. Juntas, e não cada uma sozinha: o vidro só mostra o fundo quando é capturado com ele. Sozinho, ele sai
+    /// cinza sobre qualquer fundo (lead #3651).
     @MainActor
     static func composite(_ windows: [NSWindow], in frame: CGRect) -> CGImage? {
-        let layers = windows.reversed().compactMap { w in composite([w]).map { (w.frame, $0) } }
-        guard let base = layers.first(where: { $0.0 == frame }) ?? layers.first else { return nil }
-        let scale = CGFloat(base.1.width) / base.0.width
-        let w = Int((frame.width * scale).rounded()), h = Int((frame.height * scale).rounded())
-        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        for (r, image) in layers {
-            ctx.draw(image, in: CGRect(x: (r.minX - frame.minX) * scale, y: (r.minY - frame.minY) * scale,
-                                       width: r.width * scale, height: r.height * scale))
-        }
-        return ctx.makeImage()
+        // Limites explícitos tão longe da tela (−30000) dão uma imagem vazia: captura-se a união das janelas, e o recorte
+        // é aqui.
+        guard let image = composite(windows) else { return nil }
+        let union = windows.map(\.frame).reduce(CGRect.null) { $0.union($1) }
+        guard !union.isNull, union.width > 0 else { return nil }
+        let scale = CGFloat(image.width) / union.width
+        let crop = CGRect(x: (frame.minX - union.minX) * scale, y: (union.maxY - frame.maxY) * scale,
+                          width: frame.width * scale, height: frame.height * scale).integral
+        return image.cropping(to: crop)
     }
 }
 
