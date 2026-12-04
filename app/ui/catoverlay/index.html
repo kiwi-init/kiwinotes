@@ -82,7 +82,9 @@
         opacity: 0; transform: scale(0.6); pointer-events: none;
         transition: opacity var(--fast, 140ms) var(--ease, ease), transform var(--fast, 140ms) var(--ease, ease);
       }
-      body[data-unseen="true"]:not([data-cat-hover="true"]) #cat-mark { opacity: 1; transform: none; }
+      /* Só sem emote na cabeça (spec #70 D2, T997): o pensamento, as estrelas, as ondas, o zZ e a nuvem ficam no mesmo
+         canto. Quando o emote sai e o balão segue não visto, ela acende. */
+      body[data-unseen="true"]:not([data-cat-hover="true"]) #cat:not(:has(#root[data-emote-shown="true"])) #cat-mark { opacity: 1; transform: none; }
       .kn-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
       #bubble-more {
         padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; line-height: 1.2; font-weight: 600;

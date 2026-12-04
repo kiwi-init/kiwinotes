@@ -365,7 +365,7 @@ final class Stage {
             meeting.still = true
             let meetingWindow = host(MeetingView(state: meeting), MeetingView.panelSize)
             meeting.visible = true
-            stage.surfaces.append(ProbeSurface(name: "reuniao", window: meetingWindow) { meeting.pillFrame })
+            stage.surfaces.append(ProbeSurface(name: "reuniao", window: meetingWindow) { meeting.contentFrame })
         }
 
         // O balão do gato: o CatOverlay de verdade, com a página de verdade.
