@@ -23,7 +23,7 @@ import { readCalendarAsk } from "../../shared/calendar-pedido.ts";
 /** O nome da ferramenta para o agente: no Claude Code, `mcp__kiwi__kiwi`. */
 export const KIWI_TOOL = "kiwi";
 
-export const FAZER = ["achar", "ler", "escrever", "propor", "lembrar", "falar"] as const;
+export const FAZER = ["achar", "ler", "escrever", "propor", "lembrar", "falar", "web"] as const;
 export type Fazer = (typeof FAZER)[number];
 
 /** Uma ação: o `fazer` e o `como` que levam a uma das ações de dentro, e onde o alvo e o texto entram nela. */
@@ -76,6 +76,10 @@ export const ACOES: readonly Acao[] = [
   { fazer: "escrever", como: "agendar", tool: "calendar_create", alvo: "title", nomes: { titulo: "title", tipo: "kind", inicio: "start", fim: "end", projeto: "project", aviso: "notify", repetir: "repeat" }, cartao: true },
   // Apagar um item da agenda (spec #34706, T34753), da pessoa ou do Kiwi, pelo id do achar/agenda.
   { fazer: "escrever", como: "desmarcar", tool: "calendar_delete", alvo: "id", cartao: true },
+  // Apagar uma nota (spec #104, L8, T558): ela vai para a lixeira do Kiwi, e o [Desfazer] da Atividade a traz de volta.
+  { fazer: "escrever", como: "apagar", tool: "notes_trash", alvo: "path", nomes: { versao: "version" }, cartao: true },
+  // O que está na lixeira do Kiwi (T558): só num pedido sobre ela; o resto do Kiwi não vê as notas apagadas.
+  { fazer: "achar", como: "lixeira", tool: "notes_trash_list", cartao: true },
   { fazer: "escrever", como: "remarcar", tool: "calendar_update", alvo: "id", nomes: { titulo: "title", tipo: "kind", inicio: "start", fim: "end", diaTodo: "allDay", feito: "done", aviso: "notify", repetir: "repeat" }, cartao: true },
   { fazer: "propor", como: "reuniao", tool: "meeting_propose", alvo: "reuniao", cartao: true },
   { fazer: "propor", como: "resumo", tool: "project_summary_propose", alvo: "projeto", cartao: true },
@@ -85,6 +89,8 @@ export const ACOES: readonly Acao[] = [
   { fazer: "lembrar", como: "esquecer", tool: "memory_forget", texto: "fato" },
   // A fala do gato (T26709): só num pedido por voz, com "O gato fala" ligado.
   { fazer: "falar", como: "frase", tool: "cat_speak", texto: "texto", padrao: true },
+  // A web desligada (spec #104, T235): o agente sem a busca pede ao Kiwi, que oferece à pessoa ligar.
+  { fazer: "web", como: "buscar", tool: "web_request", texto: "busca", padrao: true },
 ];
 
 /** Uma ação escrita como nos textos do Kiwi: `kiwi ler/sumario`. */
@@ -136,7 +142,9 @@ const FAZER_SINONIMOS: Record<string, Fazer> = {
   propor: "propor", propose: "propor",
   lembrar: "lembrar", remember: "lembrar", esquecer: "lembrar", forget: "lembrar", memoria: "lembrar",
   falar: "falar", speak: "falar", say: "falar", dizer: "falar",
+  web: "web", internet: "web",
   agendar: "escrever", schedule: "escrever", remarcar: "escrever", reschedule: "escrever", desmarcar: "escrever", unschedule: "escrever",
+  apagar: "escrever", excluir: "escrever", delete: "escrever", lixeira: "achar", trash: "achar",
 };
 
 /**
@@ -147,6 +155,7 @@ const COMO_DO_SINONIMO: Record<string, string> = {
   criar: "criar", create: "criar", esquecer: "esquecer", forget: "esquecer", listar: "pasta", list: "pasta",
   mover: "mover", move: "mover", renomear: "renomear", rename: "renomear", juntar: "juntar", merge: "juntar",
   agendar: "agendar", schedule: "agendar", remarcar: "remarcar", reschedule: "remarcar", desmarcar: "desmarcar", unschedule: "desmarcar",
+  apagar: "apagar", excluir: "apagar", delete: "apagar", lixeira: "lixeira", trash: "lixeira",
 };
 
 /** Os campos da ferramenta: o resto é lido como opção. */
@@ -331,6 +340,36 @@ export function cardsFor(request: string): Acao[] {
     out.push("calendar_create", "calendar_update");
   // Apagar da agenda (T34753): o desmarcar, o cancelar, ou o apagar e o tirar de um item da agenda.
   if (has(/\b(desmarc\w*|cancel\w*)\b/) || (has(/\b(apag\w*|tir[ae]\w*|remov\w*|exclu\w*|delet\w*)\b/) && has(/\b(agenda|calendario|lembretes?|reuniao|reunioes|compromissos?|eventos?|calendar|reminders?|meetings?|events?|appointments?)\b/))) out.push("calendar_delete");
+  // Apagar uma nota (T558, revisão #837): só quando o que se apaga é a nota inteira. Um pedaço dela (linha, trecho,
+  // link, seção…) é do escrever/trecho, e o cartão de apagar não vem. A agenda, a planilha e o docx têm o cartão deles.
+  // Uma pergunta sobre o que já foi apagado ("qual nota você apagou?") traz a lista, nunca o apagar.
+  const apagou = has(
+    /\b(apagou|apaguei|apagaram|apagamos|apagad[ao]s?|excluiu|excluiram|excluimos|excluid[ao]s?|deletou|deletad[ao]s?|deleted|removeu|removid[ao]s?|jogou fora|did you (delete|remove|trash)|you (deleted|removed|trashed))\b/,
+  );
+  const pedaco = has(
+    /\b(linhas?|trechos?|paragrafos?|itens?|item|frases?|palavras?|links?|secao|secoes|bullets?|topicos?|tarefas?|parte|lines?|paragraphs?|sections?|sentences?|words?|items?|tasks?)\b/,
+  );
+  // Mandar para a lixeira, com a nota no meio (revisão #945): "joga a nota X na lixeira", "move the Draft note to the trash".
+  const paraLixeira =
+    has(/\b(jog|mand|mov|ponh|poe|coloc|bot)\w* .{0,40}?\b(na|pra|para a|para) lixeira\b/) || has(/\b(move|send|put|throw)\b.{0,40}?\b(to|in|into) (the )?trash\b/);
+  // A nota dita logo depois do verbo (revisão #945): "apaga a nota Links úteis" é a nota inteira, mesmo com uma palavra de
+  // pedaço no nome. "Apaga a linha da nota" não é: o verbo vai para a linha.
+  // O verbo de mandar também ("joga a nota …", "move the … note"). Um pedaço mandado para a lixeira ("joga essa linha na
+  // lixeira") continua sem o cartão (revisão #1011).
+  const notaInteira =
+    has(/\b(apag|exclu|delet|remov|jog|mand|mov|ponh|poe|coloc|bot)\w* (a |o |as |os |essa |esse |esta |este )?(nota|notas|arquivo)\b/) ||
+    has(/\b(delete|remove|trash|move|send|put|throw) (the |my |this |that )?((?!from\b|of\b|in\b|to\b)\w+ ){0,3}notes?\b/);
+  const apagar = has(/\b(apag\w*|exclu\w*|delet\w*|remov\w*|jog\w* fora)\b/);
+  if (
+    !apagou &&
+    (paraLixeira || apagar) &&
+    (notaInteira || !pedaco) &&
+    !out.includes("calendar_delete") &&
+    !out.includes("sheets_edit") &&
+    !out.includes("docx_edit")
+  )
+    out.push("notes_trash");
+  if (apagou || has(/\b(lixeira|trash)\b/)) out.push("notes_trash_list");
   if (has(/\brotina\b|\btodo dia\b|\btodos os dias\b|\btoda (semana|segunda|terca|quarta|quinta|sexta|manha|tarde|noite)\b|\bdiariamente\b|\bsemanalmente\b|\bdias uteis\b/)) out.push("routine_propose");
   return CARD_ACOES.filter((a) => out.includes(a.tool));
 }
@@ -348,6 +387,8 @@ export interface KiwiAllowed {
   memory: boolean;
   /** A fala do gato (T26709, spec #27881): só dentro de um pedido em andamento. */
   speech?: boolean;
+  /** O pedido da web (spec #104, T235): só dentro de um pedido em andamento. */
+  web?: boolean;
 }
 
 /** A definição da ferramenta única, como vai na lista: a mesma em toda sessão. */
@@ -358,8 +399,9 @@ export const KIWI_TOOL_DEF = {
     "As notas, pastas, projetos, reuniões e arquivos da pessoa no Kiwi Notes. Uma ação por chamada:",
     'fazer "achar" (opcoes.como: nome, o padrão, acha pelo nome falado e devolve o cartão; texto, busca no texto; pasta; reunioes; projetos).',
     'fazer "ler" (nota, o padrão, com opcoes.secao; sumario; reuniao; arquivo, com opcoes.parte; celulas, de uma planilha; projeto). A leitura devolve a versao.',
-    'fazer "escrever" (acrescentar, o padrão; trecho, troca opcoes.de pelo texto; trocar; mover; renomear; juntar; criar, alvo Pasta/Título; diario). Só a diferença, com a versao do cartão. Nada apaga uma nota; o antes fica nas Versões.',
-    'fazer "propor" e as ações organizar, arquivo, planilha (xlsx, csv), agendar, remarcar, desmarcar (o calendário; achar/agenda dá o id) trazem as instruções no pedido, quando ele precisa. fazer "lembrar": um fato sobre a pessoa (opcoes.como esquecer, para tirar).',
+    'fazer "escrever" (acrescentar, o padrão; trecho, troca opcoes.de pelo texto; trocar; mover; renomear; juntar; criar, alvo Pasta/Título; diario). Só a diferença, com a versao do cartão. O antes fica nas Versões.',
+    'fazer "web": se o pedido precisa da internet e você não tem a busca na web.',
+    'fazer "propor" e as ações organizar, arquivo, planilha (xlsx, csv), agendar, remarcar, desmarcar (o calendário; achar/agenda dá o id), apagar (para a lixeira do Kiwi) e achar/lixeira trazem as instruções no pedido, quando ele precisa. fazer "lembrar": um fato sobre a pessoa (opcoes.como esquecer, para tirar).',
     "O alvo aceita o caminho ou o nome como a pessoa fala. Nos textos do Kiwi, kiwi ler/sumario quer dizer fazer ler, opcoes.como sumario.",
   ].join(" "),
   inputSchema: {
@@ -392,7 +434,7 @@ export async function runKiwiCall(ctx: KiwiToolContext, raw: unknown, allowed: K
   }
   const { acao } = call;
   const def = KIWI_TOOLS.find((t) => t.name === acao.tool)!;
-  if (def.speech && !allowed.speech) {
+  if ((def.speech && !allowed.speech) || (def.web && !allowed.web)) {
     throw Object.assign(new ToolError("E_NOT_ALLOWED", `${acaoLabel(acao)} só vale dentro de um pedido: responda só no texto`), { tool: acao.tool });
   }
   if ((def.writes && !allowed.writes) || (def.proposes && !allowed.proposes) || (def.memory && !allowed.memory)) {

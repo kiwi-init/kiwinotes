@@ -312,6 +312,14 @@ export const enHub: { readonly [K in keyof typeof ptHub]: Entry } = {
   "hub.step.answer": "Writing the answer",
   "hub.bubble.stop": "Stop",
   "hub.bubble.heard": "What Kiwi heard",
+  // The refusal in the bubble (spec #104, T235): Kiwi Notes didn't let the agent use an outside tool.
+  "hub.refused.web": "Web search is off.",
+  "hub.refused.shell": "I can't use the Terminal: Kiwi Notes doesn't allow it.",
+  "hub.refused.files": "I can't touch files outside your notes.",
+  "hub.refused.other": "I can't use that tool: Kiwi Notes doesn't allow it.",
+  // Web search off (spec #104, T235): the bubble button turns on "Search the web" in Settings › Agent.
+  "hub.web.turnOn": "Turn on web search",
+  "hub.web.turnedOn": "Web search is on. Ask again.",
   "uiUpdate.ready": "New look ready",
   "uiUpdate.reload": "Reload",
   "uiUpdate.later": "Later",

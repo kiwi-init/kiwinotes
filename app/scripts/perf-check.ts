@@ -17,7 +17,7 @@
 // arquivos num tmp): pegue `kiwi lock bench` antes.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { loadavg, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { webkit, type Page } from "playwright-core";
 import { connect, request } from "./cli";
@@ -152,9 +152,13 @@ async function cpuPercent(pid: number, seconds: number): Promise<number> {
 /**
  * Espera as passadas em segundo plano das notas acabarem, pelo sinal do próprio headless (`background`: o índice de
  * texto, o OCR e a busca pelo sentido), nunca pela CPU cair: um "parado" ruim de verdade não vira "ainda sossegando".
- * Passado o prazo (`--settlemax`), o check falha. Devolve quanto levou e a CPU média do Bun nesse tempo.
+ * Passado o prazo (`--settlemax`), o check falha. Devolve quanto levou, a CPU média do Bun nesse tempo e se acabaram.
+ *
+ * A carga da máquina sai no começo e no fim (T1723): a passada cede quando o Mac está ocupado (a pausa entre os lotes é
+ * 3× o relógio do lote, `pauseAfter`), e com outro trabalho pesado ao lado ela passa do prazo sem o app ter mudado.
  */
-async function background(pid: number): Promise<{ ms: number; cpu: number }> {
+async function background(pid: number): Promise<{ ms: number; cpu: number; done: boolean }> {
+  console.log(`   a carga da máquina no começo das passadas: ${load()}`);
   const t0 = performance.now();
   const c0 = await cpuSeconds(pid);
   // O prazo é do headless; o socket espera um pouco mais (o `request` desiste em 120 s por padrão).
@@ -165,8 +169,15 @@ async function background(pid: number): Promise<{ ms: number; cpu: number }> {
     fails.push("as passadas depois de indexar não acabaram");
     console.log(`✗ as passadas depois de indexar não acabaram em ${SETTLE_MAX_S} s: ${JSON.stringify(r)}`);
   }
-  return { ms, cpu };
+  console.log(`   a carga da máquina no fim das passadas: ${load()}`);
+  return { ms, cpu, done: !!r.ok };
 }
+
+/** A carga média da máquina em 1, 5 e 15 min (a do `uptime`), e quantos núcleos ela tem. */
+const load = () => `${loadavg().map((n) => n.toFixed(1)).join(" / ")} (1 / 5 / 15 min, ${navigator.hardwareConcurrency} núcleos)`;
+
+/** As passadas passaram do prazo: o roteiro para ali (T1723). */
+class Stopped extends Error {}
 
 /**
  * Issue #548: o que se mede é o app, no relógio da página, sem o roteiro. O WebKit headless abrindo a página
@@ -291,6 +302,12 @@ try {
   // o parado (issue #542): o índice de texto lê os 150 mil arquivos a até `DUTY` de um núcleo (spec #24228), e medir
   // no meio dele dava ~21 %. A passada tem a meta dela, a média da CPU até o sinal de fim.
   const settled = await background(pid);
+  // Com as passadas ainda rodando, o "parado" e o resto medem elas, e não o app: o parado dava 6–8,5 % com a meta de 2 %
+  // (#1721), um número que parecia outra falha. Com as metas, o roteiro para aqui; com `--no-limits`, segue medindo.
+  if (!settled.done && LIMITS) {
+    console.log("   parou aqui: o parado, as Notas, a digitação e o ditado só se medem com as passadas acabadas");
+    throw new Stopped();
+  }
   const judged = settled.ms >= BACKGROUND_MIN_MS;
   console.log(judged
     ? `   as passadas depois de indexar: ${(settled.ms / 1000).toFixed(0)} s, a ${settled.cpu.toFixed(1)} % de CPU em média`
@@ -416,6 +433,8 @@ try {
     goal("o ditado colado aparecendo", echoD, GOALS.dictationEcho, "ms");
     goal("quadro mais longo no ditado", dict.frame, GOALS.dictationFrame, "ms");
   }
+} catch (e) {
+  if (!(e instanceof Stopped)) throw e;
 } finally {
   await browser.close().catch(() => {});
   await cli(["stop"]).catch(() => {});

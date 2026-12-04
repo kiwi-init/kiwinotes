@@ -2,7 +2,7 @@
 // Quem manda é o macOS: a linha lê o estado ao abrir e quando a janela volta ao foco (a pessoa pode ter trocado pelo
 // Finder), e só o clique no interruptor liga ou desliga. Ligado, o Kiwi vira o padrão e guarda o app de antes; desligado,
 // o de antes volta. Num build que não declara o Markdown (dev, as worktrees), o interruptor fica desabilitado, com a
-// linha que explica. Um engine de antes do 1.122.0 não tem a capacidade: a seção não aparece.
+// linha que explica. Um engine de antes do 1.126.0 não tem a capacidade: a seção não aparece.
 import { useEffect, useState } from "react";
 
 import type { MdDefaultView } from "../../src/shared/md-default.ts";

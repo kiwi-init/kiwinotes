@@ -301,6 +301,10 @@ public enum MeetingText {
     public static var pauseMine: String { HelperLocale.text("meeting.pauseMine") }
     public static var stopRecording: String { HelperLocale.text("meeting.stopRecording") }
     public static func recording(_ elapsed: String) -> String { HelperLocale.text("meeting.recordingA11y", elapsed) }
+    /// The band's grip and minimize, and the minimized icon's expand (spec #70, T996), for VoiceOver.
+    public static var move: String { HelperLocale.text("meeting.move") }
+    public static var minimize: String { HelperLocale.text("meeting.minimize") }
+    public static var expand: String { HelperLocale.text("meeting.expand") }
 
     /// "Teams está usando o microfone": the line under "Gravar esta reunião?".
     public static func from(_ app: MeetingApp) -> String { HelperLocale.text("meeting.from", app.name) }

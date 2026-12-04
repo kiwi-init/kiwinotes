@@ -44,6 +44,9 @@ let quirks: Record<string, "500" | "trocado" | "devagar"> = {};
 
 beforeAll(() => {
   server = Bun.serve({
+    // No 127.0.0.1, o mesmo endereço da URL (T935): no curinga padrão (`0.0.0.0`; o Bun mostra `localhost`), a porta 0 podia sair igual à de um socket
+    // cliente em 127.0.0.1:<porta>, e o macOS entregava a conexão a ele (ECONNREFUSED, 5 em 300 rodadas).
+    hostname: "127.0.0.1",
     port: 0,
     fetch(req) {
       const p = new URL(req.url).pathname;

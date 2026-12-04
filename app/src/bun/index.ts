@@ -24,7 +24,7 @@ import { stores } from "./stores.ts";
 import { installFileLog } from "./file-log.ts";
 import { AppUpdates, channelOf, updateMenuLabel, updatesView } from "./updates.ts";
 import { watchBusy } from "./slow-log.ts";
-import { appSlowLog, closeWindow, setupChanged, hubInView, openFromFinder, openNotesFolderFromMenu, onIntroDone, onWindowClosed, openWindows, prepareHub, provideAbout, provideLoginItem, provideMdDefault, onSettingsChanged, revealHub, startCatOverlay, startAgentVoice, startCatVoiceOutput, startCalendarAlerts, provideHubSection, provideOpenInHub, sendToWindow, homeChanged, showWindow, type WindowName } from "./windows.ts";
+import { appSlowLog, closeWindow, setupChanged, hubInView, openFromFinder, openNotesFolderFromMenu, onIntroDone, onWindowClosed, openWindows, prepareHub, provideAbout, provideLoginItem, provideMdDefault, onSettingsChanged, revealHub, startCatOverlay, startGlass, startAgentVoice, startCatVoiceOutput, startCalendarAlerts, provideHubSection, provideOpenInHub, sendToWindow, homeChanged, showWindow, type WindowName } from "./windows.ts";
 import { loadNotices, NOTIFY_LIBRARY } from "./notices.ts";
 import { fakeLoginItem, loadLoginItem } from "./login-item.ts";
 import { fakeMdSystem, loadMdSystem, mdDefault } from "./md-default.ts";
@@ -223,6 +223,7 @@ dictation.sidecar.on("hotkey.notes", () => openHub("notes"));
   void noticesLoaded.then((notices) => startCalendarAlerts(notices, mic.recording));
 }
 dictation.start();
+startGlass(dictation.sidecar);
 startCatOverlay(dictation.sidecar);
 startAgentVoice(dictation.sidecar);
 startCatVoiceOutput(dictation.sidecar);

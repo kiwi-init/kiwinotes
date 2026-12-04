@@ -87,7 +87,7 @@ export interface NotesApi {
   };
   list(): Promise<VaultListing>;
   /**
-   * Os `.md` abertos pelo Finder (1.123.0, spec #1141 A): a lista "Abertos pelo Finder". O avulso (`//avulso/…`) abre
+   * Os `.md` abertos pelo Finder (1.127.0, spec #1141 A): a lista "Abertos pelo Finder". O avulso (`//avulso/…`) abre
    * pelo `get`/`save` de sempre, que vão às `opened.*`. Sem ela (engine antigo), nada.
    */
   opened?: {

@@ -51,6 +51,7 @@ import { elevenLabsKey, googleTtsKey } from "./keychain.ts";
 import { CatVoicePreview, createCatVoicePreview } from "./cat-voice-preview.ts";
 import { hubFrame, type IntroLayout, introWindow, parseHubFrame, type Rect } from "../shared/intro-layout.ts";
 import { systemClock } from "./system-clock.ts";
+import { attachGlass, type AttachedGlass } from "./glass.ts";
 import type { LoginItem } from "./login-item.ts";
 import type { MdDefault } from "./md-default.ts";
 import { systemLanguages } from "./system-language.ts";
@@ -311,6 +312,8 @@ const capabilities = uiCapabilities({
   systemLanguages,
   // A hora e a semana do macOS para o Calendário (T34771).
   systemClock,
+  // O vidro dos balões do hub (spec #33, T543): o do helper.
+  glass: () => glass?.on === true,
   localeChanged: (locale) => {
     // O main também (T28192): o menu, a bandeja, as notificações e o helper seguem a língua.
     mainLocale.set(locale.locale);
@@ -803,6 +806,17 @@ export function startAgentVoice(sidecar: Sidecar): void {
   });
 }
 
+// O vidro (spec #33, T543): o helper diz se as superfícies usam o vidro; os balões do hub seguem (`app.glassChanged`).
+let glass: AttachedGlass | undefined;
+export function startGlass(sidecar: Sidecar): void {
+  glass = attachGlass(
+    { onReady: (fn) => sidecar.on("ready", fn), onGlass: (fn) => sidecar.on("glass", (e) => fn(e.on === true)) },
+    (on) => {
+      for (const rpc of rpcs.values()) rpc.send.event({ name: "app.glassChanged", payload: { on } });
+    },
+  );
+}
+
 let catOverlay: AttachedCatOverlay | undefined;
 export function startCatOverlay(sidecar: Sidecar): void {
   catOverlay?.stop();
@@ -816,6 +830,7 @@ export function startCatOverlay(sidecar: Sidecar): void {
       onTouch: (fn) => sidecar.on("catOverlay.touch", () => fn()),
       onClose: (fn) => sidecar.on("catOverlay.close", () => fn()),
       onOpenPath: (fn) => sidecar.on("catOverlay.openPath", (e) => fn(e.path)),
+      onWebOn: (fn) => sidecar.on("catOverlay.webOn", () => fn()),
     },
     openPath: async (p) => capabilities["notes.openPath"]({ path: p }),
     pageDir: path.join(PATHS.VIEWS_FOLDER, "ui", "catoverlay"),

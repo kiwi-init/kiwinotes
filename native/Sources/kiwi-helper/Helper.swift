@@ -1,3 +1,4 @@
+import Combine
 import CoreAudio
 import Foundation
 import KiwiHelperCore
@@ -89,6 +90,8 @@ final class Helper {
     private var sttStatus = STTStatus()
     private var lastDownload: (percent: Int, phase: String) = (-1, "")
     private let frontApp = FrontApp()
+    /// The glass changes ("Reduce transparency"): the app passes it to the hub's bubbles (spec #33, T543).
+    private var glassChange: AnyCancellable?
     /// `debug.transcribe` exists only with `KIWI_DEBUG=1` (development; never in a release build's environment).
     private let debugCommands = ProcessInfo.processInfo.environment["KIWI_DEBUG"] == "1"
     /// `--headless` (T1739): for the agents' CLI. No hotkey tap, no overlay, no mic, no permission asks, and every
@@ -295,6 +298,7 @@ final class Helper {
             catOverlay.onTouch = { [weak self] in self?.emit("catOverlay.touch") }
             catOverlay.onClose = { [weak self] in self?.emit("catOverlay.close") }
             catOverlay.onOpenPath = { [weak self] path in self?.emit("catOverlay.openPath", ["path": path]) }
+            catOverlay.onWebOn = { [weak self] in self?.emit("catOverlay.webOn") }
         }
         learnPanel.enabled = !headless
         meeting.start()
@@ -310,6 +314,8 @@ final class Helper {
             "permissionHelp": Permission.explanations(),
             "llm": llm.status,
             "headless": headless,
+            // The floating surfaces' glass (spec #33, T543): the hub's bubbles follow the same rule.
+            "glass": KiwiGlass.on,
         ])
         // Read only after `ready` is queued, so it is always the first line the app sees.
         connection.start()
@@ -340,6 +346,8 @@ final class Helper {
         prepareSTT()
         frontApp.onChange = { [weak self] app in self?.emit("app.active", app.fields) }
         frontApp.start()
+        // Only the change: `ready` already carried the value.
+        glassChange = KiwiGlass.shared.$on.dropFirst().removeDuplicates().sink { [weak self] on in self?.emit("glass", ["on": on]) }
     }
 
     /// `stt.status`, only when it changes. Main thread.
@@ -1217,7 +1225,12 @@ final class Helper {
         case "catOverlay.color":
             guard let cor = message.string("cor") else { return reply(id, ok: false, error: "invalid_value") }
             let cat = catOverlay
-            let ok = MainActor.assumeIsolated { cat.color(cor) }
+            let meetingPanel = meeting.panel
+            let ok = MainActor.assumeIsolated {
+                // The minimized meeting icon shows a question in the Kiwi's color (spec #70, D4).
+                meetingPanel.palette = cor
+                return cat.color(cor)
+            }
             reply(id, ok: ok, error: ok ? nil : "invalid_value")
         case "catOverlay.place":
             // A posição e o tamanho (spec #12949): antes do `load`, como a cor.
@@ -1235,9 +1248,11 @@ final class Helper {
             // O andamento do pedido (spec #32534, T33177): com o [Parar] e o que a pessoa falou.
             let progress = message.fields["progress"] as? Bool ?? false
             let heard = message.string("heard")
+            // A web desligada (spec #104, T235): o botão de ligar, ou a frase de ligada.
+            let web = message.string("web")
             let cat = catOverlay
             MainActor.assumeIsolated {
-                cat.bubble(text: text, error: error, ask: ask, links: links, summary: summary, progress: progress, heard: heard)
+                cat.bubble(text: text, error: error, ask: ask, links: links, summary: summary, progress: progress, heard: heard, web: web)
             }
             reply(id, ok: true)
         case "speech.play":

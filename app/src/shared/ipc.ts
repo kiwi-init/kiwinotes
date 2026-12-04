@@ -177,7 +177,8 @@ export type Command =
    *
    * `progress` (spec #32534, T33177): o andamento do pedido, com o [Parar]; `heard`, o que a pessoa falou, em cima.
    */
-  | { type: "catOverlay.bubble"; text: string | null; error?: boolean; ask?: boolean; links?: BubbleLink[]; summary?: string; progress?: boolean; heard?: string }
+  /** `web` (spec #104, T235): "off" põe o [Ligar a pesquisa na web] embaixo da resposta; "on", a frase de ligada. */
+  | { type: "catOverlay.bubble"; text: string | null; error?: boolean; ask?: boolean; links?: BubbleLink[]; summary?: string; progress?: boolean; heard?: string; web?: "off" | "on" }
   /** A voz do gato (T26829): o nível do que ela tocou, de 0 a 1, para a boca do `falando`; `null` volta ao estado. */
   | { type: "catOverlay.fala"; nivel: number | null }
   /**
@@ -371,6 +372,8 @@ export type Event =
   | { type: "speech.played"; seq: number }
   /** Spec #17683: clicou num link `kiwi-file:` do balão; `path` é relativo à pasta, e o main confere de novo. */
   | { type: "catOverlay.openPath"; path: string }
+  /** O [Ligar a pesquisa na web] do balão (spec #104, T235): o app liga o "Pesquisar na web". */
+  | { type: "catOverlay.webOn" }
   /**
    * R3 (T4943): o texto ao vivo. `id` é o lugar no canal (o provisório leva o id do final que virá). `startFrame` e
    * `endFrame` são o relógio do R1 (16 kHz), para o `meeting.ack`. O helper manda sempre `session` e `channel` (#5064).
@@ -411,6 +414,11 @@ export type Event =
        * funcionam, mas o outro app também vê a tecla. Ausente num helper de antes do T5349.
        */
       hotkeyPriority?: boolean;
+      /**
+       * O vidro das superfícies do helper (spec #33, T543): o `KiwiGlass.on` (macOS 26, sem "Reduzir transparência").
+       * O app passa ao hub, que põe o vidro de CSS nos balões. Ausente num helper de antes: sem vidro.
+       */
+      glass?: boolean;
       permissions: Permissions;
       /** Texto para explicar cada permissão na UI. */
       permissionHelp?: Partial<Record<Permission, string>>;
@@ -501,6 +509,8 @@ export type Event =
    * app duas vezes seguidas.
    */
   | { type: "app.active"; bundleId: string; name: string; pid: number }
+  /** O vidro mudou (spec #33, T543): a pessoa ligou ou desligou o "Reduzir transparência". Só na mudança. */
+  | { type: "glass"; on: boolean }
   /** L23: a pessoa mudou o trecho colado logo depois da colagem: o que o Kiwi colou e como ele está agora. */
   | { type: "paste.edited"; pasted: string; edited: string; app?: string }
   /**
@@ -623,6 +633,7 @@ const EVENT_TYPES: ReadonlySet<string> = new Set<EventType>([
   "catOverlay.close",
   "speech.played",
   "catOverlay.openPath",
+  "catOverlay.webOn",
   "meeting.minePaused",
   "meeting.segment",
   "meeting.settled",
@@ -656,6 +667,7 @@ const EVENT_TYPES: ReadonlySet<string> = new Set<EventType>([
   "record.error",
   "audio.level",
   "app.active",
+  "glass",
   "paste.edited",
   "record.site",
   "transcript.partial",

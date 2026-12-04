@@ -52,3 +52,11 @@ export function emoteSvg(emote: KiwiEmote | KiwiState, light: boolean): string {
       return "";
   }
 }
+
+/**
+ * Spec #70 D2 (T997): há um emote no alto da cabeça? A marca de balão não visto só acende sem ele (o `data-emote-shown`
+ * que o gato publica; o CSS do Hub e do overlay a apagam com ele). O `repouso` e o `auto` sem estado próprio não têm.
+ */
+export function hasEmote(emote: KiwiEmote | KiwiState, showComicEmotes = true): boolean {
+  return showComicEmotes && emoteSvg(emote, false) !== "";
+}

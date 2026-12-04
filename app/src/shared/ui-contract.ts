@@ -52,6 +52,7 @@ export {
   type ShortcutDef, type ShortcutId, type Shortcuts,
 } from "./shortcuts.ts";
 import type { Shortcuts } from "./shortcuts.ts";
+import type { McpSource, McpTransport } from "./terminal-mcp.ts";
 export type { TagNode };
 export type { MeetingLive, MeetingNote };
 export { MEETING_PAUSE_SHORTCUTS, MEETING_SHORTCUTS, DEFAULT_MEETING_APPS, type MeetingAppEntry, type MeetingSettings } from "./meetings.ts";
@@ -391,16 +392,28 @@ export type { NoteModel };
 //   o `app.openLoginItemsSettings` abre o painel dos Ajustes do Sistema, os dois só no clique da pessoa. E "Abrir sem
 //   janela", o `startWithoutWindow` nas settings (desligado por padrão): ligado, o app sobe só na barra, sem o hub,
 //   menos na primeira abertura. Só acréscimo.
-// 1.122.0 (T1338, spec #1141 B): "Abrir .md no Kiwi Notes". O `app.mdDefault` novo diz se o Kiwi é o app padrão de
+// 1.122.0 (T235, spec #104): a web desligada no balão. O evento `webOff` no `agent.turn`: o agente pediu a web ao Kiwi
+//   (`kiwi web/buscar`) com o "Pesquisar na web" desligado, e o balão mostra o aviso com o botão de ligar (o
+//   `agent.configure {webSearch: true}` de sempre). Só acréscimo.
+// 1.123.0 (T560 e T558, spec #104): os servidores MCP do terminal (L5) e a lixeira do Kiwi (L8).
+//   - O `terminalMcp` no `AgentStatus` (a configuração de onde vêm, e o nome, o tipo e o interruptor de cada servidor;
+//     nunca o comando, a URL, o `env` nem os headers) e o `agent.configure {terminalMcp: {name, on}}`, que liga ou
+//     desliga um. Todos desligados de fábrica.
+//   - A lixeira: o `notes.kiwiTrash`, o `notes.kiwiUntrash` e o `notes.kiwiTrashList`; a mudança `trashed` (com o
+//     `from`) no registro do agente e o resultado `untrashed` no desfazer. Só acréscimo.
+// 1.124.0 (T543, spec #33): o vidro dos balões do hub. O `app.glass` novo diz se o helper usa o vidro (`on`: macOS 26
+//   e o "Reduzir transparência" desligado; sem o helper, `false`), e o evento `app.glassChanged` avisa a troca. Com ele,
+//   o hub põe o vidro de CSS nos balões; sem ele, o balão de hoje. Só acréscimo.
+// 1.126.0 (T1338, spec #1141 B): "Abrir .md no Kiwi Notes". O `app.mdDefault` novo diz se o Kiwi é o app padrão de
 //   `.md` e `.markdown` (`on`, `off`, `unavailable` no build que não declara o tipo) e o nome do app que abre hoje, e o
 //   `app.setMdDefault {on}` liga (guarda o app de antes) ou desliga (devolve o de antes, ou o TextEdit), só no clique da
 //   pessoa. Só acréscimo.
-// 1.123.0 (T1337, spec #1141 A): o `.md` aberto pelo Finder. O `opened.list` é a lista "Abertos pelo Finder" (a nota
+// 1.127.0 (T1337, spec #1141 A): o `.md` aberto pelo Finder. O `opened.list` é a lista "Abertos pelo Finder" (a nota
 //   do cofre, o arquivo avulso de fora dele, D1, e o aviso do que não abriu), o evento `opened.changed` a acompanha e o
 //   `opened.close {id}` tira uma linha. O avulso abre nas Notas pelo caminho `//avulso/<id>/<nome>.md`, lido e salvo
 //   só pelo `opened.get` e o `opened.save` (no lugar, com a mesma conferência de versão da nota); nenhuma `notes.*` o
 //   aceita, e o leitor do agente não tem as `opened.*`. Só acréscimo.
-export const UI_CONTRACT_VERSION = "1.123.0";
+export const UI_CONTRACT_VERSION = "1.127.0";
 
 /** A voz do Kiwi pelo ElevenLabs nos Ajustes (T31628): só se há chave, nunca ela. */
 export interface ElevenLabsStatus {
@@ -518,6 +531,8 @@ export interface UiCapabilities {
    * ajuste da pessoa ganha; sem ele, vale a região. Lido uma vez por processo, só com `defaults read`.
    */
   "app.clock": { args: Record<string, never>; result: SystemClock };
+  /** O vidro (1.124.0, spec #33): o do helper; sem ele, `false`. */
+  "app.glass": { args: Record<string, never>; result: { on: boolean } };
   /**
    * "Abrir ao iniciar a sessão" (1.121.0, T36876): o estado do item de início do macOS agora, lido do sistema a cada vez
    * (a pessoa pode tirar em Ajustes do Sistema). Fora do app de verdade, `unavailable`.
@@ -534,14 +549,14 @@ export interface UiCapabilities {
    */
   "app.openLoginItemsSettings": { args: Record<string, never>; result: LoginItemView };
   /**
-   * "Abrir .md no Kiwi Notes" (1.122.0, T1338): se o Kiwi é o app padrão de `.md` e `.markdown` agora, lido do macOS a
+   * "Abrir .md no Kiwi Notes" (1.126.0, T1338): se o Kiwi é o app padrão de `.md` e `.markdown` agora, lido do macOS a
    * cada vez (a pessoa pode trocar pelo Finder), e quem abre quando não é. Num build que não declara o tipo (dev, as
    * worktrees) ou fora do app, `unavailable`.
    */
   "app.mdDefault": { args: Record<string, never>; result: MdDefaultView };
   /**
    * Liga (o Kiwi vira o padrão; o app de antes fica guardado) ou desliga (volta o de antes, ou o TextEdit se ele sumiu)
-   * (1.122.0, T1338). Só no clique da pessoa. E_MD_DEFAULT se o macOS recusou.
+   * (1.126.0, T1338). Só no clique da pessoa. E_MD_DEFAULT se o macOS recusou.
    */
   "app.setMdDefault": { args: { on: boolean }; result: MdDefaultView };
   /**
@@ -593,7 +608,7 @@ export interface UiCapabilities {
   "notes.folders": { args: Record<string, never>; result: { folders: string[] } };
   "notes.get": { args: { path: string }; result: Note };
   /**
-   * Os arquivos abertos pelo Finder (1.122.0, spec #1141 A): a nota do cofre, o avulso de fora dele e o aviso do que
+   * Os arquivos abertos pelo Finder (1.127.0, spec #1141 A): a nota do cofre, o avulso de fora dele e o aviso do que
    * não abriu, na ordem em que chegaram. Some quando o app sai.
    */
   "opened.list": { args: Record<string, never>; result: { items: OpenedItem[] } };
@@ -645,6 +660,19 @@ export interface UiCapabilities {
   "notes.duplicate": { args: { path: string }; result: Note };
   /** Desfaz um `notes.delete` ou `folders.delete` dos últimos 10 min, pelo caminho original. Lugar ocupado: E_EXISTS. */
   "notes.restore": { args: { path: string }; result: { path: string } };
+  /**
+   * O Kiwi apaga uma nota (1.122.0, spec #104, T558): ela vai para a lixeira do Kiwi (`.kiwi-lixeira/`, oculta, no mesmo
+   * caminho de dentro, com um número se o nome já está lá), sem expirar nem ir ao Lixo do macOS, e as Versões vão com ela.
+   * Com `baseVersion`, só se a nota ainda está nela; senão E_CONFLICT, e nada muda.
+   */
+  "notes.kiwiTrash": { args: { path: string; baseVersion?: string }; result: { path: string; trashPath: string; version: string } };
+  /**
+   * Traz de volta uma nota da lixeira do Kiwi (1.122.0, T558) para `to`; com o lugar ocupado, para o próximo nome livre
+   * ("Ideias 2"). As Versões voltam com ela. Com `baseVersion`, só se ainda está nela; senão E_CONFLICT.
+   */
+  "notes.kiwiUntrash": { args: { trashPath: string; to: string; baseVersion?: string }; result: { path: string; version: string } };
+  /** O que está na lixeira do Kiwi (1.122.0, T558): o caminho na lixeira, o de dentro e quando entrou. */
+  "notes.kiwiTrashList": { args: Record<string, never>; result: { items: { trashPath: string; path: string; at: string }[] } };
   /** "Mostrar no Finder" (nota ou pasta). No headless e com KIWI_DEBUG=1, só registra. */
   "notes.reveal": { args: { path: string }; result: true };
   /**
@@ -960,7 +988,7 @@ export interface UiCapabilities {
   /** O modelo e o esforço que o Kiwi pede ao abrir a sessão (valores das opções do agente, como `default` ou `opus`). */
   /** `controlShortcut` (1.55.0, spec #9876): "Falar com o agente pelo Control". `meetings` (1.57.0, spec #8360): "Suas
    * reuniões", inteiro; o que não vale volta ao padrão. */
-  "agent.configure": { args: { kind?: AgentKind; model?: string; effort?: string; economy?: boolean; controlShortcut?: boolean; showSpokenText?: boolean; catSpeaks?: boolean; meetings?: AgentMeetingSettings; summary?: SummarySettings; instructions?: string; webSearch?: boolean; onboarding?: Partial<AgentOnboarding>; routines?: Partial<Record<RoutineKind, Partial<Pick<AgentRoutine, "on" | "time" | "weekday" | "folder">>>> }; result: AgentStatus };
+  "agent.configure": { args: { kind?: AgentKind; model?: string; effort?: string; economy?: boolean; controlShortcut?: boolean; showSpokenText?: boolean; catSpeaks?: boolean; meetings?: AgentMeetingSettings; summary?: SummarySettings; instructions?: string; webSearch?: boolean; terminalMcp?: { name: string; on: boolean }; onboarding?: Partial<AgentOnboarding>; routines?: Partial<Record<RoutineKind, Partial<Pick<AgentRoutine, "on" | "time" | "weekday" | "folder">>>> }; result: AgentStatus };
   /**
    * O registro do agente (1.44.0, spec #8356): os pedidos, do mais novo para o mais velho, com o que cada um leu e o que
    * mudou nas notas (a nota, a hora, o tipo, o tamanho antes e depois e a versão que a escrita deixou). Fica 30 dias.
@@ -1280,7 +1308,10 @@ export interface AgentChangeView {
   /** A mudança no pedido (1 é a primeira). */
   change: number;
   path: string;
-  kind: "created" | "appended" | "replaced";
+  /** `trashed` (1.122.0, T558): a nota foi para a lixeira do Kiwi; o `path` é o de lá, e o `from`, o de onde saiu. */
+  kind: "created" | "appended" | "replaced" | "trashed";
+  /** Numa nota apagada, o caminho de onde ela saiu (1.122.0). */
+  from?: string;
   section?: string;
   at: string;
   /** Quando a mudança foi desfeita. */
@@ -1309,9 +1340,13 @@ export interface AgentUndoNote {
   path: string;
   /**
    * `restored`: a nota voltou ao texto de antes; `trashed`: a nota que o agente criou foi para a Lixeira (10 min no
-   * Desfazer do app); `already`: já tinha sido desfeita, nada mudou; `refused`: nada mudou, pelo `reason`.
+   * Desfazer do app); `untrashed` (1.122.0, T558): a nota que o agente apagou voltou da lixeira do Kiwi, para o `path`
+   * de antes ou, com ele ocupado, para o `as`; `already`: já tinha sido desfeita, nada mudou; `refused`: nada mudou,
+   * pelo `reason`.
    */
-  result: "restored" | "trashed" | "already" | "refused";
+  result: "restored" | "trashed" | "untrashed" | "already" | "refused";
+  /** Onde a nota apagada voltou, quando o caminho de antes estava ocupado ("Ideias 2.md", 1.122.0). */
+  as?: string;
   /** As mudanças do pedido (1 é a primeira) que esta nota junta. */
   changes: number[];
   /**
@@ -1344,8 +1379,11 @@ export interface AgentActivityRequest {
   reads: { at: string; tool: string; target?: string; held?: number }[];
   changes: {
     at: string;
-    kind: "created" | "appended" | "replaced";
+    /** `trashed` (1.122.0, T558): a nota foi para a lixeira do Kiwi; o `path` é o de lá, e o `from`, o de onde saiu. */
+    kind: "created" | "appended" | "replaced" | "trashed";
     path: string;
+    /** Numa nota apagada, o caminho de onde ela saiu (1.122.0). */
+    from?: string;
     section?: string;
     before: number;
     after: number;
@@ -1400,6 +1438,12 @@ export interface AgentStatus {
   instructions: string;
   /** "Pesquisar na web" (1.63.0, spec #11908): ligado por padrão (spec #19273); ligado, o agente pode buscar e ler páginas. */
   webSearch: boolean;
+  /**
+   * Os servidores MCP do terminal (1.123.0, spec #104, L5): os da configuração do agente escolhido (a do Claude Code, a
+   * do `agy` ou a do `gemini`), cada um com o interruptor, desligados de fábrica. Só o nome e o tipo: nunca o comando, a
+   * URL, o `env` nem os headers. A lista se relê com `agent.status {refresh: true}`.
+   */
+  terminalMcp: { source: McpSource; servers: { name: string; transport: McpTransport; on: boolean }[] };
   /** O onboarding (1.64.0, spec #11955): aberto na primeira vez que o agente liga, e pelo "Refazer". */
   onboarding: AgentOnboarding;
   /** As rotinas (1.65.0, spec #12150): o resumo do dia e os pendentes da semana. */
@@ -1491,6 +1535,8 @@ export type AgentTurnEvent = { id: string; origin?: AgentAskOrigin } & (
    */
   | { type: "speech"; text: string }
   | { type: "permission"; tool: string; decision: "denied" }
+  /** A web desligada (1.122.0, spec #104): o agente pediu a web, e o balão oferece ligar o "Pesquisar na web". */
+  | { type: "webOff" }
   /** `links` (spec #17683): as notas e os arquivos da pasta que a resposta cita, conferidos no main (ver `BubbleLink`). */
   | { type: "done"; stopReason: string; text: string; links?: BubbleLink[] }
   | { type: "error"; code: string; message: string }
@@ -1529,6 +1575,7 @@ export const UI_CAPABILITIES = [
   "app.about",
   "app.locale",
   "app.clock",
+  "app.glass",
   "app.loginItem",
   "app.setLoginItem",
   "app.openLoginItemsSettings",
@@ -1591,6 +1638,9 @@ export const UI_CAPABILITIES = [
   "notes.move",
   "notes.duplicate",
   "notes.restore",
+  "notes.kiwiTrash",
+  "notes.kiwiUntrash",
+  "notes.kiwiTrashList",
   "notes.reveal",
   "files.open",
   "notes.openPath",
@@ -1764,6 +1814,8 @@ export interface UiEvents {
    * esconde o gato do canto. Nunca dois gatos.
    */
   "kiwicat.where": { overlay: boolean };
+  /** O vidro dos balões ligou ou desligou (1.124.0, spec #33): o "Reduzir transparência" mudou. */
+  "app.glassChanged": { on: boolean };
   /** O medidor mudou (1.54.0). */
   "agent.usageChanged": AgentUsageView;
   /**

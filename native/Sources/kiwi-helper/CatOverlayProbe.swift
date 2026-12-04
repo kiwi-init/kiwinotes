@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import KiwiHelperCore
 
 /// A prova da página do gato no helper (spec #9810), sem ligar o helper de verdade, o mic nem o atalho:
 /// `kiwi-helper --cat-probe <pasta> [--backend auto|webgl2|none] [--blocked <url>] [--hold <s>] [--estado <e>]`.
@@ -18,6 +19,9 @@ enum CatOverlayProbe {
         var estado = "thinking"
         /// Com `--hold`: a página pausada, como entre os pedidos (a base da medida da CPU).
         var paused = false
+        /// `--glass-cpu <s>` (spec #33, T539): a CPU do helper com o balão aberto, sem vidro, com o vidro parado e com
+        /// o vidro mudando de forma a cada quadro, `s` segundos cada. A forma vem da página, como a parte D manda.
+        var glassCpu: Double = 0
     }
 
     static func run(_ o: Options) async -> Int32 {
@@ -113,6 +117,11 @@ enum CatOverlayProbe {
             if refused.isEmpty || after != "\(CatPageScheme.scheme):" { ok = false }
         }
 
+        if o.glassCpu > 0 {
+            ok = await glassCpu(o, overlay, &result) && ok
+            step("glass")
+        }
+
         if o.hold > 0 {
             _ = try? await overlay.evaluate("window.kiwiOverlay.set({estado: \(json(o.estado)), visible: \(!o.paused)})")
             print(#"{"holding":\#(Int(ProcessInfo.processInfo.processIdentifier))}"#)
@@ -121,6 +130,51 @@ enum CatOverlayProbe {
             result["estado"] = (try? await overlay.evaluate("return window.kiwiOverlayStats.estado")) ?? NSNull()
         }
         return finish()
+    }
+
+    /// A CPU do helper (`getrusage`, o processo todo) com o balão aberto e o gato parado no `--estado`: sem vidro, com
+    /// o vidro parado e com o vidro mudando de forma a cada quadro (como no "Ver mais"). O vidro só existe no macOS 26
+    /// com o `KiwiGlass.on`; sem ele, as três medidas são do balão de hoje e `glassShown` sai falso.
+    private static func glassCpu(_ o: Options, _ overlay: CatOverlay, _ result: inout [String: Any]) async -> Bool {
+        let bubble = CatOverlayBubble.script(text: "Li as três receitas da pasta Cozinha. A do bolo de laranja leva 3 ovos.", error: false) // i18n-ok: sondagem fora da tela (spec #33), texto inventado que a pessoa nunca vê
+        _ = try? await overlay.evaluate("window.kiwiOverlay.set({estado: \(json(o.estado)), visible: true, bubble: \(bubble)})")
+        try? await Task.sleep(for: .milliseconds(600))
+        func post(_ glass: String) async { _ = try? await overlay.evaluate("window.webkit.messageHandlers.kiwiCat.postMessage({glass: \(glass)})") }
+        func cpu() -> Double {
+            var r = rusage()
+            getrusage(RUSAGE_SELF, &r)
+            return Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6
+        }
+        func measure() async -> Double {
+            let c0 = cpu(), t0 = Date()
+            try? await Task.sleep(for: .seconds(o.glassCpu))
+            return ((cpu() - c0) / Date().timeIntervalSince(t0) * 1000).rounded() / 10
+        }
+        let shape = "{x: 40, y: 220, w: 280, h: 100, tail: 'bottom-right', outline: '#f472b6', error: false}"
+        await post("null")
+        result["cpuNoGlass"] = await measure()
+        await post(shape)
+        try? await Task.sleep(for: .milliseconds(500))
+        result["glassShown"] = overlay.glassShape != nil
+        result["cpuGlassStill"] = await measure()
+        // A altura indo e voltando a cada quadro, como a mola do "Ver mais" (a página manda a forma por rAF).
+        _ = try? await overlay.evaluate("""
+            const t0 = performance.now(); window.__glassLoop = true;
+            const tick = (t) => { if (!window.__glassLoop) return;
+              const h = 100 + 80 * (0.5 - 0.5 * Math.cos((t - t0) / 400 * Math.PI));
+              window.webkit.messageHandlers.kiwiCat.postMessage({glass: {x: 40, y: 320 - h, w: 280, h, tail: 'bottom-right', outline: '#f472b6', error: false}});
+              requestAnimationFrame(tick) };
+            requestAnimationFrame(tick)
+            """)
+        result["cpuGlassMoving"] = await measure()
+        let moved = overlay.glassShape?.rect.height
+        _ = try? await overlay.evaluate("window.__glassLoop = false")
+        result["glassFollowed"] = moved.map { $0 != 100 } ?? false
+        await post("null")
+        try? await Task.sleep(for: .milliseconds(500))
+        result["glassClosed"] = overlay.glassShape == nil
+        _ = try? await overlay.evaluate("window.kiwiOverlay.set({visible: false, bubble: null})")
+        return overlay.glassShape == nil
     }
 
     private static func ms(since date: Date) -> Double { (Date().timeIntervalSince(date) * 10_000).rounded() / 10 }

@@ -3,7 +3,7 @@
 // ambiente do isolamento (`gemini.ts`, T24671).
 //
 // - **Antes de abrir,** a ordem é a das mensagens que a pessoa vê: instalado e a versão. O login não tem conferência à
-//   parte: o Gemini só diz na abertura da sessão (o `authRequired` do ACP), e o Kiwi nunca lê o `~/.gemini`.
+//   parte: o Gemini só diz na abertura da sessão (o `authRequired` do ACP), e o Kiwi nunca lê o login do `~/.gemini`.
 // - A sessão fica em `session-gemini.json`, separada da do Claude (`host.ts`).
 
 import path from "node:path";
@@ -12,7 +12,7 @@ import { agentDir } from "./adapter/open.ts";
 import { agyArgs, agyEnv, programKind, writeAgyWorkspace } from "./agy.ts";
 import { AgentError } from "./errors.ts";
 import { geminiArgs, geminiEnv, geminiStatus, GEMINI_MIN_VERSION, writeGeminiPolicy, type GeminiStatus } from "./gemini.ts";
-import { AgentHost, type AgentHostOptions } from "./host.ts";
+import { AGY_WEB_KINDS, AgentHost, GEMINI_WEB_KINDS, type AgentHostOptions } from "./host.ts";
 import { AGENT_NAMES } from "./kinds.ts";
 import type { ProgramArgv } from "./claude.ts";
 import { mainLocale } from "../bun/locale.ts";
@@ -31,7 +31,7 @@ export interface GeminiHostOptions {
   program: ProgramArgv | null;
   /** O ambiente base (o do Kiwi); o do isolamento vai por cima. */
   env?: Record<string, string | undefined>;
-  host?: Partial<Pick<AgentHostOptions, "kiwiVersion" | "onUpdate" | "configOptions" | "kiwiTools" | "webTools" | "onExit">>;
+  host?: Partial<Pick<AgentHostOptions, "kiwiVersion" | "onUpdate" | "configOptions" | "kiwiTools" | "webTools" | "terminalMcp" | "onExit">>;
 }
 
 /** Confere o Gemini e devolve o host pronto para o `start()`, ou o erro que a pessoa vai ler. Não abre a sessão. */
@@ -46,13 +46,21 @@ export async function geminiHost(o: GeminiHostOptions): Promise<{ host: AgentHos
   const env = o.env ?? process.env;
   // O `agy` (spec #25046): o agente e os ajustes do Kiwi na pasta de trabalho (o cwd do filho e o da sessão), refeitos
   // a cada abertura. O `gemini` antigo: a regra de administrador (T24671).
-  const args = agy ? (writeAgyWorkspace(path.join(dir, "work")), agyArgs()) : geminiArgs(writeGeminiPolicy(dir));
+  // A web pelo interruptor (spec #104, L2): a regra do Gemini ou o agente do `agy` saem com ela, ou sem ela.
+  // Os servidores MCP do terminal que a pessoa ligou (L5): os nomes vão no agente do `agy`, ou nos argumentos e na regra
+  // do `gemini`. Valem até o programa fechar: trocar um interruptor fecha o programa (`AgentService`).
+  const web = o.host?.webTools?.() === true;
+  const terminal = o.host?.terminalMcp?.() ?? [];
+  const args = agy
+    ? (writeAgyWorkspace(path.join(dir, "work"), web, terminal), agyArgs())
+    : geminiArgs(writeGeminiPolicy(dir, web, terminal), terminal);
   const host = new AgentHost({
     name: GEMINI,
     kind: "gemini",
     command: [...o.program, ...args],
     dir,
     ...(agy ? { loginHelp: AGY_LOGIN_HELP } : {}),
+    webKinds: agy ? AGY_WEB_KINDS : GEMINI_WEB_KINDS,
     // O `agy` sem as variáveis do Gemini e do Google da pessoa (`agyEnv`): o login é o dele, nunca uma chave do ambiente.
     env: { ...(agy ? agyEnv(env) : env), ...geminiEnv(o.program, env) },
     ...o.host,

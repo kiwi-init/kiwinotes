@@ -269,6 +269,13 @@ describe("contrato 1.0.0 (T1192)", () => {
     expect(f.calls).toEqual(["dictionary.load", "dictionary.save:1", 'history.search:{"query":"reunião","limit":10}', "history.delete:abc"]);
   });
 
+  test("agent.configure: um servidor MCP do terminal só com {name, on} e um nome válido (spec #104, L5, revisão do T560)", async () => {
+    const caps = uiCapabilities(fakeDeps().deps);
+    for (const terminalMcp of [null, "a", { name: "a" }, { name: "a", on: "sim" }, { name: "a", on: true, x: 1 }, { name: "kiwi_", on: true }, { name: "a_", on: true }, { name: "a__b", on: true }, { name: "kiwi", on: true }])
+      expect(await directInvoke(caps, "agent.configure", { terminalMcp })).toMatchObject({ ok: false, code: "E_BAD_ARGS" });
+    expect(await directInvoke(caps, "agent.configure", { terminalMcp: { name: "a-", on: true } })).not.toMatchObject({ code: "E_BAD_ARGS" });
+  });
+
   test("settings: Kiwi-cat validates the show and overlay flags, and one alone keeps the other (spec #9810)", async () => {
     const f = fakeDeps(); const caps = uiCapabilities(f.deps);
     for (const value of [null, false, {}, { show: "false" }, { overlay: 1 }, { show: true, extra: 1 }])
@@ -350,6 +357,17 @@ describe("contrato 1.0.0 (T1192)", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test("app.glass: o vidro do helper; sem ele (os testes, o headless), sem vidro (spec #33, T543)", async () => {
+    const f = fakeDeps();
+    expect(await directInvoke(uiCapabilities(f.deps), "app.glass", {})).toEqual({ ok: true, value: { on: false } });
+    let on = true;
+    const caps = uiCapabilities({ ...f.deps, glass: () => on });
+    expect(await directInvoke(caps, "app.glass", {})).toEqual({ ok: true, value: { on: true } });
+    on = false;
+    expect(await directInvoke(caps, "app.glass", {})).toEqual({ ok: true, value: { on: false } });
+    expect(await directInvoke(caps, "app.glass", { x: 1 })).toMatchObject({ ok: false, code: "E_BAD_ARGS" });
   });
 
   test("app.loginItem e app.setLoginItem: o item de início pelo falso; sem ele, unavailable (T36876, issue #3)", async () => {

@@ -190,7 +190,7 @@ export function engineNotes(
         },
       }
     : undefined;
-  // Os `.md` abertos pelo Finder (1.123.0, spec #1141 A).
+  // Os `.md` abertos pelo Finder (1.127.0, spec #1141 A).
   const opened: NotesApi["opened"] = has("opened.list")
     ? {
         list: () => (invoke("opened.list", {}) as Promise<{ items: OpenedItem[] }>).then((r) => r.items),

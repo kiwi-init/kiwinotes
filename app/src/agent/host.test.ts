@@ -5,12 +5,20 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import path from "node:path";
 
 import { FAKE_AGENT_COMMAND } from "./fake/index.ts";
-import { AgentHost, ISOLATION_META, LEAN_SESSION_OPTIONS, sessionFileOf, WEB_TOOLS, type AgentEvent } from "./host.ts";
+import { AGY_WEB_KINDS, AgentHost, GEMINI_WEB_KINDS, ISOLATION_META, LEAN_SESSION_OPTIONS, sessionFileOf, WEB_TOOLS, type AgentEvent } from "./host.ts";
 
 /** O `_meta` que toda sessão leva: o enxuto por baixo, o isolamento por cima. */
 const SESSION_META = { claudeCode: { options: { ...LEAN_SESSION_OPTIONS, ...ISOLATION_META.claudeCode.options } } };
 import type { AgentError } from "./errors.ts";
 import { tempDir } from "../../test/tmp.ts";
+
+/**
+ * O tempo de cada teste que abre o agente falso (T935). Cada abertura é um `bun agent.ts` (~0,25 s com a máquina
+ * parada), e os testes abrem de 1 a 3, alguns com o `/lento` (2 s fixos). Com a máquina cheia, o tempo cresce junto com
+ * a carga: 12 cópias deste arquivo ao mesmo tempo levaram o maior a 4,1 s, e com os outros agentes compilando cinco
+ * testes diferentes passaram dos 5 s padrão do bun (#916). Nada trava: é só a máquina. Daí os 20 s.
+ */
+const AGENTE_MS = 20_000;
 
 const dirs: string[] = [];
 const hosts: AgentHost[] = [];
@@ -82,7 +90,7 @@ describe("o pedido", () => {
       { type: "text", text: "Este é o turno 1 desta sessão." },
       { type: "done", stopReason: "end_turn" },
     ]);
-  });
+  }, AGENTE_MS);
 
   test("o status diz a ferramenta que o agente está usando", async () => {
     const { h } = fakeHost(tmp());
@@ -95,7 +103,7 @@ describe("o pedido", () => {
       { type: "status", status: "thinking" },
     ]);
     expect(events.filter((e) => e.type === "text")).toHaveLength(20);
-  });
+  }, AGENTE_MS);
 
   test("um pedido por vez: o segundo, com o primeiro em andamento, é recusado com E_AGENT_BUSY", async () => {
     const { h } = fakeHost(tmp());
@@ -108,7 +116,7 @@ describe("o pedido", () => {
     expect((await first).stopReason).toBe("end_turn");
     expect(h.busy).toBe(false);
     expect((await h.ask("agora sim")).text).toContain("turno 2");
-  });
+  }, AGENTE_MS);
 
   test("cancelar termina o pedido com stopReason cancelled, e o próximo pedido funciona", async () => {
     const { h } = fakeHost(tmp());
@@ -121,14 +129,14 @@ describe("o pedido", () => {
     expect(a.stopReason).toBe("cancelled");
     expect(pieces).toBeLessThan(20);
     expect((await h.ask("depois")).stopReason).toBe("end_turn");
-  });
+  }, AGENTE_MS);
 
   test("cancelar sem pedido em andamento não faz nada", async () => {
     const { h } = fakeHost(tmp());
     await h.start();
     await h.cancel();
     expect((await h.ask("oi")).stopReason).toBe("end_turn");
-  });
+  }, AGENTE_MS);
 
   test("um pedido de permissão é recusado (sem tela, nenhuma ferramenta), e o evento diz qual", async () => {
     const { h } = fakeHost(tmp());
@@ -137,7 +145,7 @@ describe("o pedido", () => {
     const a = await h.ask("/permissao", (e) => events.push(e));
     expect(events).toContainEqual({ type: "permission", tool: "Bash", decision: "denied" });
     expect(a.text).toBe("permissão: reject");
-  });
+  }, AGENTE_MS);
 });
 
 describe("a sessão nova da janela (T13835)", () => {
@@ -159,7 +167,7 @@ describe("a sessão nova da janela (T13835)", () => {
     // A sessão nova leva o mesmo servidor do Kiwi e o mesmo isolamento da primeira.
     const [a, b] = opened();
     expect(b!.params).toEqual(a!.params);
-  });
+  }, AGENTE_MS);
 
   test("com o agente fechado, ou no meio de um pedido, não abre", async () => {
     const { h } = fakeHost(tmp());
@@ -168,7 +176,7 @@ describe("a sessão nova da janela (T13835)", () => {
     const asking = h.ask("um");
     expect((await rejection(h.newSession())).code).toBe("E_AGENT_BUSY");
     await asking;
-  });
+  }, AGENTE_MS);
 });
 
 describe("a sessão retomada", () => {
@@ -184,7 +192,7 @@ describe("a sessão retomada", () => {
     expect(second).toMatchObject({ sessionId: first.sessionId, resumed: true });
     expect((await again.ask("dois")).text).toContain("turno 2");
     expect(opened().map((o) => o.method)).toEqual(["session/new", "session/resume"]);
-  });
+  }, AGENTE_MS);
 
   test("o agente falso diz uma fala pronta com /diga (T13933, o print do README)", async () => {
     const { h } = fakeHost(tmp());
@@ -193,7 +201,7 @@ describe("a sessão retomada", () => {
       "O lançamento é em abril. Está na nota Prazo do lançamento.",
     );
     await h.stop();
-  });
+  }, AGENTE_MS);
 
   test("um agente que só sabe session/load retoma por ele, e a conversa repetida não entra na resposta", async () => {
     const dir = tmp();
@@ -207,7 +215,7 @@ describe("a sessão retomada", () => {
     const a = await again.ask("dois");
     expect(a.text).toBe('Você disse: "dois". Este é o turno 2 desta sessão.');
     expect(opened().map((o) => o.method)).toEqual(["session/new", "session/load"]);
-  });
+  }, AGENTE_MS);
 
   test("um agente que não retoma começa uma sessão nova a cada abertura", async () => {
     const dir = tmp();
@@ -218,7 +226,7 @@ describe("a sessão retomada", () => {
     const second = await again.start();
     expect(second.resumed).toBe(false);
     expect(second.sessionId).not.toBe(first.sessionId);
-  });
+  }, AGENTE_MS);
 
   test("uma sessão guardada que o agente não conhece mais vira uma sessão nova, sem erro", async () => {
     const dir = tmp();
@@ -231,7 +239,7 @@ describe("a sessão retomada", () => {
     expect(second.resumed).toBe(false);
     expect(second.sessionId).not.toBe(first.sessionId);
     expect(opened().map((o) => o.method)).toEqual(["session/new", "session/resume", "session/new"]);
-  });
+  }, AGENTE_MS);
 
   test("forgetSession faz a próxima abertura começar do zero", async () => {
     const dir = tmp();
@@ -241,7 +249,7 @@ describe("a sessão retomada", () => {
     h.forgetSession();
     const { h: again } = fakeHost(dir);
     expect((await again.start()).sessionId).not.toBe(first.sessionId);
-  });
+  }, AGENTE_MS);
 });
 
 describe("o isolamento", () => {
@@ -254,7 +262,7 @@ describe("o isolamento", () => {
     expect(created!.params.mcpServers).toEqual([]);
     expect(created!.params._meta).toEqual(SESSION_META);
     expect(ISOLATION_META.claudeCode.options).toEqual({ settingSources: [], strictMcpConfig: true, tools: [], allowDangerouslySkipPermissions: false });
-  });
+  }, AGENTE_MS);
 
   test("o enxuto (spec #19273): só a busca e a leitura de página entre as embutidas, e compacta em 200 mil", async () => {
     const dir = tmp();
@@ -265,7 +273,7 @@ describe("o isolamento", () => {
     expect(options.tools).not.toContain("Bash");
     expect(options.settings).toEqual({ autoCompactWindow: 200_000 });
     expect(h.sessionWeb).toBe(true);
-  });
+  }, AGENTE_MS);
 
   test("web desligada: as ferramentas de web nem existem na sessão, e a sessão nova segue o interruptor (revisão do T19300)", async () => {
     const dir = tmp();
@@ -283,7 +291,24 @@ describe("o isolamento", () => {
     await h.newSession();
     expect(tools(2)).toEqual([]);
     expect(h.sessionWeb).toBe(false);
-  });
+  }, AGENTE_MS);
+
+  test("o pedido de permissão do adaptador 0.106.0 (o nome no `name`, sem o `_meta`): a web ligada passa, e desligada é recusada pelo nome (spec #104, T235)", async () => {
+    const dir = tmp();
+    let web = true;
+    const { h } = fakeHost(dir, { webTools: () => web });
+    await h.start();
+    const events: AgentEvent[] = [];
+    // Ligada: o falso manda o pedido como o adaptador real, só com o `name` e o título `Search "…"`, e o host aceita.
+    expect((await h.ask("/web previsão do tempo", (e) => events.push(e))).text).toBe("busquei na web: previsão do tempo");
+    expect(events.filter((e) => e.type === "permission")).toEqual([]);
+    expect(events).toContainEqual({ type: "status", status: "running", tool: "WebSearch" });
+    // Desligada: a recusa diz a ferramenta pelo nome, e não pelo título.
+    web = false;
+    events.length = 0;
+    expect((await h.ask("/web! previsão do tempo", (e) => events.push(e))).text).toBe("web negada: a busca não aconteceu.");
+    expect(events).toContainEqual({ type: "permission", tool: "WebSearch", decision: "denied" });
+  }, AGENTE_MS);
 
   test("opções a mais vão junto, mas nunca trocam o isolamento (T8540)", async () => {
     const dir = tmp();
@@ -291,7 +316,7 @@ describe("o isolamento", () => {
     await h.start();
     const [created] = opened();
     expect(created!.params._meta).toEqual({ claudeCode: { options: { ...LEAN_SESSION_OPTIONS, persistSession: false, ...ISOLATION_META.claudeCode.options } } });
-  });
+  }, AGENTE_MS);
 
   test("retomar a sessão manda o mesmo isolamento", async () => {
     const dir = tmp();
@@ -303,7 +328,7 @@ describe("o isolamento", () => {
     const resumed = opened().find((o) => o.method === "session/resume");
     expect(resumed!.params._meta).toEqual(SESSION_META);
     expect(resumed!.params.mcpServers).toEqual([]);
-  });
+  }, AGENTE_MS);
 
   test("o processo do agente roda na pasta de trabalho dele", async () => {
     const dir = tmp();
@@ -312,7 +337,7 @@ describe("o isolamento", () => {
     await h.ask("oi");
     // O falso guarda as sessões na pasta onde roda: ela tem de ser a pasta de trabalho.
     expect(existsSync(path.join(dir, "agent", "work", ".fake-agent-sessions.json"))).toBe(true);
-  });
+  }, AGENTE_MS);
 });
 
 describe("os erros", () => {
@@ -337,7 +362,7 @@ describe("os erros", () => {
     expect(err.code).toBe("E_AGENT_NOT_INSTALLED");
     expect(err.message).toContain("não está instalado");
     expect(h.running).toBe(false);
-  });
+  }, AGENTE_MS);
 
   test("o agente que cai no meio do pedido chega como E_AGENT_FAILED, sem travar", async () => {
     const { h } = fakeHost(tmp());
@@ -346,7 +371,7 @@ describe("os erros", () => {
     expect(err.code).toBe("E_AGENT_FAILED");
     expect(err.message).toContain("falhou ao responder");
     expect(h.busy).toBe(false);
-  });
+  }, AGENTE_MS);
 
   test("depois de cair, o host volta a fechado: o pedido seguinte diz que falhou, e um start() abre de novo e retoma", async () => {
     const { h } = fakeHost(tmp());
@@ -357,14 +382,14 @@ describe("os erros", () => {
     const again = await h.start();
     expect(again).toMatchObject({ sessionId: first.sessionId, resumed: true });
     expect((await h.ask("voltei")).text).toContain("turno 2");
-  });
+  }, AGENTE_MS);
 
   test("um agente que sai antes da apresentação chega como E_AGENT_FAILED, e o processo é fechado", async () => {
     const { h } = fakeHost(tmp(), { command: [process.execPath, "-e", "process.exit(7)"] });
     const err = await rejection(h.start());
     expect(err.code).toBe("E_AGENT_FAILED");
     expect(h.running).toBe(false);
-  });
+  }, AGENTE_MS);
 });
 
 describe("as opções da sessão: o modelo e o esforço (T8678)", () => {
@@ -387,7 +412,7 @@ describe("as opções da sessão: o modelo e o esforço (T8678)", () => {
     expect(await open("haiku")).toBe("low");
     // Um modelo sem nível de esforço continua sem.
     expect(await open("opus-legacy")).toBeUndefined();
-  });
+  }, AGENTE_MS);
 
   test("a escolha da pessoa continua valendo", async () => {
     const dir = tmp();
@@ -401,7 +426,7 @@ describe("as opções da sessão: o modelo e o esforço (T8678)", () => {
     hosts.push(h);
     await h.start();
     expect(h.configValues.effort).toBe("medium");
-  });
+  }, AGENTE_MS);
 
   test("o host aplica os valores do Kiwi ao abrir, só onde o atual é outro", async () => {
     const dir = tmp();
@@ -418,14 +443,14 @@ describe("as opções da sessão: o modelo e o esforço (T8678)", () => {
     expect(h.configValues).toEqual({ model: "default", effort: "high" });
     const sets = readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((l) => l.method === "session/set_config_option");
     expect(sets.map((l) => [l.params.configId, l.params.value])).toEqual([["model", "default"]]); // o esforço já era high
-  });
+  }, AGENTE_MS);
 
   test("um valor que o agente não oferece fica de fora, e a sessão segue com o que tinha", async () => {
     const { h } = fakeHost(tmp());
     await h.start();
     expect(await h.applyConfig({ model: "nao-existe", effort: "low" })).toEqual({ applied: ["effort"], refused: ["model"] });
     expect(h.configValues).toEqual({ model: "fable", effort: "low" });
-  });
+  }, AGENTE_MS);
 
   test("um agente que não responde ao abrir: o teto dá E_AGENT_FAILED claro, e o processo é fechado", async () => {
     const h = new AgentHost({ name: "Agente falso", command: ["/bin/sleep", "30"], dir: path.join(tmp(), "agent"), startTimeoutMs: 300 });
@@ -436,7 +461,7 @@ describe("as opções da sessão: o modelo e o esforço (T8678)", () => {
     expect(err.code).toBe("E_AGENT_FAILED");
     expect(err.detail).toContain("não abriu a sessão em 0 s");
     expect(h.running).toBe(false);
-  });
+  }, AGENTE_MS);
 
   test("o killNow manda o SIGTERM na hora (a saída do app)", async () => {
     const { h } = fakeHost(tmp());
@@ -452,7 +477,7 @@ describe("as opções da sessão: o modelo e o esforço (T8678)", () => {
       await Bun.sleep(20);
     }
     throw new Error("o processo não saiu");
-  });
+  }, AGENTE_MS);
 });
 
 describe("nada liga sozinho", () => {
@@ -467,7 +492,7 @@ describe("nada liga sozinho", () => {
     const { h } = fakeHost(tmp());
     await expect(h.ask("oi")).rejects.toThrow("não está aberto");
     expect(h.running).toBe(false);
-  });
+  }, AGENTE_MS);
 });
 
 describe("as ferramentas do Kiwi no host (spec #7496)", () => {
@@ -500,7 +525,7 @@ describe("as ferramentas do Kiwi no host (spec #7496)", () => {
     expect(p.mcpServers).toEqual([server]);
     expect(p._meta.claudeCode.options.allowedTools).toEqual(["mcp__kiwi__*"]);
     expect(p._meta.claudeCode.options.tools).toEqual([]);
-  });
+  }, AGENTE_MS);
 
   test("um agente que não diz saber o HTTP do MCP não recebe o servidor", async () => {
     const { h, opened } = kiwiHost(tmp(), { KIWI_FAKE_AGENT_NO_MCP: "1" });
@@ -509,7 +534,7 @@ describe("as ferramentas do Kiwi no host (spec #7496)", () => {
     expect(p.mcpServers).toEqual([]);
     expect(p._meta.claudeCode.options.allowedTools).not.toContain("mcp__kiwi__*");
     expect(p._meta.claudeCode.options.tools).toEqual([]);
-  });
+  }, AGENTE_MS);
 
   test("a permissão: aceita a ferramenta do Kiwi, recusa o Bash", async () => {
     const { h } = kiwiHost(tmp());
@@ -518,21 +543,22 @@ describe("as ferramentas do Kiwi no host (spec #7496)", () => {
     const events: AgentEvent[] = [];
     expect((await h.ask("/permissao", (e) => events.push(e))).text).toBe("permissão: reject");
     expect(events).toContainEqual({ type: "permission", tool: "Bash", decision: "denied" });
-  });
+  }, AGENTE_MS);
 });
 
 describe("o Gemini no host (spec #24666)", () => {
   const server = { type: "http" as const, name: "kiwi", url: "http://127.0.0.1:1/mcp", headers: [{ name: "X-Kiwi-Token", value: "t" }] };
 
-  function geminiFake(dir: string) {
+  function geminiFake(dir: string, extra: Record<string, string> = {}, web?: { kinds: typeof GEMINI_WEB_KINDS; on: boolean }) {
     const log = path.join(dir, "fake-log.jsonl");
     const h = new AgentHost({
       name: "Gemini",
       kind: "gemini",
       command: FAKE_AGENT_COMMAND,
       dir: path.join(dir, "agent"),
-      env: { ...process.env, KIWI_FAKE_AGENT_LOG: log, KIWI_FAKE_AGENT_FLAVOR: "gemini" },
+      env: { ...process.env, KIWI_FAKE_AGENT_LOG: log, KIWI_FAKE_AGENT_FLAVOR: "gemini", ...extra },
       kiwiTools: { servers: () => [server], prefix: "mcp__kiwi__" },
+      ...(web ? { webKinds: web.kinds, webTools: () => web.on } : {}),
     });
     hosts.push(h);
     const lines = () => readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { method: string; params: Record<string, any> });
@@ -545,7 +571,7 @@ describe("o Gemini no host (spec #24666)", () => {
     const p = lines().find((l) => l.method === "session/new")!.params;
     expect(p._meta).toBeUndefined();
     expect(p.mcpServers).toEqual([server]);
-  });
+  }, AGENTE_MS);
 
   test("a ferramenta do Kiwi pelo nome do Gemini (_meta[\"gemini-cli\"].mcp): aceita, com o proceed_once dele", async () => {
     const { h } = geminiFake(tmp());
@@ -553,6 +579,40 @@ describe("o Gemini no host (spec #24666)", () => {
     const events: AgentEvent[] = [];
     expect((await h.ask("/permissao-kiwi", (e) => events.push(e))).text).toBe("permissão: proceed_once");
     expect(events.filter((e) => e.type === "permission")).toEqual([]);
+  }, AGENTE_MS);
+
+  test("o Gemini com o `name` cru do ACP e o `_meta` dele: o nome do `_meta` vale, e a ferramenta do Kiwi passa (revisão do T235)", async () => {
+    const { h } = geminiFake(tmp(), { KIWI_FAKE_AGENT_RAW_NAME: "1" });
+    await h.start();
+    const events: AgentEvent[] = [];
+    expect((await h.ask("/permissao-kiwi", (e) => events.push(e))).text).toBe("permissão: proceed_once");
+    expect(events.filter((e) => e.type === "permission")).toEqual([]);
+  }, AGENTE_MS);
+
+  test("com a web ligada, o Gemini só passa a busca e a página: o grep, o glob e o ls do tipo `search` seguem recusados (revisão do T557)", async () => {
+    const { h } = geminiFake(tmp(), {}, { kinds: GEMINI_WEB_KINDS, on: true });
+    await h.start();
+    const ask = async (kind: string, title: string) => (await h.ask(`/pedido-gemini ${kind} ${title}`, () => {})).text;
+    // Os títulos do Gemini CLI 0.72.0 (o `getDescription()` de cada uma).
+    expect(await ask("search", 'Searching the web for: "receita de bolo"')).toBe("pedido: proceed_once");
+    expect(await ask("fetch", "Fetching content from: https://exemplo.com")).toBe("pedido: proceed_once");
+    expect(await ask("search", "'senha' within ./")).toBe("pedido: cancel");
+    expect(await ask("search", "'**/*.env'")).toBe("pedido: cancel");
+    expect(await ask("search", "Documentos")).toBe("pedido: cancel");
+    // Com o título da web mas outro tipo, também não.
+    expect(await ask("read", 'Searching the web for: "receita"')).toBe("pedido: cancel");
+  }, AGENTE_MS);
+
+  test("com a web desligada, nem a busca do Gemini passa", async () => {
+    const { h } = geminiFake(tmp(), {}, { kinds: GEMINI_WEB_KINDS, on: false });
+    await h.start();
+    expect((await h.ask('/pedido-gemini search Searching the web for: "receita"', () => {})).text).toBe("pedido: cancel");
+    expect((await h.ask("/pedido-gemini fetch Fetching content from: https://exemplo.com", () => {})).text).toBe("pedido: cancel");
+  }, AGENTE_MS);
+
+  test("o agy: o tipo `search` é a `search_web` (o formato dele não está na doc; a primeira trava é o `tools` do agente)", () => {
+    expect(AGY_WEB_KINDS).toEqual([{ kind: "search", tool: "search_web" }]);
+    expect(GEMINI_WEB_KINDS.find((k) => k.kind === "search")?.title).toBe("Searching the web for: ");
   });
 
   test("a sessão do Gemini fica em session-gemini.json, e a session.json antiga não vale para ele", async () => {
@@ -564,7 +624,7 @@ describe("o Gemini no host (spec #24666)", () => {
     expect(s.resumed).toBe(false);
     expect(lines().map((l) => l.method)).not.toContain("session/load");
     expect(JSON.parse(readFileSync(sessionFileOf(path.join(dir, "agent"), "gemini"), "utf8")).sessionId).toBe(s.sessionId);
-  });
+  }, AGENTE_MS);
 });
 
 describe("o onExit (revisão do T8956)", () => {
@@ -581,5 +641,5 @@ describe("o onExit (revisão do T8956)", () => {
     await h.stop();
     await Bun.sleep(100);
     expect(exits).toEqual(["E_AGENT_FAILED"]);
-  });
+  }, AGENTE_MS);
 });
