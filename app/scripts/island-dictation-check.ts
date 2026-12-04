@@ -20,9 +20,11 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { helperForScripts } from "../src/headless/release-sdk.ts";
 
 const app = path.resolve(import.meta.dirname, "..");
-const helper = process.env.KIWI_HELPER ?? path.join(app, "..", "native", ".build", "release", "kiwi-helper");
+// O SDK do release (spec #2980); KIWI_HELPER_SDK=local desliga.
+const helper = helperForScripts(process.env.KIWI_HELPER ?? path.join(app, "..", "native", ".build", "release", "kiwi-helper"));
 if (!existsSync(helper)) {
   console.error(`sem o helper release em ${helper}: os tetos valem para ele. Rode \`swift build -c release --product kiwi-helper\` em native/.`);
   process.exit(2);
