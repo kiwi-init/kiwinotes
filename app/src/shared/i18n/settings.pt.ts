@@ -79,6 +79,8 @@ export const ptSettings = {
   // Os sons e o modo preciso.
   "cues.label": "Som ao começar e terminar",
   "cues.hint": "Um som curto quando o ditado ou a reunião começa e termina.",
+  "liveText.label": "Mostrar o texto enquanto eu falo",
+  "liveText.hint": "A pílula mostra as suas palavras enquanto você dita. Desligado, a pílula só mostra as ondas, e o ditado gasta menos CPU.",
   "precise.label": "Modo preciso",
   "precise.off": "Erra menos termos técnicos, com o seu dicionário. Leva ~0,3 s a mais por ditado. Ligar baixa o modelo ({size} MB) uma vez.",
   "precise.downloading": "Baixando o modelo: {pct}% de {size} MB, uma vez só. Até terminar, o ditado sai como sempre.",

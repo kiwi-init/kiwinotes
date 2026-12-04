@@ -165,36 +165,57 @@ final class Inserter {
         DispatchQueue.main.async { self.onEditLog?("paste: edit \(what) · \(app ?? "-")") }
     }
 
-    /// L23: reads the field for a short while after the paste. Reports the pasted stretch once the person stopped
-    /// changing it, or as it last read when the field is sent or left (only an edit seen in two reads in a row). A new
+    /// L23: reads the field for a short while after the paste. Reports each version of the pasted stretch once the person
+    /// stopped changing it (spec #71: the watch goes on, so a pause mid-correction or a second correction updates the
+    /// card), and the last one as it read when the field is sent or left (only an edit seen in two reads in a row). A new
     /// paste ends the watch. Off the main thread, on its own queue, so the next paste's check never waits for it.
     private func watchEdit(_ region: PastedRegion, element: Int, pid: pid_t?, app: String?, current: @escaping () -> Bool) {
+        runWatch(region, element: element, app: app, current: current,
+                 read: { Self.focus(app: pid).element.flatMap(Self.snapshot).map { .field(element: $0.element, value: $0.value) } ?? .none },
+                 sinceInput: { Self.secondsSinceLastInput() })
+    }
+
+    /// The watch loop, with the field and the last key or click given: the real ones (`watchEdit`), or a fake field
+    /// from the headless (`debugWatch`). When to read comes from the watcher (`wantsRead`).
+    private func runWatch(_ region: PastedRegion, element: Int, app: String?, current: @escaping () -> Bool,
+                          read readField: @escaping () -> PasteEditWatcher.Read, sinceInput: @escaping () -> TimeInterval) {
         edits.async { [weak self] in
             let start = ProcessInfo.processInfo.systemUptime
-            var watcher = PasteEditWatcher(region: region, element: element, start: start)
-            func finish(_ step: PasteEditWatcher.Step) {
+            func counts(_ w: PasteEditWatcher) -> String {
                 let after = String(format: "%.1f", ProcessInfo.processInfo.systemUptime - start)
-                let counts = "after \(after) s · reads \(watcher.reads) · edits seen \(watcher.changes)"
-                switch step {
-                case let .report(edited):
-                    self?.logEdit("reported · \(counts)", app: app)
+                return "after \(after) s · reads \(w.reads) · edits seen \(w.changes)"
+            }
+            PasteEditWatcher.run(
+                region: region, element: element,
+                clock: { ProcessInfo.processInfo.systemUptime }, sleep: { Thread.sleep(forTimeInterval: $0) },
+                read: readField, sinceInput: sinceInput, current: current,
+                report: { edited, w in
+                    self?.logEdit("reported #\(w.reports) · \(counts(w))", app: app)
                     DispatchQueue.main.async { self?.onEdited?(region.pasted, edited, app) }
-                case let .stop(reason):
-                    self?.logEdit("watch ended (\(reason)) · \(counts)", app: app)
-                case .wait: break
-                }
-            }
-            while ProcessInfo.processInfo.systemUptime - start < PasteEditWatch.window {
-                Thread.sleep(forTimeInterval: PasteEditWatch.interval)
-                let isCurrent = current()
-                let read: PasteEditWatcher.Read = isCurrent
-                    ? Self.focus(app: pid).element.flatMap(Self.snapshot).map { .field(element: $0.element, value: $0.value) } ?? .none
-                    : .none
-                let step = watcher.read(read, at: ProcessInfo.processInfo.systemUptime, current: isCurrent)
-                if step != .wait { return finish(step) }
-            }
-            finish(watcher.end("window"))
+                },
+                ended: { reason, w in self?.logEdit("watch ended (\(reason)) · \(counts(w)) · reported \(w.reports)", app: app) })
         }
+    }
+
+    /// Spec #71, only with `KIWI_DEBUG=1`: the edit watch on a fake field, for the headless CLI and its timing. The field
+    /// reads `before` + `pasted` + `after` at first, then each `timeline` value from its time on (seconds after the
+    /// call); each change counts as a key. The same loop, log and `paste.edited` as a real paste; a new paste ends it.
+    func debugWatch(prefix: String, pasted: String, suffix: String, timeline: [(at: TimeInterval, value: String)], app: String?) {
+        generation += 1
+        let gen = generation
+        let start = ProcessInfo.processInfo.systemUptime
+        let initial = prefix + pasted + suffix
+        let steps = timeline.sorted { $0.at < $1.at }
+        let current = { DispatchQueue.main.sync { self.generation == gen } }
+        runWatch(PastedRegion(prefix: prefix, pasted: pasted, suffix: suffix), element: 1, app: app, current: current,
+                 read: {
+                     let t = ProcessInfo.processInfo.systemUptime - start
+                     return .field(element: 1, value: steps.last { $0.at <= t }?.value ?? initial)
+                 },
+                 sinceInput: {
+                     let t = ProcessInfo.processInfo.systemUptime - start
+                     return steps.last { $0.at <= t }.map { t - $0.at } ?? .infinity
+                 })
     }
 
     /// O campo em foco como o `PasteCheck` vê: o papel, o texto (se não for grande), a contagem e o cursor. Nunca um

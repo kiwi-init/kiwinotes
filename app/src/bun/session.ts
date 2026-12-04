@@ -7,7 +7,8 @@ import os from "node:os";
 import path from "node:path";
 
 import { sidecarLlm } from "../cleanup/index.ts";
-import { CorrectionOffers } from "./learn-dictionary.ts";
+import { CorrectionOffers, learnFromService } from "./learn-dictionary.ts";
+import { ServiceSocket, serviceSocketPath } from "./service-socket.ts";
 import type { LlmMode } from "../cleanup/types.ts";
 import { followLocale, sendLocale, syncHelper } from "./helper-locale.ts";
 import { type Command, defaultSocketPath, type Event, type LearnAnswer, type LlmStatus, type Permission, type Permissions } from "../shared/ipc.ts";
@@ -109,6 +110,15 @@ export function shortcutsConfig(settings: Pick<AppSettings, "shortcuts">): Extra
   return { type: "config.set", shortcuts: Object.fromEntries(GLOBAL_SHORTCUT_IDS.filter((id) => id !== "agent").map((id) => [id, settings.shortcuts[id]])) };
 }
 
+/**
+ * Os ajustes de reunião (R6), os sons (T5833) e o texto ao vivo na pílula (spec #71) num `config.set` só deles: um helper
+ * de antes do R2 recusa os campos e não leva junto o atalho das notas. O `liveText` vale a partir do próximo ditado.
+ */
+export function dictationConfig(settings: Pick<AppSettings, "meetings" | "cues" | "liveText">): Extract<Command, { type: "config.set" }> {
+  const m = settings.meetings;
+  return { type: "config.set", meetingSuggest: m.suggest, meetingApps: m.apps, cues: settings.cues, liveText: settings.liveText };
+}
+
 export class Session {
   readonly sidecar: Sidecar;
   readonly dictation: Dictation;
@@ -124,6 +134,8 @@ export class Session {
   private statusListeners = new Set<(s: SessionStatus) => void>();
   /** L26: a correção depois de colar vira pergunta no cartão do helper. */
   private readonly offers = new CorrectionOffers(stores.dictionary, (c) => this.sidecar.send(c), (terms) => this.dictionaryChanged(terms));
+  /** Spec #71 B (T601): o Serviço "Adicionar ao dicionário do Kiwi" pergunta por aqui. Sem caminho possível, sem Serviço. */
+  private readonly service = ((p) => (p ? new ServiceSocket(p, (word) => this.serviceLearn(word)) : undefined))(serviceSocketPath());
 
   private offLocale?: () => void;
 
@@ -255,6 +267,11 @@ export class Session {
     }
     this.sidecar.onSupervision(() => this.emitStatus());
     this.sidecar.start();
+    try {
+      this.service?.start();
+    } catch (e) {
+      console.warn(`[learn] service socket: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   stop(): Promise<void> {
@@ -262,7 +279,18 @@ export class Session {
     this.permissions.detach();
     stores.recoveries.stop();
     this.offLocale?.();
+    this.service?.stop();
     return Promise.all([this.sidecar.stop(),this.meetingNotes.detach()]).then(()=>{});
+  }
+
+  /**
+   * Spec #71 B (T601): a seleção do Serviço vira o cartão com o campo (`learn.ask`). "Adicionar" grava a troca no
+   * dicionário, como o cartão do ditado (a seleção vira alias da certa), e devolve a certa; o resto devolve `null`, e a
+   * seleção volta intacta. O teto fica abaixo do que o ajudante espera (28 s).
+   */
+  async serviceLearn(word: string): Promise<string | null> {
+    if (!this.sidecar.ready) return null;
+    return learnFromService(word, (ask) => this.sidecar.send(ask, undefined, 27_000), stores.dictionary, (terms) => this.dictionaryChanged(terms));
   }
 
   async checkSpelling(word: string, language?: string): Promise<SpellingResult> {
@@ -355,11 +383,8 @@ export class Session {
     // atalho das notas.
     const mic = await this.sidecar.send({ type: "config.set", microphone: settings.microphone }).catch(() => undefined);
     if (mic && !mic.ok) console.warn(`[session] config.set microphone: ${mic.error}`);
-    // Os ajustes de reunião (R6) num `config.set` só deles, pelo mesmo motivo: um helper de antes do R2 recusa os campos.
-    const m = settings.meetings;
-    const meeting = await this.sidecar
-      .send({ type: "config.set", meetingSuggest: m.suggest, meetingApps: m.apps, cues: settings.cues })
-      .catch(() => undefined);
+    // Os ajustes de reunião, os sons e o texto ao vivo num `config.set` só deles, pelo mesmo motivo (`dictationConfig`).
+    const meeting = await this.sidecar.send(dictationConfig(settings)).catch(() => undefined);
     if (meeting && !meeting.ok) console.warn(`[session] config.set meetings: ${meeting.error}`);
     // O modo preciso (T6602) por último e sem esperar: ligar pode baixar 270 MB.
     void this.precise.apply(settings.preciseDictation);

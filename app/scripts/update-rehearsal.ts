@@ -32,6 +32,7 @@ import { tmpdir, userInfo } from "node:os";
 import path from "node:path";
 
 import { AppUpdates, compareVersions, IDENTIFIER, type LocalInfo, preparedUpdate, type UpdateCheck, type UpdaterApi, verifyPrepared, verifyUpdateApp } from "../src/bun/updates.ts";
+import { SERVICE_APP, SERVICE_EXECUTABLE } from "./app-plist.ts";
 import { pack, unpack } from "./signing.ts";
 
 const APP = "Kiwi Notes.app";
@@ -244,6 +245,28 @@ export class RehearsalUpdater implements UpdaterApi {
   }
 }
 
+/**
+ * O app do Serviço "Adicionar ao dicionário do Kiwi" (spec #71 B, T601) na atualização. `null` quando a versão nova
+ * (`newApp`) não o tem: nada a conferir. Senão, o que falta no app preparado: o app do Serviço com o mesmo executável
+ * e o mesmo Info.plist (com ou sem o NSServices, como a versão nova), e o selo do app preparado inteiro, com os
+ * bundles de dentro (`codesign --verify --deep --strict`).
+ */
+export function serviceAppProblems(newApp: string, preparedApp: string, run: Run = runTool): string[] | null {
+  const rel = path.join("Contents", "Helpers", SERVICE_APP);
+  const files = [path.join(rel, "Contents", "Info.plist"), path.join(rel, "Contents", "MacOS", SERVICE_EXECUTABLE)];
+  if (!existsSync(path.join(newApp, files[0]!))) return null;
+  const problems: string[] = [];
+  for (const f of files) {
+    const want = path.join(newApp, f);
+    const got = path.join(preparedApp, f);
+    if (!existsSync(got)) problems.push(`${f}: missing in the prepared app`);
+    else if (!readFileSync(got).equals(readFileSync(want))) problems.push(`${f}: differs from the new version`);
+  }
+  const seal = run("codesign", ["--verify", "--deep", "--strict", preparedApp]);
+  if (seal.code !== 0) problems.push(`codesign --verify --deep --strict: ${seal.out.slice(-300)}`);
+  return problems;
+}
+
 /** O app de um `.app` ou de um `.tar.zst`, aberto em `dir`. */
 function openApp(source: string, dir: string): string {
   mkdirSync(dir, { recursive: true });
@@ -261,7 +284,7 @@ function openApp(source: string, dir: string): string {
  * Uma versão de ensaio no feed: a árvore de `source` com outra versão e outro hash, assinada ad hoc e empacotada como o
  * release (`release.ts` → `signing.ts`: ustar, sem os atributos do macOS).
  */
-function deriveVersion(source: string, stage: string, installed: LocalInfo, feed: string): Manifest {
+function deriveVersion(source: string, stage: string, installed: LocalInfo, feed: string): { manifest: Manifest; app: string } {
   const appB = openApp(source, stage);
   const version = rehearsalVersion(installed.version);
   const hash = rehearsalHash();
@@ -269,7 +292,7 @@ function deriveVersion(source: string, stage: string, installed: LocalInfo, feed
   must("codesign", ["--force", "--deep", "--sign", "-", appB], "assinar ad hoc a versão de ensaio");
   const manifest: Manifest = { schemaVersion: 1, identifier: installed.identifier, channel: installed.channel, version, hash, platform: PLATFORM, arch: ARCH, artifact: { file: `${CHANNEL}-${PLATFORM}-${ARCH}-KiwiNotes.app.tar.zst` } };
   pack(stage, [APP], path.join(feed, manifest.artifact.file));
-  return manifest;
+  return { manifest, app: appB };
 }
 
 /** A última versão publicada (o `latest`), o tar.zst que o app instalado de verdade tem. */
@@ -321,8 +344,14 @@ async function main(): Promise<void> {
   // O HOME de verdade pelo getpwuid, não pelo ambiente: é ele que o ensaio não pode tocar.
   const realHome = userInfo().homedir;
   const before = snapshot(realHome);
-  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "kiwi-ensaio-home-")));
-  const work = realpathSync(mkdtempSync(path.join(tmpdir(), "kiwi-ensaio-")));
+  // Dentro de pastas `.noindex`: o Spotlight não registra os .app do ensaio na sessão de quem usa o Mac (lead #655).
+  const noindex = (prefix: string) => {
+    const dir = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), prefix))), "ensaio.noindex");
+    mkdirSync(dir);
+    return dir;
+  };
+  const home = noindex("kiwi-ensaio-home-");
+  const work = noindex("kiwi-ensaio-");
   if (home.startsWith(`${realHome}/Library`) || home === realHome) throw new Error(`ensaio: o HOME temporário ${home} não pode ficar no HOME de verdade`);
   const feed = path.join(work, "feed");
   mkdirSync(feed);
@@ -367,7 +396,7 @@ async function main(): Promise<void> {
     // 1b. O registro órfão (#559), o estado do Mac do harry: uma versão anterior preparada de verdade pelo helper, e a
     // pasta preparada dela apagada à mão. Ficam o registro e a receita, que apontam para a pasta que sumiu.
     if (args.orphan) {
-      const prev = deriveVersion(fromSource, path.join(work, "orphan"), vA, feed);
+      const { manifest: prev } = deriveVersion(fromSource, path.join(work, "orphan"), vA, feed);
       writeFileSync(path.join(feed, `${CHANNEL}-${PLATFORM}-${ARCH}-update.json`), JSON.stringify(prev));
       const earlier = new RehearsalUpdater({ installed: { ...vA, baseUrl }, channelRoot, appBundle: appA, helper, home, log: say });
       await earlier.checkForUpdate();
@@ -380,14 +409,16 @@ async function main(): Promise<void> {
 
     // 2. A versão nova no feed: o out/ do release.ts, ou a mesma árvore com outra versão, assinada ad hoc.
     let manifest: Manifest;
+    let newApp: string;
     if (args.to === "derive") {
-      manifest = deriveVersion(fromSource, path.join(work, "derive"), vA, feed);
+      ({ manifest, app: newApp } = deriveVersion(fromSource, path.join(work, "derive"), vA, feed));
     } else {
       const out = path.resolve(args.to);
       const json = readdirSync(out).find((f) => f.endsWith("-update.json"));
       if (!json) throw new Error(`ensaio: ${out} não tem o *-update.json`);
       manifest = readJson<Manifest>(path.join(out, json));
       cpSync(path.join(out, manifest.artifact.file), path.join(feed, manifest.artifact.file));
+      newApp = openApp(path.join(out, manifest.artifact.file), path.join(work, "nova"));
       if (compareVersions(manifest.version, vA.version) !== 1) throw new Error(`ensaio: a versão nova ${manifest.version} não é mais nova que ${vA.version}`);
     }
     writeFileSync(path.join(feed, `${CHANNEL}-${PLATFORM}-${ARCH}-update.json`), JSON.stringify(manifest));
@@ -421,6 +452,10 @@ async function main(): Promise<void> {
         const tree = preparedTree(stage);
         check(tree.stage.length === 1 && tree.stage[0] === APP, `a pasta preparada tem um item só, o ${APP} (${JSON.stringify(tree.stage)})`);
         check(tree.resources.includes("version.json"), "o version.json está um nível abaixo, no app");
+        // O app do Serviço (T601): a atualização o leva, igual, e o selo do app preparado cobre ele.
+        const service = serviceAppProblems(newApp, path.join(stage, APP));
+        if (service === null) say(`a versão nova não tem o ${SERVICE_APP}: nada a conferir dele`);
+        else check(service.length === 0, `o ${SERVICE_APP} está no app preparado, igual ao da versão nova, e o codesign --verify --deep --strict dele passa${service.length ? `: ${service.join("; ")}` : ""}`);
         const old = verifyUpdateApp(stage, { hash: manifest.hash }, run);
         check(old === OLD_VERIFIER_ERROR, `o verificador da 11.16 e da 11.17 recusa esta pasta: "${old}"`);
         if (args.adHoc) {
@@ -444,8 +479,8 @@ async function main(): Promise<void> {
     // O HOME de verdade sai como `~`: o nome de quem usa o Mac não vai para o log nem para o corpo do PR.
     const tilde = (p: string) => p.replace(realHome, "~");
     check(diff.length === 0, `nada mudou fora do HOME temporário (${tilde(guardedPaths(realHome).appSupport)}, /Applications/${APP}*)${diff.length ? `: ${diff.slice(0, 5).map(tilde).join("; ")}` : ""}`);
-    rmSync(home, { recursive: true, force: true });
-    rmSync(work, { recursive: true, force: true });
+    rmSync(path.dirname(home), { recursive: true, force: true });
+    rmSync(path.dirname(work), { recursive: true, force: true });
   }
   console.log(failed ? "ensaio: FALHOU" : "ensaio: tudo certo");
   process.exit(failed ? 1 : 0);

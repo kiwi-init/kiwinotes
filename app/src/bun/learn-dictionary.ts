@@ -130,3 +130,27 @@ export class CorrectionOffers {
     return "learned";
   }
 }
+
+/** O que o Serviço manda ao helper: o `learn.ask`, e a resposta do cartão (ou nada, se o helper não respondeu). */
+export type SendAsk = (ask: { type: "learn.ask"; word: string }) => Promise<
+  { ok: true; data: { answer: "add"; to: string } | { answer: "notNow" | "expired" } } | { ok: false } | undefined
+>;
+
+/**
+ * Spec #71 B (T601): a seleção do Serviço "Adicionar ao dicionário do Kiwi" vira o cartão com o campo. "Adicionar" grava
+ * como o cartão do ditado (a seleção vira alias da certa; a mesma grafia vira só o termo) e devolve a certa, para trocar
+ * a seleção. Fechar, o tempo acabar ou o helper falhar devolve `null`: a seleção volta intacta.
+ */
+export async function learnFromService(
+  word: string,
+  send: SendAsk,
+  store: LearningStore,
+  learned: (terms: DictionaryTerm[]) => Promise<void>,
+): Promise<string | null> {
+  const result = await send({ type: "learn.ask", word }).catch(() => undefined);
+  if (!result?.ok || result.data.answer !== "add") return null;
+  const to = result.data.to;
+  const saved = await acceptOffer(store, { from: word, to }).catch(() => null);
+  if (saved) await learned(saved);
+  return to;
+}

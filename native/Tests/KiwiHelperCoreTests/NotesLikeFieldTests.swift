@@ -92,13 +92,13 @@ final class NotesLikeFieldTests: XCTestCase {
         }
     }
 
-    /// The edit watch, one read every `PasteEditWatch.interval`, with the person's keys between the reads.
+    /// The edit watch, one read every `PasteEditWatch.tick`, with the person's keys between the reads.
     private struct Clock {
         var watcher: PasteEditWatcher
         var now: TimeInterval = 0
 
         mutating func tick(_ field: NotesLikeField) -> PasteEditWatcher.Step {
-            now += PasteEditWatch.interval
+            now += PasteEditWatch.tick
             return now < PasteEditWatch.window ? watcher.read(field.read, at: now) : watcher.end("window")
         }
 

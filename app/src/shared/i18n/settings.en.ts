@@ -74,6 +74,8 @@ export const enSettings: { readonly [K in keyof typeof ptSettings]: Entry } = {
 
   "cues.label": "Sound at start and end",
   "cues.hint": "A short sound when dictation or a meeting starts and ends.",
+  "liveText.label": "Show the text while I speak",
+  "liveText.hint": "The pill shows your words as you dictate. Off, the pill only shows the waves, and dictation uses less CPU.",
   "precise.label": "Precise mode",
   "precise.off": "Gets fewer technical terms wrong, using your dictionary. Takes ~0.3 s more per dictation. Turning it on downloads the model ({size} MB) once.",
   "precise.downloading": "Downloading the model: {pct}% of {size} MB, only once. Until it's done, dictation works as always.",

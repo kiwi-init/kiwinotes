@@ -1,11 +1,25 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { compareVersions, type LocalInfo } from "../src/bun/updates.ts";
 import { tempDir } from "../test/tmp.ts";
 import { stampVersion } from "./update-feed.ts";
-import { applyAllowed, channelRootFor, type Manifest, prepareRequest, rehearsalHash, rehearsalVersion, snapshot, snapshotDiff, stampRehearsalVersion } from "./update-rehearsal.ts";
+import { applyServiceApp, SERVICE_APP, SERVICE_EXECUTABLE } from "./app-plist.ts";
+import { signAdHoc } from "./signing.ts";
+import {
+  applyAllowed,
+  channelRootFor,
+  type Manifest,
+  prepareRequest,
+  rehearsalHash,
+  rehearsalVersion,
+  serviceAppProblems,
+  snapshot,
+  snapshotDiff,
+  stampRehearsalVersion,
+} from "./update-rehearsal.ts";
 
 const LOCAL: LocalInfo = { identifier: "app.kiwinotes.desktop", channel: "stable", version: "2026.11.17", hash: "aaaa", baseUrl: "http://127.0.0.1:4000" };
 const MANIFEST: Manifest = {
@@ -127,5 +141,92 @@ describe("o workflow do ensaio (T36714): nada publica, tagueia ou mexe no latest
       return text.slice(start, end).split("\n").map((l) => l.trim()).filter(Boolean);
     };
     expect(block(rehearsal)).toEqual(block(release));
+  });
+});
+
+describe("o app do Serviço na atualização (T601, #912)", () => {
+  /** Um "Kiwi Notes.app" de mentira com o app do Serviço, como o hook do build o deixa, assinado ad hoc. */
+  function appWithService(dir: string, services: Record<string, string> = {}): string {
+    const app = path.join(dir, "Kiwi Notes.app");
+    mkdirSync(path.join(app, "Contents", "MacOS"), { recursive: true });
+    writeFileSync(path.join(app, "Contents", "Info.plist"), `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>exemplo</string>
+<key>CFBundleIdentifier</key><string>app.kiwinotes.test</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>1.2.3</string>
+<key>CFBundleShortVersionString</key><string>1.2.3</string>
+</dict></plist>
+`);
+    copyFileSync("/usr/bin/true", path.join(app, "Contents", "MacOS", "exemplo"));
+    const bin = path.join(app, "Contents", "Resources", "app", "bin");
+    mkdirSync(bin, { recursive: true });
+    copyFileSync("/usr/bin/true", path.join(bin, SERVICE_EXECUTABLE));
+    applyServiceApp(path.join(app, "Contents", "Info.plist"), services);
+    signAdHoc(path.join(app, "Contents", "Helpers", SERVICE_APP));
+    signAdHoc(app);
+    return app;
+  }
+  /** O app preparado: a mesma árvore, copiada como o helper do Electrobun a deixa. */
+  function copyOf(app: string, dir: string): string {
+    const out = path.join(dir, "Kiwi Notes.app");
+    spawnSync("ditto", [app, out]);
+    return out;
+  }
+  const plistOf = (app: string) => path.join(app, "Contents", "Helpers", SERVICE_APP, "Contents", "Info.plist");
+
+  test("a versão nova sem o app do Serviço: nada a conferir", () => {
+    const dir = tempDir("kiwinotes-ensaio-servico-");
+    try {
+      const plain = path.join(dir, "a.noindex", "Kiwi Notes.app");
+      mkdirSync(path.join(plain, "Contents"), { recursive: true });
+      expect(serviceAppProblems(plain, plain)).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("o app preparado igual ao da versão nova passa, com e sem o NSServices", () => {
+    const dir = tempDir("kiwinotes-ensaio-servico-");
+    try {
+      for (const [name, env] of [["dev", {}], ["release", { KIWI_SERVICES: "1" }]] as const) {
+        const app = appWithService(path.join(dir, `${name}-nova.noindex`), env);
+        expect(serviceAppProblems(app, copyOf(app, path.join(dir, `${name}-preparada.noindex`)))).toEqual([]);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("sem o app do Serviço, com outro Info.plist ou com o selo quebrado, o ensaio acusa", () => {
+    const dir = tempDir("kiwinotes-ensaio-servico-");
+    try {
+      const app = appWithService(path.join(dir, "nova.noindex"), { KIWI_SERVICES: "1" });
+
+      const missing = copyOf(app, path.join(dir, "sem.noindex"));
+      rmSync(path.join(missing, "Contents", "Helpers"), { recursive: true });
+      const a = serviceAppProblems(app, missing)!;
+      expect(a.slice(0, 2)).toEqual([
+        `Contents/Helpers/${SERVICE_APP}/Contents/Info.plist: missing in the prepared app`,
+        `Contents/Helpers/${SERVICE_APP}/Contents/MacOS/${SERVICE_EXECUTABLE}: missing in the prepared app`,
+      ]);
+
+      // A versão de dev no lugar da do release: o Info.plist sem o NSServices (e o selo, que o cobre, também cai).
+      const other = copyOf(app, path.join(dir, "outro.noindex"));
+      writeFileSync(plistOf(other), readFileSync(plistOf(appWithService(path.join(dir, "dev.noindex"))), "utf8"));
+      const b = serviceAppProblems(app, other)!;
+      expect(b[0]).toBe(`Contents/Helpers/${SERVICE_APP}/Contents/Info.plist: differs from the new version`);
+      expect(b.some((p) => p.startsWith("codesign --verify --deep --strict: "))).toBe(true);
+
+      // Os mesmos bytes, mas um arquivo a mais dentro do app do Serviço: só o selo acusa.
+      const extra = copyOf(app, path.join(dir, "selo.noindex"));
+      writeFileSync(path.join(extra, "Contents", "Helpers", SERVICE_APP, "Contents", "MacOS", "exemplo-extra"), "x");
+      const c = serviceAppProblems(app, extra)!;
+      expect(c.length).toBe(1);
+      expect(c[0]).toStartWith("codesign --verify --deep --strict: ");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

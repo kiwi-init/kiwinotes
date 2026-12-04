@@ -25,7 +25,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
-import { applyAppPlist } from "./app-plist.ts";
+import { applyAppPlist, applyServiceApp } from "./app-plist.ts";
 import { resealBundles, signAdHoc } from "./signing.ts";
 
 /** No Info.plist do wrapper: o ambiente que o LaunchServices passa ao extractor (T951). */
@@ -66,11 +66,18 @@ function infoPlists(dir: string, depth = 4): string[] {
     if (!bundles.length) throw new Error(`info-plist: no .tar.zst in ${buildDir} or ${resources}`);
     for (const file of resealBundles(bundles)) console.log(`info-plist: re-signed the app inside ${file}`);
   }
+  const helperApps: string[] = [];
   for (const p of plists) {
     // As frases do mic em cada língua (T29006), antes da assinatura, que sela os recursos (`app-plist.ts`).
     const strings = applyAppPlist(p);
     console.log(`info-plist: usage descriptions, display name and short version in ${p}`);
     for (const f of strings) console.log(`info-plist: ${path.relative(path.dirname(path.dirname(p)), f)}`);
+    // O app do Serviço "Adicionar ao dicionário do Kiwi" em Contents/Helpers/ (spec #71 B, T601); o NSServices só no release.
+    const service = applyServiceApp(p);
+    if (service) {
+      helperApps.push(service);
+      console.log(`info-plist: ${path.relative(path.dirname(path.dirname(p)), service)} (KIWI_SERVICES=${process.env.KIWI_SERVICES || "off"})`);
+    }
   }
   if (wrapper) {
     const plist = path.join(wrapper, "Contents", "Info.plist");
@@ -79,7 +86,7 @@ function infoPlists(dir: string, depth = 4): string[] {
     console.log(`info-plist: installer window closes on its own (LSEnvironment) in ${plist}`);
   }
   // Assina depois de mexer em todos os Info.plist: o de dentro primeiro, se um .app estiver dentro do outro.
-  const apps = [...plists].map((p) => path.dirname(path.dirname(p))).sort((a, b) => b.length - a.length);
+  const apps = [...[...plists].map((p) => path.dirname(path.dirname(p))), ...helperApps].sort((a, b) => b.length - a.length);
   for (const app of apps) {
     signAdHoc(app);
     console.log(`info-plist: signed ad hoc ${app}`);

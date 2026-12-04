@@ -125,6 +125,8 @@ export type Command =
       agentBusy?: boolean;
       /** Os sons de início e de fim do ditado e da reunião (T5833; padrão: ligados). */
       cues?: boolean;
+      /** O texto ao vivo na pílula (spec #71; padrão: ligado). Desligado, o helper não decodifica durante a fala. */
+      liveText?: boolean;
       /**
        * O modo preciso (T6602): o caminho do GGUF do Whisper small que o app baixou, ou null para desligar. Com o modelo
        * carregado (`stt.precise ready`), os ditados saem pelo Whisper, com o dicionário como prompt. Vai num `config.set`
@@ -145,8 +147,13 @@ export type Command =
   | { type: "meeting.answer"; answer: MeetingAnswer }
   /** L26: o cartão "Adicionar ao dicionário? Cilo → SILO" para a correção feita logo depois de colar. */
   | { type: "learn.offer"; from: string; to: string }
-  /** Um botão do cartão, vindo do app ou de um teste (no headless não há cartão). */
-  | { type: "learn.answer"; answer: Exclude<LearnAnswer, "expired"> }
+  /** Um botão do cartão, vindo do app ou de um teste (no headless não há cartão). No cartão do Serviço, `to` é a palavra do campo. */
+  | { type: "learn.answer"; answer: Exclude<LearnAnswer, "expired">; to?: string }
+  /**
+   * Spec #71 B (T601): o Serviço "Adicionar ao dicionário do Kiwi" recebeu a seleção. O cartão pede a palavra certa num
+   * campo; o `result` só sai quando a pessoa responde (ou em 26 s).
+   */
+  | { type: "learn.ask"; word: string }
   /** Delete whole chunks ending before the final watermark minus the ASR look-behind (2 s by default). */
   | { type: "meeting.ack"; session: string; channel: "mine" | "system"; finalThroughFrame: number; contextFrames?: number }
   | { type: "dictation.retry"; recordingId:string }
@@ -242,7 +249,13 @@ export type Command =
   /** KIWI_DEBUG=1: processos inventados usando o mic, para testar o perceber a reunião sem olhar o áudio de verdade (R2). */
   | { type: "debug.meetingMicUsers"; users: { pid: number; bundleId: string }[] }
   /** Headless e KIWI_DEBUG=1 (T18410): a fala com o Kiwi-cat com o mic silencioso; `drop` é o mic que cai. */
-  | { type: "debug.agentRecording"; action: "start" | "stop" | "cancel" | "drop" };
+  | { type: "debug.agentRecording"; action: "start" | "stop" | "cancel" | "drop" }
+  /**
+   * KIWI_DEBUG=1 (spec #71): a vigia da correção depois de colar num campo falso. O campo começa com `prefix` + `pasted`
+   * + `suffix` e passa a cada `value` da `timeline` no seu tempo (segundos depois do comando); cada troca conta como uma
+   * tecla. Sai o mesmo `paste.edited` e o mesmo log `paste: edit` de uma colagem de verdade.
+   */
+  | { type: "debug.pasteEdit"; pasted: string; prefix?: string; suffix?: string; timeline: { at: number; value: string }[]; app?: string };
 
 /**
  * O campo descrito em vez de lido (T1740): com `insert.text {dryRun, simulate}`, o helper responde o plano e o espaço
@@ -277,6 +290,7 @@ export interface CommandResults {
   "meeting.answer": Record<string, never>;
   "learn.offer": Record<string, never>;
   "learn.answer": Record<string, never>;
+  "learn.ask": { answer: "add"; to: string } | { answer: "notNow" | "expired" };
   "dictation.retry": RecoveredTranscript;
   "record.start": Record<string, never>;
   "record.stop": Record<string, never>;
@@ -328,6 +342,7 @@ export interface CommandResults {
   "debug.transcribe": Record<string, never>;
   "debug.meetingMicUsers": Record<string, never>;
   "debug.agentRecording": Record<string, never>;
+  "debug.pasteEdit": { watching: boolean };
 }
 
 // ---------------------------------------------------------- sidecar → Bun
@@ -594,6 +609,7 @@ const COMMAND_TYPES: ReadonlySet<string> = new Set<CommandType>([
   "meeting.answer",
   "learn.offer",
   "learn.answer",
+  "learn.ask",
   "dictation.retry",
   "record.start",
   "record.stop",
@@ -621,6 +637,7 @@ const COMMAND_TYPES: ReadonlySet<string> = new Set<CommandType>([
   "shortcut.cancel",
   "debug.transcribe",
   "debug.meetingMicUsers",
+  "debug.pasteEdit",
 ]);
 
 const EVENT_TYPES: ReadonlySet<string> = new Set<EventType>([
