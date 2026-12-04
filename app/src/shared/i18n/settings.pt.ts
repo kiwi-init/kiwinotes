@@ -80,7 +80,7 @@ export const ptSettings = {
   "cues.label": "Som ao começar e terminar",
   "cues.hint": "Um som curto quando o ditado ou a reunião começa e termina.",
   "liveText.label": "Mostrar o texto enquanto eu falo",
-  "liveText.hint": "A pílula mostra as suas palavras enquanto você dita. Desligado, a pílula só mostra as ondas, e o ditado gasta menos CPU.",
+  "liveText.hint": "A pílula e a ilha mostram as suas palavras enquanto você dita. Desligado, elas só mostram as ondas, e o ditado gasta menos CPU.",
   "island.section": "A ilha no notch",
   "island.on.label": "Mostrar a ilha no alto da tela",
   "island.on.hint": "Em repouso, nada aparece. Com o ponteiro no notch (ou no alto, no centro, num Mac sem notch), ela abre com a data, a bateria e os atalhos. Um ponto só aparece gravando, ditando ou com o Kiwi respondendo. Desligada, a pílula do ditado e a janela do Kiwi seguem como hoje.",

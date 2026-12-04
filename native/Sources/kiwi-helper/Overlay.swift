@@ -50,6 +50,9 @@ final class Overlay {
     var placePanel: ((NSPanel) -> Void)?
     /// The dictation showing now is in the island.
     private(set) var inIsland = false
+    /// "Mostrar o texto enquanto eu falo" (spec #71), from the helper's `LiveTextSwitch`: off by default (harry #3093). The
+    /// island reads it when a dictation starts; the pill never gets text with it off (no `LiveText` session).
+    var liveText = false
     /// The pill's panel is on screen (the island's probe checks that it never is, with the island on).
     var pillOnScreen: Bool { panel?.isVisible == true }
 
@@ -106,7 +109,7 @@ final class Overlay {
         state.live = model.live
         state.bars = model.bars
         if inIsland {
-            island.dictation.set(model.phase, message: model.message)
+            island.dictation.set(model.phase, message: model.message, liveText: liveText)
             island.dictation.setLive(model.live)
             island.bars.all = model.bars
             onIslandChange?()

@@ -75,7 +75,7 @@ export const enSettings: { readonly [K in keyof typeof ptSettings]: Entry } = {
   "cues.label": "Sound at start and end",
   "cues.hint": "A short sound when dictation or a meeting starts and ends.",
   "liveText.label": "Show the text while I speak",
-  "liveText.hint": "The pill shows your words as you dictate. Off, the pill only shows the waves, and dictation uses less CPU.",
+  "liveText.hint": "The pill and the island show your words as you dictate. Off, they only show the waves, and dictation uses less CPU.",
   "island.section": "The island in the notch",
   "island.on.label": "Show the island at the top of the screen",
   "island.on.hint": "Nothing shows at rest. Hover over the notch (or the top center, on a Mac without a notch) and it opens with the date, the battery and the shortcuts. A dot shows up only while recording, dictating or with Kiwi answering. Off, the dictation pill and the Kiwi window stay as they are today.",

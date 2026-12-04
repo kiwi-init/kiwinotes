@@ -88,8 +88,9 @@ export interface AppSettings {
   /** Os sons de início e de fim do ditado e da reunião (T5833, #213). Ligados por padrão; o helper recebe no `config.set`. */
   cues: boolean;
   /**
-   * "Mostrar o texto enquanto eu falo" (spec #71): o texto na pílula durante o ditado. Ligado por padrão; o helper recebe
-   * no `config.set {liveText}` e, desligado, não decodifica durante a fala. Vale a partir do próximo ditado.
+   * "Mostrar o texto enquanto eu falo" (spec #71): o texto na pílula e na ilha durante o ditado. Desligado por padrão
+   * (harry #3093, T3098); o helper recebe no `config.set {liveText}` e, desligado, não decodifica durante a fala. Vale a
+   * partir do próximo ditado.
    */
   liveText: boolean;
   /**
@@ -378,7 +379,7 @@ export function sanitizeIsland(v: unknown): IslandSettings {
   };
 }
 
-export const DEFAULT_SETTINGS: AppSettings = { shortcuts: sanitizeShortcuts({}), notesShortcut: sanitizeShortcuts({}).notes, pinned: [], appearance: DEFAULT_APPEARANCE, templatesFolder: DEFAULT_TEMPLATES_FOLDER, dailyFolder: "Diário", attachmentsFolder: DEFAULT_ATTACHMENTS_FOLDER, ocr: true, semanticSearch: true, checkUpdates: true, startWithoutWindow: false, trayIcon: DEFAULT_TRAY_ICON, language: DEFAULT_LANGUAGE, savedSearches: [], microphone: DEFAULT_MICROPHONE, showExtensions: false, cues: true, liveText: true, island: DEFAULT_ISLAND, preciseDictation: false, catVoiceProvider: DEFAULT_CAT_VOICE_PROVIDER, elevenLabsVoiceId: DEFAULT_ELEVENLABS_VOICE, elevenLabsModel: DEFAULT_ELEVENLABS_MODEL, googleTtsVoice: DEFAULT_GOOGLE_TTS_VOICE, meetings: DEFAULT_MEETING_SETTINGS, noteWidth: NOTE_WIDTH.default, agent: DEFAULT_AGENT_SETTINGS, kiwicat: { show: true, overlay: true, cor: DEFAULT_CAT_COLOR, posicao: DEFAULT_CAT_POSITION, tamanho: CAT_SIZE.default, voz: DEFAULT_CAT_VOICE }, firstRun: "done" };
+export const DEFAULT_SETTINGS: AppSettings = { shortcuts: sanitizeShortcuts({}), notesShortcut: sanitizeShortcuts({}).notes, pinned: [], appearance: DEFAULT_APPEARANCE, templatesFolder: DEFAULT_TEMPLATES_FOLDER, dailyFolder: "Diário", attachmentsFolder: DEFAULT_ATTACHMENTS_FOLDER, ocr: true, semanticSearch: true, checkUpdates: true, startWithoutWindow: false, trayIcon: DEFAULT_TRAY_ICON, language: DEFAULT_LANGUAGE, savedSearches: [], microphone: DEFAULT_MICROPHONE, showExtensions: false, cues: true, liveText: false, island: DEFAULT_ISLAND, preciseDictation: false, catVoiceProvider: DEFAULT_CAT_VOICE_PROVIDER, elevenLabsVoiceId: DEFAULT_ELEVENLABS_VOICE, elevenLabsModel: DEFAULT_ELEVENLABS_MODEL, googleTtsVoice: DEFAULT_GOOGLE_TTS_VOICE, meetings: DEFAULT_MEETING_SETTINGS, noteWidth: NOTE_WIDTH.default, agent: DEFAULT_AGENT_SETTINGS, kiwicat: { show: true, overlay: true, cor: DEFAULT_CAT_COLOR, posicao: DEFAULT_CAT_POSITION, tamanho: CAT_SIZE.default, voz: DEFAULT_CAT_VOICE }, firstRun: "done" };
 
 /** Uma pasta de modelos que vale: relativa, sem `..` nem ponto no começo de um pedaço (a validação de vault é do engine). */
 export function sanitizeTemplatesFolder(input: unknown): string {
@@ -415,8 +416,24 @@ export function sanitizePinned(input: unknown): string[] {
 /** O que o `save` aceita: a Aparência pode vir em parte, e o resto dela fica como está. */
 export type SettingsPatch = Partial<Omit<AppSettings, "appearance">> & { appearance?: Partial<Appearance> };
 
+/**
+ * A versão do `settings.json`. A 2 (T3098, harry #3093): o "Mostrar o texto enquanto eu falo" passou a vir desligado. Como
+ * o arquivo sempre leva o objeto inteiro, todo `settings.json` da 1 tem o `liveText: true` do padrão de antes, igual ao de
+ * quem o ligou; ao ler a 1, ele volta a desligado (quem o desligou já tinha `false`). Uma versão antiga do app lê a 2 sem
+ * perder nada: ela não olha a versão.
+ */
+export const SETTINGS_VERSION = 2;
+
 interface SettingsFile extends Partial<AppSettings> {
-  version: 1;
+  version: number;
+}
+
+/** O `settings.json` de uma versão anterior, trazido para a de agora (antes do `sanitizeSettings`). */
+export function migrateSettings(input: unknown): unknown {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return input;
+  const o = input as Record<string, unknown>;
+  if (typeof o.version === "number" && o.version >= SETTINGS_VERSION) return o;
+  return { ...o, liveText: false };
 }
 
 /** Só o que vale: um campo editado à mão com um valor que não existe volta ao padrão, sem derrubar os outros. */
@@ -443,7 +460,7 @@ export function sanitizeSettings(input: unknown): AppSettings {
     microphone: isMicrophoneChoice(o.microphone) ? o.microphone : DEFAULT_MICROPHONE,
     showExtensions: o.showExtensions === true,
     cues: o.cues !== false,
-    liveText: o.liveText !== false,
+    liveText: o.liveText === true,
     island: sanitizeIsland(o.island),
     preciseDictation: o.preciseDictation === true,
     catVoiceProvider: isCatVoiceProvider(o.catVoiceProvider) ? o.catVoiceProvider : DEFAULT_CAT_VOICE_PROVIDER,
@@ -482,7 +499,7 @@ export class SettingsStore {
   }
 
   async load(): Promise<AppSettings> {
-    return sanitizeSettings(await readJson<SettingsFile>(this.file));
+    return sanitizeSettings(migrateSettings(await readJson<SettingsFile>(this.file)));
   }
 
   /**
@@ -529,7 +546,7 @@ export class SettingsStore {
         meetings: { ...current.meetings, ...patch.meetings },
         shortcuts,
       });
-      await writeJson(this.file, { version: 1, ...next } satisfies SettingsFile);
+      await writeJson(this.file, { version: SETTINGS_VERSION, ...next } satisfies SettingsFile);
       return next;
     });
     this.queue = run.catch(() => {});

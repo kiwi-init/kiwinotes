@@ -156,6 +156,8 @@ function videos(out: string): void {
     ["--scenes", scenes, "--screens", "notch,no-notch", "--appearances", "black,glass", "--backdrops", "foto"],
     ["--scenes", scenes, "--screens", "notch", "--appearances", "black,glass", "--backdrops", "claro"],
     ["--scenes", scenes, "--screens", "notch", "--appearances", "black", "--backdrops", "foto", "--reduce-motion"],
+    // Sem o texto ao vivo (T3098, harry #3093): só as ondas, em cada forma.
+    ["--scenes", scenes.split(",").map((s) => `${s}-sem-texto`).join(","), "--screens", "notch,no-notch", "--appearances", "black", "--backdrops", "foto"],
   ];
   for (const set of sets) {
     const r = probe(set, 600_000);

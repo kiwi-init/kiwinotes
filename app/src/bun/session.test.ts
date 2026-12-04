@@ -96,7 +96,9 @@ describe("islandConfig (spec #1957)", () => {
 describe("dictationConfig (spec #71)", () => {
   test("o texto ao vivo vai ao helper no config.set, ligado por padrão; desligado e salvo, vai false", async () => {
     dir = tempDir("kiwi-session-");
-    expect(dictationConfig(DEFAULT_SETTINGS)).toMatchObject({ type: "config.set", cues: true, liveText: true });
+    expect(dictationConfig(DEFAULT_SETTINGS)).toMatchObject({ type: "config.set", cues: true, liveText: false });
+    await new SettingsStore(dir).save({ liveText: true });
+    expect(dictationConfig(await new SettingsStore(dir).load())).toMatchObject({ liveText: true });
     await new SettingsStore(dir).save({ liveText: false });
     const config = dictationConfig(await new SettingsStore(dir).load());
     expect(config).toMatchObject({ liveText: false, cues: true, meetingSuggest: DEFAULT_SETTINGS.meetings.suggest });

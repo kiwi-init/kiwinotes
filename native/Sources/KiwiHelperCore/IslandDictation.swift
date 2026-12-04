@@ -110,15 +110,22 @@ public struct IslandDictationState: Equatable, Sendable {
     /// drops it on any change of phase; the island keeps its own copy, until the next dictation or the end.
     public private(set) var lastLive: String?
     public private(set) var message: String?
+    /// "Mostrar o texto enquanto eu falo" (spec #71, T3098) for this dictation, fixed when it starts listening (a change
+    /// counts from the next one). Off: no words, in any form; only the waves, and the island doesn't grow for text.
+    public private(set) var showsLive = true
 
     public init() {}
 
     public var isVisible: Bool { phase != .hidden }
 
-    public mutating func set(_ phase: OverlayPhase, message: String?) {
+    /// `liveText`: the setting, read only when a dictation starts listening.
+    public mutating func set(_ phase: OverlayPhase, message: String?, liveText: Bool = true) {
         switch phase {
         case .listening:
-            if self.phase != .listening { lastLive = nil }
+            if self.phase != .listening {
+                lastLive = nil
+                showsLive = liveText
+            }
         case .processing:
             break
         case .hidden, .done, .error:
@@ -130,7 +137,7 @@ public struct IslandDictationState: Equatable, Sendable {
     }
 
     public mutating func setLive(_ text: String?) {
-        guard phase == .listening else { return }
+        guard phase == .listening, showsLive else { return }
         let shown = text.flatMap { $0.isEmpty ? nil : $0 }
         live = shown
         if let shown { lastLive = shown }
@@ -207,6 +214,9 @@ public enum IslandDictation {
     }
 
     private static func center(_ s: IslandDictationState, notch: CGSize?) -> IslandDictationLayout {
+        // Without the live text (T3098), the middle has no words to make room for: the island stays as small as the
+        // wings, with the mic on one side and the waves on the other.
+        if !s.showsLive, s.phase == .listening || s.phase == .processing { return wings(s, notch: notch) }
         let side = notch.map { max(wing, (wideWidth - $0.width) / 2) } ?? centerPillWidth / 2
         var l = IslandDictationLayout(size: IslandActivitySize(left: side, right: side))
         let words: IslandDictationMark? = {

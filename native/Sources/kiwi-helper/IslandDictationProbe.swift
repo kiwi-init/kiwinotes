@@ -34,7 +34,7 @@ enum IslandDictationProbe {
     }
 
     static func style(_ scene: String) -> IslandDictationStyle? {
-        switch scene {
+        switch scene.replacingOccurrences(of: "-sem-texto", with: "") {
         case "ditado-asas": .wings
         case "ditado-gota": .drop
         case "ditado-centro": .center
@@ -43,9 +43,12 @@ enum IslandDictationProbe {
     }
 
     /// The whole dictation: listening, the live text, ✕/✓ in the hover, ✓ pressed, processing, done, and back to the dot.
+    /// `ditado-<forma>-sem-texto` (T3098): the same dictation with "Mostrar o texto enquanto eu falo" off. The words still
+    /// arrive, as a bug would send them, and the island shows only the waves.
     static func script(_ scene: String) -> (Double, [IslandProbe.Step])? {
         guard let style = style(scene) else { return nil }
-        var steps: [IslandProbe.Step] = [Step(at: 0.4) { driver($0).start(style) }]
+        let liveText = !scene.hasSuffix("-sem-texto")
+        var steps: [IslandProbe.Step] = [Step(at: 0.4) { let d = driver($0); d.overlay.liveText = liveText; d.start(style) }]
         for (i, text) in sentence.enumerated() {
             steps.append(Step(at: 1.0 + Double(i) * 0.45) { driver($0).live(text) })
         }
@@ -128,6 +131,27 @@ enum IslandDictationProbe {
             d.cancel()
             try? await Task.sleep(for: .milliseconds(500))
             check("\(tag).cancel-back-to-dot", island.state.scene == nil)
+
+            // "Mostrar o texto enquanto eu falo" off (T3098, harry #3093): in every form, only the waves, and the island
+            // doesn't grow for text, even if words arrive.
+            d.overlay.liveText = false
+            for style in IslandDictationStyle.allCases {
+                d.start(style)
+                for text in sentence { d.live(text) }
+                try? await Task.sleep(for: .milliseconds(200))
+                let l = d.overlay.island.layout(notch: rig.screen.notch)
+                var bare = IslandDictationState()
+                bare.set(.listening, message: nil, liveText: false)
+                let expected = IslandLayout.shape(rig.screen, stage: .rest, activity: IslandDictation.layout(bare, style: style, notch: rig.screen.notch).size)
+                let marks = l.left + l.right + (l.drop?.marks ?? [])
+                let words = marks.contains { if case .words = $0 { return true } else { return false } }
+                check("\(tag).\(style.rawValue).off-only-waves", d.overlay.island.dictation.live == nil && !words && l.below == nil
+                      && marks.contains(.waves) && island.state.shape.width == expected.width && island.state.shape.height == expected.height,
+                      "\(Int(island.state.shape.width))×\(Int(island.state.shape.height)) (\(Int(expected.width))×\(Int(expected.height)))")
+                d.cancel()
+                try? await Task.sleep(for: .milliseconds(400))
+            }
+            d.overlay.liveText = true
 
             // The choice counts from the next dictation, and a change mid-dictation redraws in the new form.
             d.start(.wings)
@@ -292,6 +316,8 @@ enum IslandDictationProbe {
 
         init(_ rig: Rig) {
             let island = rig.island, overlay = overlay, presenter = presenter
+            // The checks and scenes show the live text, as with the setting on; the `-sem-texto` ones turn it off.
+            overlay.liveText = true
             overlay.islandOn = { [weak self] in
                 MainActor.assumeIsolated { island.dictationHere(onActiveSpace: self?.offSpace == true ? false : nil) }
             }

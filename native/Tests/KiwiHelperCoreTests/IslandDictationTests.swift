@@ -17,6 +17,19 @@ final class IslandDictationTests: XCTestCase {
         return s
     }
 
+    /// A dictation with "Mostrar o texto enquanto eu falo" off (T3098): the live text still arrives, as a bug would send it.
+    private func stateOff(_ phase: OverlayPhase, live: String? = nil) -> IslandDictationState {
+        var s = IslandDictationState()
+        s.set(.listening, message: nil, liveText: false)
+        if let live { s.setLive(live) }
+        if phase != .listening { s.set(phase, message: nil) }
+        return s
+    }
+
+    private func words(_ l: IslandDictationLayout) -> [String] {
+        (l.left + l.right + (l.drop?.marks ?? [])).compactMap { if case .words(let t, _) = $0 { return t } else { return nil } }
+    }
+
     private func layout(_ s: IslandDictationState, _ style: IslandDictationStyle, notch: Bool = true) -> IslandDictationLayout {
         IslandDictation.layout(s, style: style, notch: notch ? self.notch : nil)
     }
@@ -311,5 +324,44 @@ final class IslandDictationTests: XCTestCase {
         XCTAssertEqual(five.count, 5)
         XCTAssertEqual(five[2], all[all.count / 2], "the newest level stays in the middle")
         XCTAssertEqual(IslandDictation.bars([0.5, 0.5], count: 5), [0.5, 0.5], "fewer than asked: all of them")
+    }
+
+    // MARK: - Without the live text (T3098, harry #3093)
+
+    func testWithTheLiveTextOffNoFormShowsWordsOrGrowsForThem() {
+        for style in IslandDictationStyle.allCases {
+            for notch in [true, false] {
+                for phase in [OverlayPhase.listening, .processing] {
+                    let tag = "\(style) notch:\(notch) \(phase)"
+                    let off = layout(stateOff(phase, live: "Vamos sair às oito"), style, notch: notch)
+                    XCTAssertEqual(words(off), [], tag)
+                    XCTAssertNil(off.below, tag)
+                    XCTAssertEqual(off, layout(stateOff(phase), style, notch: notch), "the text changes nothing: \(tag)")
+                    // Only the waves while listening.
+                    if phase == .listening {
+                        XCTAssertTrue((off.left + off.right + (off.drop?.marks ?? [])).contains(.waves), tag)
+                    }
+                    // On, the same dictation grows for the words (or keeps them in the same place, in form C).
+                    let on = layout(state(phase, live: "Vamos sair às oito"), style, notch: notch)
+                    XCTAssertFalse(words(on).isEmpty && on.below == nil, "on shows the words: \(tag)")
+                    XCTAssertLessThanOrEqual(shape(off, notch: notch).width, shape(on, notch: notch).width, tag)
+                }
+            }
+        }
+        // Form C, off: as small as the wings, not the wide middle made for the words.
+        XCTAssertEqual(layout(stateOff(.listening), .center).size, layout(stateOff(.listening), .wings).size)
+        XCTAssertLessThan(shape(layout(stateOff(.listening), .center)).width, shape(layout(state(.listening), .center)).width)
+    }
+
+    func testTheSettingCountsFromTheNextDictation() {
+        var s = IslandDictationState()
+        s.set(.listening, message: nil, liveText: false)
+        s.set(.listening, message: nil, liveText: true)
+        s.setLive("Oi")
+        XCTAssertNil(s.live, "the dictation going on keeps what it started with")
+        s.set(.hidden, message: nil)
+        s.set(.listening, message: nil, liveText: true)
+        s.setLive("Oi")
+        XCTAssertEqual(s.live, "Oi")
     }
 }

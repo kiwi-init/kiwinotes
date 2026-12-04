@@ -1835,6 +1835,7 @@ final class Helper {
         }
         if let on = message.fields["cues"] as? Bool { cues.enabled = on }
         liveTextSwitch.apply(message.fields)
+        overlay.liveText = liveTextSwitch.isOn
         if let value = message.fields["island"] { overlay.applyIsland(value) }
         if let value = message.fields["precise"] { setPrecise(value as? String) }
         talk.setTimings(holdThreshold: hold.map { $0 / 1000 }, doubleTapWindow: doubleTap.map { $0 / 1000 })
