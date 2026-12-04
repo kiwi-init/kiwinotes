@@ -12,6 +12,8 @@ Fora da tela não há câmera, então **o notch é desenhado** no fundo. A barra
 
 ## O hover e a abertura
 
+> **Mudou no T3070** (harry #3068): em repouso nada aparece, sem o ponto e sem a asa; o hover é no próprio notch. Veja `../T3070/`.
+
 O ponto verde fica numa asa pequena à direita do notch. Com o ponteiro em cima, a ilha **espia** na hora (cresce 8 pt, com quique). Se o ponteiro ficar parado 0,3 s, ela **abre**: a data e a bateria ao lado da câmera, e os quatro atalhos embaixo. Os atalhos saem do desfoque durante a abertura. A ilha fecha 0,1 s depois de o ponteiro sair: primeiro o conteúdo, depois a forma.
 
 | | Preta | Vidro |
@@ -111,4 +113,3 @@ Parada, nada roda:
 ## O que falta provar
 
 - **O hover de verdade na tela do harry:** aqui o ponteiro é simulado. O clique que passa pelas áreas transparentes, os vários monitores e a tela cheia (onde a ilha não aparece, porque só usamos APIs públicas) ficam para o teste do harry no app empacotado.
-- **A asa do ponto** (26 pt à direita do notch) pode cobrir o último ícone da barra de menus ao lado da câmera.
