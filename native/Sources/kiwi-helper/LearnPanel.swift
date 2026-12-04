@@ -226,9 +226,8 @@ struct LearnView: View {
         .background(alignment: .topLeading) {
             if liquid, #available(macOS 26, *) {
                 LiquidGlass(shape: shell, fill: state.done && !state.visible ? MeetingStyle.done : nil) {
-                    if state.done && !state.visible {
-                        Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
-                    }
+                    Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+                        .opacity(state.done && !state.visible ? 1 : 0)
                 }
                 .modifier(LiquidTraced(name: "cartao", rect: shell.rect))
                 .opacity(shellOut ? 1 : 0)

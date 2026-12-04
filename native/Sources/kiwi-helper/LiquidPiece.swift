@@ -16,6 +16,8 @@ extension LiquidShape {
 /// The glass of the piece, at `shape`. `fill` goes under the glass (the green of "done"); `mark` on top (its ✓).
 @available(macOS 26, *)
 struct LiquidGlass<Mark: View>: View {
+    static var fade: Animation { .easeOut(duration: LiquidStep.easeDuration) }
+
     let shape: LiquidShape
     var fill: Color? = nil
     @ViewBuilder var mark: () -> Mark
@@ -23,9 +25,11 @@ struct LiquidGlass<Mark: View>: View {
     var body: some View {
         Color.clear
             .frame(width: shape.rect.width, height: shape.rect.height)
-            .background(shape.shape.fill(fill ?? .clear))
+            // The green of "done" and its ✓ come in with a short fade, not in one frame (T3021, rodada 1); the outline
+            // keeps its own spring.
+            .background(shape.shape.fill(fill ?? .clear).animation(Self.fade, value: fill))
             .glassEffect(.regular.interactive(), in: shape.shape)
-            .overlay { mark() }
+            .overlay { mark().animation(Self.fade, value: fill) }
             .offset(x: shape.rect.minX, y: shape.rect.minY)
             .allowsHitTesting(false)
     }
