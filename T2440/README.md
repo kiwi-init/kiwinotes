@@ -91,14 +91,15 @@ O processo inteiro, com o helper release. São 3 rodadas, e vale a mediana. A p�
 
 ## O que mais o roteiro confere
 
-`bun scripts/island-dictation-check.ts`, com 36 conferências, com e sem notch:
+`bun scripts/island-dictation-check.ts`, com 40 conferências, com e sem notch:
 - **os Ajustes pelo IPC:** a de fábrica são as asas, as três formas ficam guardadas e uma que não existe é recusada sem mudar a que estava;
 - **com a ilha ligada, a pílula de hoje não abre:** o ditado vai inteiro para a ilha;
 - **a forma:** é a que o ditado pede, e o texto ao vivo não estreita a ilha no hover;
 - **os controles:** o ✕ e o ✓ no hover, e o ✓ fecha o painel;
 - **as fases:** o processando sem os atalhos, o erro em cada forma e a volta ao ponto;
 - **a gota:** fica fora da forma, mas dentro da janela, e pega o clique;
-- **trocar a forma no meio:** a ilha é redesenhada.
+- **trocar a forma no meio:** a ilha é redesenhada;
+- **na tela cheia** (revisão, #2786): a ilha não tem o `fullScreenAuxiliary` e fica fora da mesa da tela cheia. Aí o ditado vai à pílula de hoje, que aparece por cima dela, e de volta nesta mesa vai à ilha. A regra é a mesma da rota do Kiwi (T2441), e a mesa é injetada no probe.
 
 Os 27 testes do `IslandDictationTests` (`swift test`) cobrem o modelo puro de cada forma e de cada fase, com e sem notch, e conferem que nenhuma forma cobre a câmera.
 
@@ -107,4 +108,6 @@ Os 27 testes do `IslandDictationTests` (`swift test`) cobrem o modelo puro de ca
 - **o hover de verdade**, com o trackpad;
 - **o ditado real**, com o mic dele e o Fn;
 - **as três formas no notch físico**, onde aqui o notch é só desenhado;
-- **com a ilha desligada**, a pílula de hoje, sem mudar nada.
+- **com a ilha desligada**, a pílula de hoje, sem mudar nada;
+- **num app em tela cheia**, o ditado na pílula de hoje;
+- **com um monitor externo:** a ilha fica na tela do notch, e a pílula de hoje ia para a tela do mouse. Vale ver se o ditado na ilha está bem para quem trabalha no monitor externo (nota da revisão, #2786).
