@@ -5,9 +5,12 @@
 //   agora, sem escrever. É o mesmo salvar das Notas, então o texto novo entra no histórico de versões.
 // - **A cópia de antes nas Versões:** o `notes.save` vai com `snapshot: true`, e o texto de antes vira uma versão na
 //   hora, sem o intervalo de 2 minutos do histórico.
-// - **Nada apaga, renomeia nem move:** o escritor só conhece nove capacidades (`notes.get`, `notes.save`,
-//   `notes.create`, `notes.folder`, `files.create`, o arquivo novo do spec #11549, `files.read` e `files.save`, os
-//   textos do spec #13379, e `notes.canvasGet` e `notes.canvasSave`, o quadro do T22217), e nenhuma outra passa por ele.
+// - **Nada some de vez, nada se renomeia nem se move:** o escritor só conhece estas capacidades: `notes.get`,
+//   `notes.save`, `notes.create`, `notes.folder`, `files.create` (o arquivo novo do spec #11549), `files.read` e
+//   `files.save` (os textos do spec #13379), `notes.canvasGet` e `notes.canvasSave` (o quadro do T22217), e
+//   `notes.kiwiTrash` e `notes.kiwiTrashList` (a lixeira do Kiwi, T558). Nenhuma outra passa por ele.
+// - **Apagar é ir para a lixeira do Kiwi (spec #104, L8, T558):** a nota vai para `.kiwi-lixeira/`, no cofre, com as
+//   Versões. Ela não expira nem vai ao Lixo do macOS, e o [Desfazer] da Atividade a traz de volta ao mesmo caminho.
 // - **O `.txt` e os outros textos (spec #13379, #21158):** o log, o json, o yaml e o código (`EDITABLE_TEXT`) se leem e
 //   gravam como texto, com a mesma conferência da versão (`files.save` com `baseVersion`). Desde o T21239 (spec #21160)
 //   eles têm as Versões como a nota: o `files.save` vai com `snapshot: true`, e o texto de antes vira uma versão na hora.
@@ -62,13 +65,23 @@ export interface VaultWriter {
    * Dá o que ainda prende no fim, ou `null`; `waited` diz se houve espera.
    */
   waitParagraphs?(path: string, paragraphIds: readonly string[], ms?: number): Promise<{ busy: string | null; waited: boolean }>;
+  /**
+   * Manda a nota para a lixeira do Kiwi (T558), se ela ainda está em `baseVersion`. Devolve onde ela ficou na lixeira e
+   * a versão. Sem lixeira no app, não existe.
+   */
+  trash?(path: string, baseVersion: string): Promise<{ path: string; trashPath: string; version: string }>;
+  /** O que está na lixeira do Kiwi (T558): o caminho de dentro e quando entrou. */
+  trashList?(): Promise<{ trashPath: string; path: string; at: string }[]>;
 }
 
 /** As únicas capacidades que o escritor chama. */
-export const WRITER_CAPABILITIES = ["notes.get", "notes.save", "notes.create", "notes.folder", "files.create", "files.read", "files.save", "notes.canvasGet", "notes.canvasSave"] as const;
+export const WRITER_CAPABILITIES = ["notes.get", "notes.save", "notes.create", "notes.folder", "files.create", "files.read", "files.save", "notes.canvasGet", "notes.canvasSave", "notes.kiwiTrash", "notes.kiwiTrashList"] as const;
 type WriterCapability = (typeof WRITER_CAPABILITIES)[number];
-/** As do quadro (T22217) são opcionais: um app sem quadros responde que o gato não muda quadro ali. */
-type OptionalWriterCapability = "notes.canvasGet" | "notes.canvasSave";
+/**
+ * As do quadro (T22217) e as da lixeira do Kiwi (T558) são opcionais: um app sem quadros responde que o gato não muda
+ * quadro ali, e um sem lixeira não tem o apagar.
+ */
+type OptionalWriterCapability = "notes.canvasGet" | "notes.canvasSave" | "notes.kiwiTrash" | "notes.kiwiTrashList";
 
 type NoteResult = { path: string; title: string; content: string; version: string; readOnly?: boolean };
 
@@ -89,7 +102,14 @@ export function writerFromCapabilities(
     if (!fn) throw Object.assign(new Error("o Kiwi não muda quadros aqui"), { code: "E_BAD_ARGS" });
     return (await fn(args)) as T;
   };
+  const trashing = !!caps["notes.kiwiTrash"];
   return {
+    ...(trashing
+      ? {
+          trash: (path: string, baseVersion: string) => call<{ path: string; trashPath: string; version: string }>("notes.kiwiTrash", { path, baseVersion }),
+          trashList: async () => (await call<{ items: { trashPath: string; path: string; at: string }[] }>("notes.kiwiTrashList", {})).items,
+        }
+      : {}),
     get: async (path) =>
       isCanvasFile(path)
         ? note(canvasNote(await call<CanvasFile>("notes.canvasGet", { path })))

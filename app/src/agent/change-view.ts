@@ -36,6 +36,7 @@ export async function viewChange(d: ChangeViewDeps, requestId: string, change: n
     change,
     path: c.path,
     kind: c.kind,
+    ...(c.from !== undefined ? { from: c.from } : {}),
     ...(c.section !== undefined ? { section: c.section } : {}),
     at: c.at,
     ...(c.undone ? { undone: c.undone } : {}),
@@ -43,6 +44,8 @@ export async function viewChange(d: ChangeViewDeps, requestId: string, change: n
     state: "undone",
   };
   if (c.undone) return base;
+  // A nota apagada (T558): o antes é o texto dela, e o depois, nada. Ela está na lixeira do Kiwi, fora do cofre vivo.
+  if (c.kind === "trashed") return { ...base, state: "exact", after: "" };
 
   const folder = await d.notes.folder();
   if (c.folder && (!folder || keyOf(c.folder) !== folder.key)) return { ...base, state: "otherFolder" };

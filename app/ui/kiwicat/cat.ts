@@ -14,7 +14,7 @@
 import { catPalette } from "../../src/shared/kiwicat-colors";
 import { CAT_CONFIG, type CatConfig, type KiwiState } from "../kiwicat-v2/cat-config";
 import { drawCatFace } from "../kiwicat-v2/cat-face";
-import { emoteSvg } from "../kiwicat-v2/cat-emotes";
+import { emoteSvg, hasEmote } from "../kiwicat-v2/cat-emotes";
 import { CatMotion, seededRandom, type CatFrame } from "../kiwicat-v2/cat-motion";
 import { CAT_SHAPE, FogRenderer, type KiwiLook } from "../kiwicat-v2/renderer";
 import { CatVisual, type FogState, SlowGuard } from "./visual";
@@ -266,7 +266,12 @@ export async function createKiwiCat(root: HTMLElement, options: CatOptions) {
       drawCatFace(ctx, earCanvas, f, config(), size, dpr);
     }
     const key = `${f.emote}|${background}`;
-    if (key !== emoteKey) { emoteKey = key; emoteGroup.innerHTML = CAT_CONFIG.showComicEmotes ? emoteSvg(f.emote, background === "light") : ""; }
+    if (key !== emoteKey) {
+      emoteKey = key;
+      emoteGroup.innerHTML = CAT_CONFIG.showComicEmotes ? emoteSvg(f.emote, background === "light") : "";
+      // A marca de balão não visto só acende sem emote na cabeça (spec #70 D2, T997): o CSS do Hub e do overlay lê isto.
+      root.dataset.emoteShown = String(hasEmote(f.emote, CAT_CONFIG.showComicEmotes));
+    }
     emoteGroup.setAttribute("transform", `translate(${f.emoteX.toFixed(2)}, ${f.emoteY.toFixed(2)}) scale(${f.emoteScale.toFixed(4)})`);
     root.dataset.estado = f.state;
     root.dataset.emote = f.emote;
@@ -483,6 +488,7 @@ export async function createKiwiCat(root: HTMLElement, options: CatOptions) {
       media.removeEventListener("change", onReduced);
       if (renderer) releaseFog();
       root.replaceChildren();
+      delete root.dataset.emoteShown;
     },
   };
 }

@@ -282,6 +282,9 @@ export async function startHeadless(o: HeadlessOptions): Promise<{ stop(): Promi
     systemLanguages: () => envSystemLanguages() ?? [],
     // Nem a hora do Mac: o KIWI_SYSTEM_CLOCK (`12h,0`), ou 24 h e a segunda (T34771).
     systemClock: () => envSystemClock() ?? DEFAULT_CLOCK,
+    // Nem o vidro do helper (spec #33, T543): sem vidro, menos com o KIWI_FAKE_GLASS=1, que os roteiros usam no print
+    // do hub com o vidro, no lugar do `ready` do helper.
+    glass: () => process.env.KIWI_FAKE_GLASS === "1",
     // Os roteiros do Calendário fixam o "hoje" (T35893): o KIWI_TODAY, `AAAA-MM-DD`. Sem ele, o relógio.
     ...(/^\d{4}-\d{2}-\d{2}$/.test(process.env.KIWI_TODAY ?? "") ? { calendarToday: () => process.env.KIWI_TODAY! } : {}),
     localeChanged: (locale) => {
@@ -416,6 +419,7 @@ export async function startHeadless(o: HeadlessOptions): Promise<{ stop(): Promi
           onTouch: (fn) => session.sidecar.on("catOverlay.touch", () => fn()),
           onClose: (fn) => session.sidecar.on("catOverlay.close", () => fn()),
           onOpenPath: (fn) => session.sidecar.on("catOverlay.openPath", (e) => fn(e.path)),
+          onWebOn: (fn) => session.sidecar.on("catOverlay.webOn", () => fn()),
         }
       : { send: async (c) => (event("catOverlay.command", c), { ok: true }), onReady: () => () => {} },
     openPath: async (p) => capabilities["notes.openPath"]({ path: p }),

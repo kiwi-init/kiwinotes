@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -9,6 +9,7 @@ import {
   channelOf,
   checkErrorMessage,
   compareVersions,
+  discardOrphanedPrepared,
   OFF_BY_SETTING,
   preparedUpdate,
   requirement,
@@ -794,15 +795,18 @@ describe("verifyPrepared na árvore gravada do helper real (T36714)", () => {
       const stage = fromRecording(dir);
       const appData = path.join(dir, "appdata");
       mkdirSync(path.join(appData, "self-extraction"), { recursive: true });
-      writeFileSync(
-        path.join(appData, "self-extraction", ".electrobun-prepared-update.json"),
-        JSON.stringify({ schema_version: 2, hash: "bbbb", version: "0.2.0", staging_path: stage }),
-      );
       let info: UpdateCheck = { version: "", hash: "", updateAvailable: false, updateReady: false, error: "" };
       const updater: UpdaterApi = {
         getLocalInfo: async () => INFO,
         checkForUpdate: async () => (info = { version: "0.2.0", hash: "bbbb", updateAvailable: true, updateReady: false, error: "" }),
-        downloadUpdate: async () => void (info = { ...info, updateReady: true }),
+        // O helper escreve o registro ao preparar, como no download de verdade.
+        downloadUpdate: async () => {
+          writeFileSync(
+            path.join(appData, "self-extraction", ".electrobun-prepared-update.json"),
+            JSON.stringify({ schema_version: 2, hash: "bbbb", version: "0.2.0", staging_path: stage }),
+          );
+          info = { ...info, updateReady: true };
+        },
         applyUpdate: async () => {},
         updateInfo: () => info,
         appDataFolder: async () => appData,
@@ -816,5 +820,144 @@ describe("verifyPrepared na árvore gravada do helper real (T36714)", () => {
       expect((await old.check()).kind).toBe("idle");
       expect(logs.some((m) => m.includes("refused update 0.2.0 (bbbb): the update has no readable version.json"))).toBe(true);
       expect(existsSync(stage)).toBe(false);
+    }));
+});
+
+describe("o registro preparado órfão (issue #559)", () => {
+  const recordOf = (appData: string) => path.join(appData, "self-extraction", ".electrobun-prepared-update.json");
+  /** Um canal com o registro 2 da `hash`, a receita dele e, se `staged`, a pasta preparada. */
+  function seed(appData: string, hash: string, o: { staged: boolean; recipe?: boolean }) {
+    const rec = v2Record(appData, hash);
+    mkdirSync(path.join(appData, "self-extraction"), { recursive: true });
+    if (o.staged) mkdirSync(rec.staging_path, { recursive: true });
+    if (o.recipe !== false) writeFileSync(rec.recipe_path, "archive recipe");
+    writeFileSync(recordOf(appData), JSON.stringify(rec));
+    return rec;
+  }
+  const files = (appData: string) => readdirSync(path.join(appData, "self-extraction")).sort();
+
+  test("a pasta preparada sumiu: o registro e as receitas sem pasta saem; o resto fica", () =>
+    withDir(async (appData) => {
+      seed(appData, "cccc", { staged: false });
+      // Outra receita sem pasta, uma com a pasta no lugar e um arquivo que não é receita.
+      writeFileSync(path.join(appData, "self-extraction", "dddd.recipe.json"), "x");
+      writeFileSync(path.join(appData, "self-extraction", "eeee.recipe.json"), "x");
+      mkdirSync(path.join(appData, "Kiwi Notes.app.prepared-eeee"));
+      writeFileSync(path.join(appData, "self-extraction", "outro.tar"), "x");
+      expect(discardOrphanedPrepared(appData)).toEqual({ version: "0.1.1", hash: "cccc", why: "its prepared folder is gone" });
+      expect(files(appData)).toEqual(["eeee.recipe.json", "outro.tar"]);
+      expect(existsSync(path.join(appData, "Kiwi Notes.app.prepared-eeee"))).toBe(true);
+    }));
+
+  test("com a pasta e a receita no lugar, nada sai", () =>
+    withDir(async (appData) => {
+      seed(appData, "cccc", { staged: true });
+      expect(discardOrphanedPrepared(appData)).toBeNull();
+      expect(files(appData)).toEqual([".electrobun-prepared-update.json", "cccc.recipe.json"]);
+    }));
+
+  test("a receita sumiu, ou a pasta virou um link: o registro sai", () =>
+    withDir(async (appData) => {
+      seed(appData, "cccc", { staged: true, recipe: false });
+      expect(discardOrphanedPrepared(appData)?.why).toBe("its recipe is gone");
+      expect(existsSync(recordOf(appData))).toBe(false);
+
+      const rec = seed(appData, "ffff", { staged: false });
+      symlinkSync(appData, rec.staging_path);
+      expect(discardOrphanedPrepared(appData)?.why).toBe("its prepared folder is gone");
+      expect(existsSync(recordOf(appData))).toBe(false);
+    }));
+
+  test("o registro 1: sem o .tar sai; com ele, fica", () =>
+    withDir(async (appData) => {
+      const dir = path.join(appData, "self-extraction");
+      mkdirSync(dir, { recursive: true });
+      const tar = path.join(dir, "cccc.tar");
+      writeFileSync(recordOf(appData), JSON.stringify({ schema_version: 1, version: "0.1.1", hash: "cccc", retained_tar_path: tar }));
+      writeFileSync(tar, "tar");
+      expect(discardOrphanedPrepared(appData)).toBeNull();
+      rmSync(tar);
+      expect(discardOrphanedPrepared(appData)).toEqual({ version: "0.1.1", hash: "cccc", why: "its archive is gone" });
+      expect(existsSync(recordOf(appData))).toBe(false);
+    }));
+
+  test("sem registro, nada; ilegível sai; de um schema que não conhecemos fica", () =>
+    withDir(async (appData) => {
+      expect(discardOrphanedPrepared(appData)).toBeNull();
+      mkdirSync(path.join(appData, "self-extraction"), { recursive: true });
+      writeFileSync(recordOf(appData), "{ meio escrito");
+      expect(discardOrphanedPrepared(appData)).toEqual({ version: "?", hash: "?", why: "the record isn't readable" });
+      expect(existsSync(recordOf(appData))).toBe(false);
+      for (const schema of [3, undefined]) {
+        writeFileSync(recordOf(appData), JSON.stringify({ schema_version: schema, hash: "cccc", staging_path: "/nao/existe" }));
+        expect(discardOrphanedPrepared(appData)).toBeNull();
+        expect(existsSync(recordOf(appData))).toBe(true);
+      }
+    }));
+
+  test("o log leva a versão e o hash só com a forma de um", () =>
+    withDir(async (appData) => {
+      mkdirSync(path.join(appData, "self-extraction"), { recursive: true });
+      writeFileSync(recordOf(appData), JSON.stringify({ schema_version: 2, version: "/Users/ana/x", hash: "a b", staging_path: "/nao/existe" }));
+      expect(discardOrphanedPrepared(appData)).toEqual({ version: "?", hash: "?", why: "its prepared folder is gone" });
+    }));
+
+  test("o AppUpdates tira o órfão antes de baixar, loga sem caminho e oferece a versão nova", () =>
+    withDir(async (appData) => {
+      seed(appData, "cccc", { staged: false });
+      const { updater, calls } = fakeUpdater({ appData, record: 2, found: { version: "0.1.2", hash: "bbbb", updateAvailable: true } });
+      let atDownload: boolean | undefined;
+      const download = updater.downloadUpdate;
+      updater.downloadUpdate = async () => {
+        atDownload = existsSync(recordOf(appData));
+        await download();
+      };
+      const logs: string[] = [];
+      const u = new AppUpdates({ updater, env: {}, log: (m) => logs.push(m), verify: () => null });
+      expect(await u.check()).toEqual({ kind: "ready", version: "0.1.2", hash: "bbbb" });
+      expect(atDownload).toBe(false);
+      expect(calls).toEqual(["check", "download"]);
+      expect(logs).toContain("discarded an orphaned prepared update record (0.1.1, cccc): its prepared folder is gone");
+      expect(logs.some((m) => m.includes(appData))).toBe(false);
+      expect(files(appData)).toEqual([".electrobun-prepared-update.json", "bbbb.recipe.json"]);
+    }));
+
+  test("um update recusado não deixa o registro órfão para a próxima", () =>
+    withDir(async (appData) => {
+      const { updater } = fakeUpdater({ appData, record: 2, found: { version: "0.1.1", hash: "bbbb", updateAvailable: true } });
+      const logs: string[] = [];
+      const u = new AppUpdates({ updater, env: {}, log: (m) => logs.push(m), verify: () => "the update isn't signed by the Kiwi Init Developer ID" });
+      expect(await u.check()).toEqual({ kind: "idle" });
+      expect(existsSync(path.join(appData, "Kiwi Notes.app.prepared-bbbb"))).toBe(false);
+      expect(files(appData)).toEqual([]);
+      expect(logs.at(-1)).toContain("refused update 0.1.1 (bbbb)");
+    }));
+
+  test("o descarte que falha só vai ao log, e o download segue; o injetado substitui o de verdade", () =>
+    withDir(async (appData) => {
+      const { updater, calls } = fakeUpdater({ appData, record: 2, found: { version: "0.1.1", hash: "bbbb", updateAvailable: true } });
+      const logs: string[] = [];
+      const broken = new AppUpdates({
+        updater,
+        env: {},
+        log: (m) => logs.push(m),
+        verify: () => null,
+        discardOrphans: () => {
+          throw new Error(`EACCES ${appData}`);
+        },
+      });
+      expect((await broken.check()).kind).toBe("ready");
+      expect(calls).toEqual(["check", "download"]);
+      expect(logs).toContain("couldn't check the prepared update record: Error");
+      expect(logs.some((m) => m.includes(appData))).toBe(false);
+
+      rmSync(path.join(appData, "Kiwi Notes.app.prepared-bbbb"), { recursive: true });
+      const seen: string[] = [];
+      const noFix = new AppUpdates({ updater: fakeUpdater({ appData, found: { version: "0.1.1", hash: "cccc", updateAvailable: true } }).updater, env: {}, log: () => {}, verify: () => null, discardOrphans: (d) => {
+        seen.push(d);
+        return null;
+      } });
+      await noFix.check();
+      expect(seen).toEqual([appData]);
     }));
 });

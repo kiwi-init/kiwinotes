@@ -107,8 +107,9 @@ try {
   await s.page.locator(sw).click();
   await s.page.waitForSelector(`${sw}[aria-checked=false]`, { timeout: 15000 });
   assert.equal((await invoke("agent.status")).webSearch, false);
+  // Desligado, a sessão não tem a busca: o agente pede a web ao Kiwi (spec #104, T235), que avisa e oferece ligar.
   const off = await answerOf((await invoke("agent.ask", { text: "/web documentação do ORBITweb" })).id);
-  assert.equal(off, "web negada: a busca não aconteceu.");
+  assert.equal(off, "A pesquisa na web está desligada. Dá para ligar no botão do balão.");
   await idle();
   // O Esforço no Padrão, depois do primeiro pedido (o modelo já disse os níveis): a linha diz que vale o mais baixo.
   const effort = s.page.locator(".kn-row:has([aria-label='Esforço do modelo'])").first();
@@ -148,6 +149,35 @@ try {
   assert.equal(await answerOf(id), "busquei na web: documentação do ORBITweb");
   await idle();
   report.checks.push("with the permission on, the search is allowed and the cat's bubble says Pesquisando na web");
+
+  // 2b. A web desligada no balão (spec #104, T235): a recusa vira uma linha curta, e a resposta leva o
+  // [Ligar a pesquisa na web], que liga o "Pesquisar na web" e vira a frase de ligada.
+  await invoke("agent.configure", { webSearch: false });
+  const refused = await invoke("agent.ask", { text: "/web! documentação do ORBITweb" });
+  await q.waitForFunction(() => [...document.querySelectorAll(".kn-bubble-typed")].some((e) => e.textContent === "A pesquisa na web está desligada."), undefined, { timeout: 15000 });
+  await cornerShot(q, ".kn-bubble", "3b-recusa.png", "3b. A busca recusada pelo Kiwi Notes: uma linha curta no balão, sem o nome da ferramenta");
+  assert.equal(await answerOf(refused.id), "web negada: a busca não aconteceu.");
+  await idle();
+  report.checks.push("a refused tool shows a short line in the bubble, without the raw tool name (L15)");
+  const asked = await invoke("agent.ask", { text: "/web documentação do ORBITweb" });
+  assert.equal(await answerOf(asked.id), "A pesquisa na web está desligada. Dá para ligar no botão do balão.");
+  await idle();
+  const webButton = q.locator(".kn-bubble-web");
+  await webButton.waitFor({ timeout: 15000 });
+  assert.equal(await webButton.textContent(), "Ligar a pesquisa na web");
+  await cornerShot(q, ".kn-bubble", "3c-botao.png", "3c. Web desligada: a resposta leva o [Ligar a pesquisa na web]");
+  await webButton.click();
+  await q.waitForSelector(".kn-bubble-web-on", { timeout: 15000 });
+  assert.equal(await q.locator(".kn-bubble-web-on").textContent(), "Pesquisa na web ligada. Peça de novo.");
+  assert.equal((await invoke("agent.status")).webSearch, true);
+  await cornerShot(q, ".kn-bubble", "3d-ligada.png", "3d. O clique liga o \"Pesquisar na web\", e o balão diz para pedir de novo");
+  const again = await invoke("agent.ask", { text: "/web documentação do ORBITweb" });
+  assert.equal(await answerOf(again.id), "busquei na web: documentação do ORBITweb");
+  await idle();
+  report.checks.push("with web search off, the answer has the turn-on button; the click turns it on and the next request searches (spec #104)");
+  // O clique deixou o mouse no canto do balão, que já saiu: os balões só aparecem com o mouse no Kiwi (spec #32534).
+  // A pessoa olha de novo para o Kiwi, como quem espera a próxima resposta.
+  await q.hover(".kn-kiwicat-hit");
 
   // 3. As referências: o balão com [Ver] [Aplicar] [Descartar]; nada escrito antes.
   const before = await note(NOTE);

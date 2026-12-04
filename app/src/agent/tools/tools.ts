@@ -8,7 +8,8 @@
 // - **A cópia de antes:** antes de cada escrita, o `journal` guarda o texto anterior (o registro do agente), e o `writer`
 //   guarda o mesmo texto nas Versões da nota.
 // - **Só notas comuns:** uma nota de reunião é recusada, e também a escrita que deixaria uma nota com cara de reunião.
-// - **Nada apaga, renomeia nem move.** E cada escrita tem o teto de `WRITE_MAX_CHARS`.
+// - **Nada renomeia nem move, e nada some de vez:** o `notes_trash` (spec #104, L8, T558) leva a nota para a lixeira do
+//   Kiwi, e o [Desfazer] da Atividade a traz de volta. E cada escrita tem o teto de `WRITE_MAX_CHARS`.
 //
 // Os nomes usam sublinhado (`notes_search`): a API do Claude só aceita `[a-zA-Z0-9_-]` no nome de uma ferramenta. No
 // Claude Code, elas aparecem como `mcp__kiwi__notes_search` etc.
@@ -105,6 +106,8 @@ export const KIWI_WRITE_TOOL_NAMES = [
   "files_create",
   "sheets_edit",
   "docx_edit",
+  "notes_trash",
+  "notes_trash_list",
 ] as const;
 /** O diário do agente num projeto (spec #11469, T11670): a seção no fim da nota principal, uma linha com data por vez. */
 export const DIARY_SECTION = "Diário do agente";
@@ -124,12 +127,20 @@ export const KIWI_SPEECH_TOOL_NAMES = ["cat_speak"] as const;
 export const SPEAK_MAX_CHARS = 300;
 /** Quantas frases o `cat_speak` aceita, depois do texto para a fala. */
 export const SPEAK_MAX_FRASES = 2;
+/**
+ * Pedir a web ao Kiwi (spec #104, T235): o agente sem a busca na web (o "Pesquisar na web" desligado) chama esta ação
+ * quando o pedido precisa da internet, e o balão oferece à pessoa o botão de ligar. Nada vai à rede.
+ */
+export const KIWI_WEB_TOOL_NAMES = ["web_request"] as const;
+/** O maior texto da busca que o agente faria: só para conferir o campo; ela não vai a lugar nenhum. */
+export const WEB_REQUEST_MAX_CHARS = 500;
 export const KIWI_TOOL_NAMES = [
   ...KIWI_READ_TOOL_NAMES,
   ...KIWI_WRITE_TOOL_NAMES,
   ...KIWI_PROPOSE_TOOL_NAMES,
   ...KIWI_MEMORY_TOOL_NAMES,
   ...KIWI_SPEECH_TOOL_NAMES,
+  ...KIWI_WEB_TOOL_NAMES,
   ...KIWI_CALENDAR_TOOL_NAMES,
 ] as const;
 export type KiwiToolName = (typeof KIWI_TOOL_NAMES)[number];
@@ -149,6 +160,8 @@ export interface KiwiToolDef {
   memory?: true;
   /** Fala pelo gato (T26709): só vale com quem toca a fala, num pedido por voz. */
   speech?: true;
+  /** Pede a web ao Kiwi (spec #104, T235): só vale dentro de um pedido, com quem mostra o balão. */
+  web?: true;
 }
 
 const offsetProp = {
@@ -347,6 +360,29 @@ export const KIWI_TOOLS: readonly KiwiToolDef[] = [
       required: ["title", "text"],
       additionalProperties: false,
     },
+    writes: true,
+  },
+  {
+    name: "notes_trash",
+    title: "Apagar uma nota",
+    description:
+      "Apaga uma nota: ela vai para a lixeira do Kiwi, sai da busca, das listas e dos links, e a pessoa a traz de volta pelo [Desfazer] da Atividade. Nada some de vez. Mande a versao do notes_read: se a nota mudou depois, nada é apagado. Só notas (.md); uma reunião não se apaga. Só a nota inteira, quando a pessoa pede a nota; para tirar uma linha ou um trecho, use notes_edit.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "O caminho da nota (ex.: Projetos/Rascunho.md)." },
+        version: { type: "string", description: "A versao que o notes_read devolveu." },
+      },
+      required: ["path", "version"],
+      additionalProperties: false,
+    },
+    writes: true,
+  },
+  {
+    name: "notes_trash_list",
+    title: "Ver a lixeira do Kiwi",
+    description: "As notas que o Kiwi apagou e ainda estão na lixeira dele: de onde saíram e quando. Só num pedido sobre a lixeira ou sobre uma nota apagada; o resto do Kiwi não vê essas notas.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
     writes: true,
   },
   {
@@ -813,13 +849,24 @@ export const KIWI_TOOLS: readonly KiwiToolDef[] = [
     },
     speech: true,
   },
+  {
+    name: "web_request",
+    title: "Pedir a web",
+    description: `Só quando o pedido precisa da internet (buscar ou ler uma página) e você não tem a busca na web: ela está desligada nos Ajustes do Kiwi Notes. O Kiwi mostra à pessoa um botão para ligá-la. Não invente o que viria da web.`,
+    inputSchema: {
+      type: "object",
+      properties: { busca: { type: "string", maxLength: WEB_REQUEST_MAX_CHARS, description: "O que você buscaria." } },
+      additionalProperties: false,
+    },
+    web: true,
+  },
   // O Calendário (spec #32129, T32156): em `calendar-tools.ts`.
   ...CALENDAR_TOOL_DEFS,
 ];
 
 /** As ferramentas que o servidor oferece: as de escrita só com um `writer`, e a proposta só com quem a guarda. */
-export function kiwiTools(writes: boolean, proposes = false, memory = false, speech = false): readonly KiwiToolDef[] {
-  return KIWI_TOOLS.filter((t) => (writes || !t.writes) && (proposes || !t.proposes) && (memory || !t.memory) && (speech || !t.speech));
+export function kiwiTools(writes: boolean, proposes = false, memory = false, speech = false, web = false): readonly KiwiToolDef[] {
+  return KIWI_TOOLS.filter((t) => (writes || !t.writes) && (proposes || !t.proposes) && (memory || !t.memory) && (speech || !t.speech) && (web || !t.web));
 }
 
 /** Um erro que o agente lê: o código do Kiwi e o motivo. A ferramenta responde com `isError`. */
@@ -834,8 +881,11 @@ export class ToolError extends Error {
 
 /** Uma mudança que uma ferramenta de escrita fez (spec #8356): vai para o registro do agente. */
 export interface ToolChange {
-  kind: "created" | "appended" | "replaced";
+  /** `trashed` (T558): a nota foi para a lixeira do Kiwi; o `path` é o de lá, e o `from`, o de onde ela saiu. */
+  kind: "created" | "appended" | "replaced" | "trashed";
   path: string;
+  /** Numa nota apagada (`trashed`), o caminho de onde ela saiu: o desfazer a devolve para lá. */
+  from?: string;
   section?: string;
   /** O tamanho, em caracteres, antes (0 numa nota criada) e depois. */
   before: number;
@@ -890,6 +940,8 @@ export interface KiwiToolContext {
   memory?: MemorySink;
   /** Quem recebe a fala do gato (T26709, spec #27881): o pedido em andamento. Sem ele, o `cat_speak` não existe. */
   speech?: SpeechSink;
+  /** Quem mostra o botão de ligar a web (spec #104, T235): o pedido em andamento. Sem ele, o `web_request` não existe. */
+  web?: WebSink;
   /** O relógio do diário do projeto (T11670), para os testes. Sem ele, a hora do Mac. */
   now?: () => Date;
   /** O registro de entrega da janela (ADR 0013 peça 4, T14682): a nota que o agente já tem não vai de novo. */
@@ -905,6 +957,15 @@ export interface KiwiToolContext {
  */
 export interface SpeechSink {
   falar(frases: string[], texto: string): void;
+}
+
+/**
+ * O pedido da web (spec #104, T235): `on` diz se o "Pesquisar na web" está ligado agora; `offer` põe no balão o aviso de
+ * que ele está desligado, com o botão de ligar.
+ */
+export interface WebSink {
+  on(): boolean;
+  offer(): void;
 }
 
 export interface MemorySink {
@@ -1237,6 +1298,10 @@ export async function runKiwiTool(ctx: KiwiToolContext, name: string, raw: unkno
     if ((KIWI_SPEECH_TOOL_NAMES as readonly string[]).includes(name)) {
       if (!ctx.speech) throw new ToolError("E_UNKNOWN_TOOL", `o Kiwi não tem a ferramenta \`${name}\``);
       return speak(ctx.speech, raw);
+    }
+    if ((KIWI_WEB_TOOL_NAMES as readonly string[]).includes(name)) {
+      if (!ctx.web) throw new ToolError("E_UNKNOWN_TOOL", `o Kiwi não tem a ferramenta \`${name}\``);
+      return webRequest(ctx.web, raw);
     }
     if ((KIWI_PROPOSE_TOOL_NAMES as readonly string[]).includes(name)) {
       if (!ctx.proposals) throw new ToolError("E_UNKNOWN_TOOL", `o Kiwi não tem a ferramenta \`${name}\``);
@@ -1878,6 +1943,37 @@ async function write(writer: VaultWriter, journal: WriteJournal, name: string, r
         throw e;
       }
     }
+    case "notes_trash": {
+      const a = args(raw, ["path", "version"]);
+      const path = str(a, "path", true)!;
+      const version = str(a, "version", true, 200)!;
+      if (!writer.trash) throw new ToolError("E_NO_TRASH", "este app não tem a lixeira do Kiwi: nada foi apagado");
+      if (!/\.md$/i.test(path.trim())) throw new ToolError("E_BAD_ARGS", `${path.trim()} não é uma nota (.md): o Kiwi só apaga notas`);
+      const n = await writer.get(path);
+      writable(n);
+      if (version !== n.version) throw new ToolError("E_CHANGED", `${n.path} mudou desde que você leu. Nada foi apagado: leia de novo com \`notes_read\` e mande a versao nova.`);
+      // A cópia no registro: a Atividade mostra o que foi apagado, mesmo depois que a nota volta ou some da lixeira.
+      const copy = await journal.keep(n.path, n.content);
+      let r;
+      try {
+        r = await writer.trash(n.path, n.version);
+      } catch (e) {
+        await journal.drop(copy);
+        if ((e as { code?: string })?.code === "E_CONFLICT") throw new ToolError("E_CHANGED", `${n.path} mudou bem agora. Nada foi apagado: leia de novo com \`notes_read\`.`);
+        throw e;
+      }
+      return {
+        value: { path: n.path, apagada: true, onde: "na lixeira do Kiwi; a pessoa a traz de volta pelo [Desfazer] da Atividade" },
+        target: n.path,
+        change: { kind: "trashed", path: r.trashPath, from: n.path, before: n.content.length, after: 0, version: r.version, copy, ...where },
+      };
+    }
+    case "notes_trash_list": {
+      args(raw, []);
+      if (!writer.trashList) throw new ToolError("E_NO_TRASH", "este app não tem a lixeira do Kiwi");
+      const items = await writer.trashList();
+      return { value: { total: items.length, notas: items.map((i) => ({ de: i.path, quando: i.at })) } };
+    }
     case "notes_create": {
       const a = args(raw, ["folder", "title", "text"]);
       const title = str(a, "title", true, 200)!;
@@ -2408,6 +2504,18 @@ function speak(sink: SpeechSink, raw: unknown): ToolResult {
   if (frases.length > SPEAK_MAX_FRASES) throw new ToolError("E_BAD_ARGS", `a fala tem ${frases.length} frases: mande 1 ou 2 frases curtas; o resto vai na resposta`);
   sink.falar(frases, texto);
   return { value: { falado: frases.join(" "), aviso: "Isto é o resumo do balão (e o que a voz diz, se estiver ligada). Escreva a resposta completa no texto, como sempre." } };
+}
+
+/**
+ * O pedido da web (spec #104, T235). Desligada, o balão ganha o aviso com o botão de ligar, e o agente só diz isso; ligada,
+ * o agente já tem a busca na sessão (ou terá no próximo pedido, que abre a sessão com ela). A busca não vai a lugar nenhum.
+ */
+function webRequest(sink: WebSink, raw: unknown): ToolResult {
+  const a = args(raw, ["busca"]);
+  str(a, "busca", false, WEB_REQUEST_MAX_CHARS);
+  if (sink.on()) return { value: { web: "ligada", aviso: "A pesquisa na web está ligada: use a busca e a leitura de página que você tem. Se elas não estão na sua lista, diga à pessoa para pedir de novo." } };
+  sink.offer();
+  return { value: { web: "desligada", aviso: "A pesquisa na web está desligada nos Ajustes do Kiwi Notes, e o balão já mostra à pessoa o botão para ligá-la. Diga isso em uma frase curta, sem inventar o que viria da web." } };
 }
 
 /**

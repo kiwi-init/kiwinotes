@@ -116,7 +116,9 @@ export const removedLine = (n: number) => t("activity.removed", { n });
 export const isFile = (path: string) => !/\.md$/i.test(path);
 
 /** Uma mudança: "Criou Projetos/Resumo", "Acrescentou em Ideias", "Trocou Kiwi › Prazo". */
-export function changeLine(c: Pick<ActivityChange, "kind" | "path" | "section">): string {
+export function changeLine(c: Pick<ActivityChange, "kind" | "path" | "section" | "from">): string {
+  // A nota apagada (T558): o nome de onde ela saiu, não o da lixeira do Kiwi.
+  if (c.kind === "trashed") return t("activity.change.trashed", { where: noteName(c.from ?? c.path) });
   const where = `${noteName(c.path)}${c.section ? ` › ${c.section}` : ""}`;
   return t(c.kind === "created" ? "activity.change.created" : c.kind === "appended" ? "activity.change.appended" : "activity.change.replaced", { where });
 }
@@ -142,7 +144,7 @@ export function viewNotice(v: AgentChangeView): string | null {
       return t("activity.view.changed");
     case "exact":
       if (v.before === null) return t("activity.view.exactNoCopy");
-      return v.kind === "created" ? t("activity.view.created") : null;
+      return v.kind === "created" ? t("activity.view.created") : v.kind === "trashed" ? t("activity.view.trashed") : null;
   }
 }
 
@@ -162,6 +164,7 @@ export function undoLine(n: AgentUndoNote, requestId: string, now = Date.now()):
   const name = noteName(n.path);
   if (n.result === "restored") return t("activity.undo.restored", { name });
   if (n.result === "trashed") return t("activity.undo.trashed", { name });
+  if (n.result === "untrashed") return n.as ? t("activity.undo.untrashedAs", { name, as: noteName(n.as) }) : t("activity.undo.untrashed", { name });
   if (n.result === "already") return t("activity.undo.already", { name });
   switch (n.reason) {
     case "E_CHANGED":

@@ -82,7 +82,9 @@
         opacity: 0; transform: scale(0.6); pointer-events: none;
         transition: opacity var(--fast, 140ms) var(--ease, ease), transform var(--fast, 140ms) var(--ease, ease);
       }
-      body[data-unseen="true"]:not([data-cat-hover="true"]) #cat-mark { opacity: 1; transform: none; }
+      /* Só sem emote na cabeça (spec #70 D2, T997): o pensamento, as estrelas, as ondas, o zZ e a nuvem ficam no mesmo
+         canto. Quando o emote sai e o balão segue não visto, ela acende. */
+      body[data-unseen="true"]:not([data-cat-hover="true"]) #cat:not(:has(#root[data-emote-shown="true"])) #cat-mark { opacity: 1; transform: none; }
       .kn-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
       #bubble-more {
         padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; line-height: 1.2; font-weight: 600;
@@ -98,7 +100,39 @@
       }
       #bubble[data-progress="true"] #bubble-stop { display: inline; }
       #bubble-stop:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+      /* A web desligada (spec #104, T235): o [Ligar a pesquisa na web] embaixo da resposta; ligada, a frase no lugar dele. */
+      #bubble-web, #bubble-web-on { display: none; }
+      #bubble-web {
+        padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; line-height: 1.2;
+        font-weight: 600; text-decoration: underline; cursor: pointer;
+      }
+      #bubble-web:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+      #bubble-web-on { font-size: 13px; line-height: 1.2; font-weight: 600; color: var(--text-2, var(--text)); }
+      #bubble[data-web="off"] #bubble-web, #bubble[data-web="on"] #bubble-web-on { display: inline; }
       @media (prefers-reduced-motion: reduce) { #cat-mark { transition: none; } #bubble, body[data-balao="abaixo"] #bubble { transition: none; transform: none; } }
+      /* O vidro (spec #33, T543): com `set({glass: true})`, o helper desenha o vidro nativo atrás da página, na forma que
+         ela manda (`glass` no `kiwiCat`), com o contorno na cor do Kiwi. O balão perde o fundo, a borda, a sombra e o
+         rabicho de CSS, e as cores seguem o tema do Mac. Sem o vidro, o balão de sempre. */
+      body[data-glass="true"] #bubble.kn-bubble-shell {
+        background: transparent; border-color: transparent; box-shadow: none;
+        color-scheme: light; --kn-bubble-ink: #111114; --text: #111114; --ink: #111114; --text-2: #45454c; --ink-2: #45454c; --text-3: #6b6b73;
+        --accent: #1a56db; --accent-text: #1a56db; --on-accent: #fff; --accent-soft: rgb(0 0 0 / 0.08);
+        --float: rgb(255 255 255 / 0.55); --float-2: rgb(255 255 255 / 0.75); --line: rgb(0 0 0 / 0.08); --line-2: rgb(0 0 0 / 0.1);
+        --border: rgb(0 0 0 / 0.12); --danger: #d1342a;
+        --shadow-float: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 1px 2px rgb(0 0 0 / 0.08);
+      }
+      @media (prefers-color-scheme: dark) {
+        body[data-glass="true"] #bubble.kn-bubble-shell {
+          color-scheme: dark; --kn-bubble-ink: #fff; --text: #fff; --ink: #fff; --text-2: #c7c7ce; --ink-2: #c7c7ce; --text-3: #a3a3ab;
+          --accent: #8ab4ff; --accent-text: #9cc0ff; --on-accent: #0b1a33; --accent-soft: rgb(255 255 255 / 0.14);
+          --float: rgb(255 255 255 / 0.12); --float-2: rgb(255 255 255 / 0.2); --line: rgb(255 255 255 / 0.1); --line-2: rgb(255 255 255 / 0.14);
+          --border: rgb(255 255 255 / 0.16); --danger: #ff6961;
+          --shadow-float: 0 0 0 0.5px rgb(255 255 255 / 0.14);
+        }
+      }
+      body[data-glass="true"] #bubble .kn-bubble-tail { display: none; }
+      /* O "Ver mais" com o vidro (harry #514): o main.ts anima a altura e a largura; o conteúdo fica dentro dela. */
+      body[data-glass="true"] #bubble[data-sizing="true"] { overflow: hidden; }
       html, body { background: transparent; }
       /* O overlay fica por cima de qualquer app, e o tema do Mac não diz o que está atrás: os símbolos levam um contorno
          da cor oposta à tinta, para ler sobre fundo claro e escuro (revisão do T10830). O desenho é o mesmo. */
@@ -107,7 +141,7 @@
     </style>
   </head>
   <body>
-    <div id="bubble" class="kn-bubble-shell" data-on="false" data-open="false" data-more="false" data-peek="false">
+    <div id="bubble" class="kn-bubble-shell" data-on="false" data-open="false" data-more="false" data-peek="false" data-web="none">
       <div id="bubble-heard" aria-hidden="true"></div>
       <div id="bubble-text" aria-hidden="true"></div>
       <div id="bubble-ask" aria-hidden="true">Precisa de mais alguma coisa?</div>
@@ -115,6 +149,8 @@
         <button id="bubble-close" class="kn-x" type="button" aria-label="Fechar">×</button>
         <button id="bubble-more" type="button" aria-expanded="false" aria-controls="bubble-text">Ver mais</button>
         <button id="bubble-stop" type="button">Parar</button>
+        <button id="bubble-web" type="button">Ligar a pesquisa na web</button>
+        <span id="bubble-web-on" role="status">Pesquisa na web ligada. Peça de novo.</span>
       </div>
       <!-- O que o VoiceOver lê: a resposta inteira e a pergunta, não o resumo cortado (revisão do #526). -->
       <div id="bubble-sr" class="kn-sr" role="status" aria-live="polite"></div>

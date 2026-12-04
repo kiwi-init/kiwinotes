@@ -174,14 +174,19 @@ struct LearnView: View {
     /// Transparent room under the card for its shadow.
     static let bottom: CGFloat = 14
 
+    /// The card's corner on the glass (harry #513): a little rounder than today's 14, like the panels of macOS 26.
+    static let glassRadius: CGFloat = 18
+
     @ObservedObject var state: LearnViewState
+    /// Spec #33 (T538): the liquid glass on macOS 26 (`KiwiGlass`); off, the card is exactly today's.
+    @ObservedObject var glass = KiwiGlass.shared
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack {
             Spacer(minLength: 0)
-            card
+            surface
                 .background(GeometryReader { g in
                     Color.clear.preference(key: LearnCardFrameKey.self, value: g.frame(in: .named("learn")))
                 })
@@ -196,24 +201,107 @@ struct LearnView: View {
         .onPreferenceChange(LearnCardFrameKey.self) { state.cardFrame = $0 }
     }
 
+    @ViewBuilder
+    private var surface: some View {
+        if glass.on, #available(macOS 26, *) {
+            glassCard
+        } else {
+            card
+        }
+    }
+
+    /// Today's card, solid: the dictation's offer, or the Service's request (spec #71 B).
     @ViewBuilder private var card: some View {
-        if let ask = state.ask { askCard(ask) } else { offerCard }
+        if let ask = state.ask { solid(askContent(ask, onGlass: false)) } else { solid(offerContent(onGlass: false)) }
+    }
+
+    /// The card on the glass (harry #513, scene 3): the same icon, texts and buttons, on the `regular` glass, which follows
+    /// the Mac's theme. The texts take the system's colors (they read on the 4 backgrounds of the proposal), and the glass
+    /// draws its own edge and shadow. The Service's card too (#980), with its field.
+    @available(macOS 26, *)
+    @ViewBuilder private var glassCard: some View {
+        if let ask = state.ask { onGlass(askContent(ask, onGlass: true)) } else { onGlass(offerContent(onGlass: true)) }
+    }
+
+    /// Today's surface: the solid fill, the hairline and the shadow.
+    private func solid(_ content: some View) -> some View {
+        content
+            .padding(.leading, 14)
+            .padding(.trailing, 10)
+            .frame(height: 56)
+            .fixedSize()
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(MeetingStyle.surface(scheme))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(MeetingStyle.border(scheme), lineWidth: 0.5))
+                    .shadow(color: .black.opacity(scheme == .dark ? 0.45 : 0.16), radius: 12, y: 4)
+            )
+    }
+
+    @available(macOS 26, *)
+    private func onGlass(_ content: some View) -> some View {
+        content
+            .padding(.leading, 16)
+            .padding(.trailing, 10)
+            .frame(height: 56)
+            .fixedSize()
+            .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: Self.glassRadius, style: .continuous))
+    }
+
+    /// The text colors: the system's on the glass, today's solid ones off it.
+    private func primary(_ onGlass: Bool) -> AnyShapeStyle { onGlass ? AnyShapeStyle(.primary) : AnyShapeStyle(MeetingStyle.text(scheme)) }
+    private func secondary(_ onGlass: Bool) -> AnyShapeStyle { onGlass ? AnyShapeStyle(.secondary) : AnyShapeStyle(MeetingStyle.text2(scheme)) }
+    private func notNowButton(onGlass: Bool, _ action: @escaping () -> Void) -> some View {
+        MeetingButton(label: LearnText.notNow,
+                      fill: onGlass ? Color.primary.opacity(0.1) : MeetingStyle.quiet(scheme),
+                      text: onGlass ? .primary : MeetingStyle.text(scheme),
+                      action: action)
+    }
+
+    private var icon: some View {
+        Image(systemName: "character.book.closed")
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(MeetingStyle.accent(scheme))
+    }
+
+    /// The dictation's offer: "Cilo → SILO".
+    private func offerContent(onGlass: Bool) -> some View {
+        HStack(spacing: 12) {
+            icon
+            VStack(alignment: .leading, spacing: 2) {
+                Text(LearnText.title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(primary(onGlass))
+                Text(LearnText.swap(state.offer))
+                    .font(.system(size: 12))
+                    .foregroundStyle(secondary(onGlass))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: 220, alignment: .leading)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 20)
+            notNowButton(onGlass: onGlass) { state.onAnswer(.notNow) }
+            MeetingButton(label: LearnText.add, fill: MeetingStyle.accent(scheme), text: MeetingStyle.onAccent(scheme)) {
+                state.onAnswer(.add)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(LearnText.title) \(LearnText.swap(state.offer))")
     }
 
     /// The Service's card (spec #71 B): "Cilo →" and the field with the right word. ↩ adds, Esc leaves.
-    private func askCard(_ ask: LearnAsk) -> some View {
+    private func askContent(_ ask: LearnAsk, onGlass: Bool) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: "character.book.closed")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(MeetingStyle.accent(scheme))
+            icon
             VStack(alignment: .leading, spacing: 3) {
                 Text(LearnText.title)
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(MeetingStyle.text(scheme))
+                    .foregroundStyle(primary(onGlass))
                 HStack(spacing: 6) {
                     Text("\(ask.word) →")
                         .font(.system(size: 12))
-                        .foregroundStyle(MeetingStyle.text2(scheme))
+                        .foregroundStyle(secondary(onGlass))
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .frame(maxWidth: 110, alignment: .leading)
@@ -229,64 +317,13 @@ struct LearnView: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 16)
-            MeetingButton(label: LearnText.notNow, fill: MeetingStyle.quiet(scheme), text: MeetingStyle.text(scheme)) {
-                state.onAsk(.notNow)
-            }
+            notNowButton(onGlass: onGlass) { state.onAsk(.notNow) }
             MeetingButton(label: LearnText.add, fill: MeetingStyle.accent(scheme), text: MeetingStyle.onAccent(scheme)) {
                 state.onAsk(.add(state.text))
             }
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 10)
-        .frame(height: 56)
-        .fixedSize()
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(MeetingStyle.surface(scheme))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(MeetingStyle.border(scheme), lineWidth: 0.5))
-                .shadow(color: .black.opacity(scheme == .dark ? 0.45 : 0.16), radius: 12, y: 4)
-        )
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(LearnText.title) \(ask.word)")
-    }
-
-    private var offerCard: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "character.book.closed")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(MeetingStyle.accent(scheme))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(LearnText.title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(MeetingStyle.text(scheme))
-                Text(LearnText.swap(state.offer))
-                    .font(.system(size: 12))
-                    .foregroundStyle(MeetingStyle.text2(scheme))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .frame(maxWidth: 220, alignment: .leading)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 20)
-            MeetingButton(label: LearnText.notNow, fill: MeetingStyle.quiet(scheme), text: MeetingStyle.text(scheme)) {
-                state.onAnswer(.notNow)
-            }
-            MeetingButton(label: LearnText.add, fill: MeetingStyle.accent(scheme), text: MeetingStyle.onAccent(scheme)) {
-                state.onAnswer(.add)
-            }
-        }
-        .padding(.leading, 14)
-        .padding(.trailing, 10)
-        .frame(height: 56)
-        .fixedSize()
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(MeetingStyle.surface(scheme))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(MeetingStyle.border(scheme), lineWidth: 0.5))
-                .shadow(color: .black.opacity(scheme == .dark ? 0.45 : 0.16), radius: 12, y: 4)
-        )
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(LearnText.title) \(LearnText.swap(state.offer))")
     }
 }
 

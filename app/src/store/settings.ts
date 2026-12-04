@@ -34,6 +34,7 @@ import { type AgentRoutines, DEFAULT_AGENT_ROUTINES, sanitizeAgentRoutines } fro
 import { DEFAULT_LANGUAGE, isLanguageSetting, type LanguageSetting } from "../shared/i18n/index.ts";
 import { DEFAULT_TRAY_ICON, isTrayIconId, type TrayIconId } from "../shared/tray-icons.ts";
 import { readJson, writeJson } from "./files.ts";
+import { type McpSource, sanitizeTerminalMcp } from "../shared/terminal-mcp.ts";
 
 export interface AppSettings {
   /**
@@ -197,6 +198,12 @@ export interface AgentSettings {
    * antes tem o `webSearch: false` do padrão velho: sem esta marca, vale o padrão novo (ligado); com ela, a escolha.
    */
   webSearchChosen: boolean;
+  /**
+   * Os servidores MCP do terminal que a pessoa ligou (spec #104, L5), pelo nome, separados pela configuração de onde
+   * vieram (a do Claude Code, a do Gemini CLI e a do `agy`). Todos desligados de fábrica. Só o nome: o comando, a URL, o
+   * `env` e os headers ficam no arquivo do agente.
+   */
+  terminalMcp: Partial<Record<McpSource, string[]>>;
   /** O resumo executivo (spec #11546): os blocos e o período do primeiro. */
   summary: SummarySettings;
   /** O onboarding (spec #11955): pendente até a primeira vez que o agente liga; aberto (com o passo) ou feito. */
@@ -265,6 +272,7 @@ export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
   instructions: "",
   webSearch: true,
   webSearchChosen: false,
+  terminalMcp: {},
   onboarding: DEFAULT_AGENT_ONBOARDING,
   routines: DEFAULT_AGENT_ROUTINES,
 };
@@ -321,6 +329,7 @@ export function sanitizeAgentSettings(input: unknown): AgentSettings {
     instructions: typeof o.instructions === "string" ? o.instructions.replace(/\r\n?/g, "\n").slice(0, 2000) : "",
     webSearch: o.webSearchChosen === true ? o.webSearch === true : DEFAULT_AGENT_SETTINGS.webSearch,
     webSearchChosen: o.webSearchChosen === true,
+    terminalMcp: sanitizeTerminalMcp(o.terminalMcp),
     summary: sanitizeSummarySettings(o.summary),
     onboarding: sanitizeAgentOnboarding(o.onboarding),
     routines: sanitizeAgentRoutines(o.routines),

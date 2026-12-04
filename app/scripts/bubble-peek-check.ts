@@ -103,7 +103,12 @@ async function overlay(theme: "light" | "dark") {
     assert.equal(await opacity(p, "#bubble"), 0, "overlay: o balão com o mouse longe");
     assert.equal(await lastRect(p), null, "overlay: escondido, o lugar do balão não vai ao helper");
     assert.equal((await stats(p)).unseen, true);
-    assert.equal(await opacity(p, "#cat-mark"), 1, "overlay: a marca do balão não visto");
+    // A marca só sem emote na cabeça (spec #70 D2, T997): no pronto, as estrelas do feliz; ela acende quando ele sai.
+    await p.waitForSelector('#root[data-emote="feliz"]');
+    assert.equal(await opacity(p, "#cat-mark"), 0, "overlay: a marca apagada com o emote do pronto");
+    await p.waitForSelector('#root[data-emote-shown="false"]', { timeout: 10_000 });
+    await frames(p);
+    assert.equal(await opacity(p, "#cat-mark"), 1, "overlay: a marca do balão não visto, sem emote na cabeça");
     await markOnKiwi(p, "#cat-mark", "#cat", "overlay");
     // O leitor de tela não depende do mouse: a resposta inteira está na região viva.
     assert.ok((await p.locator("#bubble-sr").textContent())?.includes(CURTA), "overlay: o leitor de tela com o balão escondido");
@@ -283,7 +288,9 @@ async function hub(theme: "light" | "dark") {
     await Bun.sleep(PEEK_LEAVE_MS + 100);
     assert.equal(await peekOf(p), "false", "hub: o mouse no lugar do balão escondido não o mostra");
     await p.waitForFunction(() => document.querySelector<HTMLElement>(".kn-hub")!.dataset.bubbleUnseen === "true");
-    assert.equal(await opacity(p, ".kn-kiwicat-mark"), 1, "hub: a marca do balão não visto");
+    // A marca só sem emote na cabeça (spec #70 D2, T997): o pronto passa, e o Kiwi volta ao repouso.
+    await p.waitForSelector('.kn-kiwicat[data-emote-shown="false"]', { timeout: 10_000 });
+    assert.equal(await opacity(p, ".kn-kiwicat-mark"), 1, "hub: a marca do balão não visto, sem emote na cabeça");
     await markOnKiwi(p, ".kn-kiwicat-mark", ".kn-kiwicat", "hub");
     // O leitor de tela: a resposta é anunciada uma vez, com o balão escondido.
     await p.waitForFunction((t) => [...document.querySelectorAll(".kn-visually-hidden[aria-live]")].some((e) => e.textContent?.includes(t)), CURTA, { timeout: 15_000 });

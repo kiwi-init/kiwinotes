@@ -94,6 +94,11 @@ export function CatBubble({ reduced, hidden = false, onShown, drop, yieldTo = fa
   const [view, setView] = useState<BubbleView | null>(null);
   /** O balão grande do [Ver mais], aberto. Ele mostra o texto inteiro do pedido, e acompanha o que ainda chega. */
   const [bigOpen, setBigOpen] = useState(false);
+  /**
+   * A web desligada (spec #104, T235): o [Ligar a pesquisa na web] do balão liga o "Pesquisar na web" de Ajustes › Agente.
+   * Guarda o `key` do balão em que ela foi ligada (o botão vira "ligada, peça de novo") ou o erro de ligar.
+   */
+  const [webTurnedOn, setWebTurnedOn] = useState<{ key: number; error?: string } | null>(null);
   const [said, setSaid] = useState("");
   const [saidLinks, setSaidLinks] = useState<readonly BubbleLink[]>([]);
   const [announce, setAnnounce] = useState("");
@@ -314,6 +319,31 @@ export function CatBubble({ reduced, hidden = false, onShown, drop, yieldTo = fa
               >
                 {t("hub.bubble.more")}
               </button>
+            ) : null}
+            {/* A web desligada (spec #104, T235): o botão liga o "Pesquisar na web"; o próximo pedido já busca. */}
+            {view.webOff ? (
+              webTurnedOn?.key === view.key && !webTurnedOn.error ? (
+                <div className="kn-bubble-web-on" role="status">{t("hub.web.turnedOn")}</div>
+              ) : (
+                <button
+                  type="button"
+                  className="kn-bubble-more kn-bubble-web"
+                  tabIndex={-1}
+                  title={webTurnedOn?.key === view.key ? webTurnedOn.error : undefined}
+                  onMouseDown={keepFocus}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    clock.current?.touch();
+                    const key = view.key;
+                    void api.agent.configure({ webSearch: true }).then(
+                      () => setWebTurnedOn({ key }),
+                      (err: unknown) => setWebTurnedOn({ key, error: err instanceof Error ? err.message : String(err) }),
+                    );
+                  }}
+                >
+                  {t("hub.web.turnOn")}
+                </button>
+              )
             ) : null}
             {/* O [Parar] (T33177): cancela o pedido em andamento (o `agent.cancel`), sem passar pelo clique do balão. */}
             {view.stop ? (

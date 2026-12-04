@@ -115,7 +115,7 @@ test("gravações ao mesmo tempo (T2503, revisão #2582): uma por vez, sem perde
 });
 
 test("o agente (T8678): desligado e sem aceite de fábrica, modelo e esforço no padrão; um valor ruim volta ao padrão", () => {
-  expect(DEFAULT_AGENT_SETTINGS).toEqual({ kind: "claude", enabled: false, consented: false, model: "default", modelByKind: {}, effort: "default", effortByModel: {}, notifyWaiting: true, economy: false, controlShortcut: false, showSpokenText: true, showSpokenTextChosen: false, catSpeaks: false, meetings: DEFAULT_AGENT_MEETING_SETTINGS, summary: DEFAULT_SUMMARY_SETTINGS, instructions: "", webSearch: true, webSearchChosen: false, onboarding: { state: "pending", step: 1 }, routines: DEFAULT_AGENT_ROUTINES });
+  expect(DEFAULT_AGENT_SETTINGS).toEqual({ kind: "claude", enabled: false, consented: false, model: "default", modelByKind: {}, effort: "default", effortByModel: {}, notifyWaiting: true, economy: false, controlShortcut: false, showSpokenText: true, showSpokenTextChosen: false, catSpeaks: false, meetings: DEFAULT_AGENT_MEETING_SETTINGS, summary: DEFAULT_SUMMARY_SETTINGS, instructions: "", webSearch: true, webSearchChosen: false, terminalMcp: {}, onboarding: { state: "pending", step: 1 }, routines: DEFAULT_AGENT_ROUTINES });
   expect(sanitizeSettings({ agent: { enabled: true, consented: true, model: "opus", effort: "high" } }).agent).toEqual({
     kind: "claude",
     enabled: true,
@@ -135,9 +135,13 @@ test("o agente (T8678): desligado e sem aceite de fábrica, modelo e esforço no
     instructions: "",
     webSearch: true,
     webSearchChosen: false,
+    terminalMcp: {},
     onboarding: { state: "pending", step: 1 },
     routines: DEFAULT_AGENT_ROUTINES,
   });
+  // Os servidores MCP do terminal (spec #104, L5): desligados de fábrica; só nomes válidos, das três configurações, sem
+  // repetir. O `kiwi` (o servidor do próprio Kiwi) e um nome com `__` ficam de fora.
+  expect(sanitizeSettings({ agent: { terminalMcp: { claude: ["notas-x", "notas-x", "kiwi", "a__b", "ok_1", 3], agy: "x", outro: ["y"] } } }).agent.terminalMcp).toEqual({ claude: ["notas-x", "ok_1"] });
   // O agente escolhido (spec #24666): o Claude de fábrica; só "gemini" troca, e um valor ruim volta ao Claude.
   expect(sanitizeSettings({ agent: { kind: "gemini" } }).agent.kind).toBe("gemini");
   expect(sanitizeSettings({ agent: { kind: "codex" } }).agent.kind).toBe("claude");

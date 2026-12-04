@@ -13,7 +13,7 @@
 // importa este arquivo: testes nunca vão à rede.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -210,6 +210,69 @@ export function preparedUpdate(appData: string, hash: string): string | null {
   }
 }
 
+/** O registro preparado que o `discardOrphanedPrepared` tirou: só a versão, o hash e o motivo, nunca um caminho. */
+export interface OrphanedPrepared {
+  version: string;
+  hash: string;
+  why: string;
+}
+
+const isDir = (p: unknown): boolean => {
+  if (typeof p !== "string" || !path.isAbsolute(p)) return false;
+  const s = lstatSync(p, { throwIfNoEntry: false });
+  return Boolean(s?.isDirectory() && !s.isSymbolicLink());
+};
+const isFile = (p: unknown): boolean => {
+  if (typeof p !== "string" || !path.isAbsolute(p)) return false;
+  const s = lstatSync(p, { throwIfNoEntry: false });
+  return Boolean(s?.isFile() && !s.isSymbolicLink());
+};
+/** Uma versão ou um hash do registro, para o log: só o que tem a forma de um, senão `?`. */
+const logSafe = (v: unknown): string => (typeof v === "string" && /^[\w.+-]{1,64}$/.test(v) ? v : "?");
+
+/**
+ * O registro preparado órfão (issue #559). O registro do Electrobun (`self-extraction/.electrobun-prepared-update.json`)
+ * aponta para uma pasta preparada (o 2: `staging_path` e a receita em `recipe_path`) ou para um `.tar` (o 1). Se ela
+ * sumiu (apagada à mão, por uma limpeza, ou pelo próprio app ao recusar um update), o helper do Electrobun, no
+ * `--prepare-update` seguinte, tenta abri-la e sai com `FileNotFound`, antes de baixar: a pessoa nunca mais atualiza.
+ *
+ * Aqui, antes do `downloadUpdate`, o registro órfão sai, com a receita dele e as outras receitas sem pasta preparada.
+ * O que o helper ainda pode usar fica: um registro com a pasta e a receita no lugar, ou de um `schema_version` que este
+ * código não conhece. Um registro ilegível sai (nem o Electrobun o lê). Devolve o que saiu, ou null.
+ */
+export function discardOrphanedPrepared(appData: string): OrphanedPrepared | null {
+  const dir = path.join(appData, "self-extraction");
+  const recordPath = path.join(dir, ".electrobun-prepared-update.json");
+  if (!isFile(recordPath)) return null;
+  let rec: Record<string, unknown> | null = null;
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(recordPath, "utf8"));
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) rec = parsed as Record<string, unknown>;
+  } catch {}
+  let why: string;
+  if (!rec) why = "the record isn't readable";
+  else if (rec.schema_version === 2) {
+    if (!isDir(rec.staging_path)) why = "its prepared folder is gone";
+    else if (!isFile(rec.recipe_path)) why = "its recipe is gone";
+    else return null;
+  } else if (rec.schema_version === 1) {
+    if (!isFile(rec.retained_tar_path)) why = "its archive is gone";
+    else return null;
+  } else return null;
+
+  rmSync(recordPath, { force: true });
+  // As receitas (`<hash>.recipe.json`) sem a pasta preparada do hash delas, a do registro inclusive. A pasta de um
+  // hash é a do registro com o hash trocado (`<app>.prepared-<hash>`); sem ela, só a receita do próprio registro sai.
+  const stage = typeof rec?.staging_path === "string" ? rec.staging_path : "";
+  const hash = typeof rec?.hash === "string" ? rec.hash : "";
+  const app = hash && stage.endsWith(`.prepared-${hash}`) ? stage.slice(0, -`.prepared-${hash}`.length) : "";
+  for (const name of readdirSync(dir)) {
+    const m = /^(.+)\.recipe\.json$/.exec(name);
+    if (m && (app ? !isDir(`${app}.prepared-${m[1]}`) : m[1] === hash)) rmSync(path.join(dir, name), { force: true });
+  }
+  return { version: logSafe(rec?.version), hash: logSafe(rec?.hash), why };
+}
+
 export type UpdateState =
   | { kind: "off"; reason: string }
   | { kind: "idle" }
@@ -262,6 +325,11 @@ export interface UpdatesDeps {
    * à rede. Sem ele, ligado.
    */
   enabled?: () => boolean | Promise<boolean>;
+  /**
+   * Tira o registro preparado órfão do canal antes do download (issue #559): o `discardOrphanedPrepared`. O ensaio
+   * (`--orphan-no-fix`) troca por um que não faz nada, para provar que sem ele o helper dá `FileNotFound`.
+   */
+  discardOrphans?: (appData: string) => OrphanedPrepared | null;
 }
 
 /** O motivo do `off` quando é a pessoa que desligou em Ajustes (não o build): volta a ligar sem reiniciar. */
@@ -399,6 +467,19 @@ export class AppUpdates {
     else if (on && this.state.kind === "off" && this.state.reason === OFF_BY_SETTING) this.set({ kind: "idle" });
   }
 
+  /**
+   * O registro preparado órfão sai (#559). Uma falha aqui só vai ao log: o download segue, e o helper diz o resto. Com
+   * `say`, o descarte vai ao log, sem caminho; depois de uma recusa, a linha do "refused" já diz o que houve.
+   */
+  private discardOrphans(appData: string, say: boolean): void {
+    try {
+      const gone = (this.deps.discardOrphans ?? discardOrphanedPrepared)(appData);
+      if (gone && say) this.log(`discarded an orphaned prepared update record (${gone.version}, ${gone.hash}): ${gone.why}`);
+    } catch (e) {
+      this.log(`couldn't check the prepared update record: ${e instanceof Error ? e.name : "error"}`);
+    }
+  }
+
   private async round(): Promise<UpdateState> {
     // Desligado em Ajustes (T25110): nem o Updater é chamado, e nada vai à rede.
     if (!(await (this.deps.enabled?.() ?? true))) {
@@ -436,6 +517,8 @@ export class AppUpdates {
       }
       this.log(`update ${found.version} (${found.hash}) found, downloading`);
       this.set({ kind: "downloading", version: found.version });
+      // Um registro preparado órfão trava o helper com FileNotFound antes de baixar (#559): sai antes.
+      this.discardOrphans(await u.appDataFolder(), true);
       await u.downloadUpdate();
       const after = u.updateInfo();
       if (!after.updateReady || after.error) {
@@ -444,12 +527,15 @@ export class AppUpdates {
         this.set({ kind: "idle" });
         return this.state;
       }
-      const prepared = preparedUpdate(await u.appDataFolder(), after.hash);
+      const appData = await u.appDataFolder();
+      const prepared = preparedUpdate(appData, after.hash);
       const why = prepared ? this.verify(prepared, { hash: after.hash }) : "the downloaded update wasn't found";
       if (why) {
-        // Não oferece e apaga: um update que não é nosso (o tar ou a pasta preparada) não fica esperando um clique.
+        // Não oferece e apaga: um update que não é nosso (o tar ou a pasta preparada) não fica esperando um clique. O
+        // registro que apontava para ela sai junto, senão ele trava a próxima preparação (#559).
         this.log(`refused update ${after.version} (${after.hash}): ${why}`);
         if (prepared) rmSync(prepared, { recursive: true, force: true });
+        this.discardOrphans(appData, false);
         this.finish("error", { message: { key: "update.refused", params: { version: after.version } } });
         this.set({ kind: "idle" });
         return this.state;

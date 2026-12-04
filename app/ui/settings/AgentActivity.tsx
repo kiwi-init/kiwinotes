@@ -140,7 +140,7 @@ export function AgentActivitySection() {
     setBusy((b) => new Set(b).add(k));
     try {
       const r = await api.agent.undo(request, change);
-      const lines = r.notes.map((n: AgentUndoNote) => ({ text: undoLine(n, request), ok: n.result === "restored" || n.result === "trashed" }));
+      const lines = r.notes.map((n: AgentUndoNote) => ({ text: undoLine(n, request), ok: n.result === "restored" || n.result === "trashed" || n.result === "untrashed" }));
       setOutcomes((o) => ({ ...o, [request]: { lines } }));
       // Uma nota voltou: o [Ver] aberto deste pedido mostrava um depois que já não vale, então fecha. Recusado, nada
       // mudou, e ele fica.

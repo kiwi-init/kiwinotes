@@ -191,8 +191,9 @@ describe("o servidor MCP do Kiwi", () => {
     // existem, mas voltam com erro.
     expect(kiwiTools(false)).toHaveLength(13);
     // As 22 de antes, as 4 da escrita pela diferença (T14650), as 2 da planilha (T21114), as 2 do docx (T21231), a
-    // fala do gato (T26709) e as 4 do Calendário (T32156, T34753; o calendar_list é de leitura).
-    expect(KIWI_TOOLS).toHaveLength(35);
+    // fala do gato (T26709), o pedido da web (spec #104, T235), as 4 do Calendário (T32156, T34753; o calendar_list é
+    // de leitura) e as 2 da lixeira do Kiwi (spec #104, T558: o apagar e a lista, as duas só com o escritor).
+    expect(KIWI_TOOLS).toHaveLength(38);
   });
 
   test("uma ferramenta que não existe é recusada, e um método desconhecido também", async () => {

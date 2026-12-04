@@ -14,7 +14,7 @@ export function LiveTextRow() {
   useEffect(() => {
     if (!has("settings.get")) return;
     api.settings.get().then(
-      // Um engine de antes do 1.122.0 não manda `liveText`: a linha não aparece.
+      // Um engine de antes do 1.125.0 não manda `liveText`: a linha não aparece.
       (s) => setOn(typeof s.liveText === "boolean" ? s.liveText : null),
       () => setFailed(true),
     );
