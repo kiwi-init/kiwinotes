@@ -380,6 +380,9 @@ struct MeetingView: View {
     @State private var shell = LiquidShape.zero
     /// The glass piece is out (it appeared and didn't start to leave).
     @State private var shellOut = false
+    /// On the glass, the state whose content is drawn: it follows `state.panel`, and a new content gives way to the
+    /// next one in a crossfade (T3021, rodada 1).
+    @State private var drawn: MeetingDetector.Panel = .hidden
 
     var body: some View {
         VStack {
@@ -423,6 +426,14 @@ struct MeetingView: View {
         .onChange(of: state.chrome) { _, _ in reshape() }
         .onChange(of: state.visible) { _, _ in reshape() }
         .onChange(of: liquid) { _, _ in shellOut = false; shell = .zero; reshape() }
+        .onAppear { drawn = state.panel }
+        .onChange(of: state.panel) { _, panel in
+            if Self.kind(panel) == Self.kind(drawn) {
+                drawn = panel
+            } else {
+                withAnimation(LiquidMotion.crossfade(reduceMotion: reduceMotion)) { drawn = panel }
+            }
+        }
     }
 
     /// The glass on and drawn by this view: one piece whose outline the springs move (T3021).
@@ -508,11 +519,10 @@ struct MeetingView: View {
                 .hidden()
                 .overlay(alignment: .bottom) {
                     ZStack(alignment: .bottom) {
-                        content
-                            .id(contentKind)
+                        content(drawn)
+                            .id(Self.kind(drawn))
                             .transition(.opacity)
                     }
-                    .animation(LiquidMotion.crossfade(reduceMotion: reduceMotion), value: contentKind)
                 }
         } else {
             content
@@ -520,8 +530,8 @@ struct MeetingView: View {
     }
 
     /// Which content shows: a new one fades in (the clock and the paused mic change inside the same one).
-    private var contentKind: String {
-        switch state.panel {
+    private static func kind(_ panel: MeetingDetector.Panel) -> String {
+        switch panel {
         case .hidden: return "hidden"
         case .suggest: return "suggest"
         case .askEnded: return "askEnded"
@@ -616,9 +626,11 @@ struct MeetingView: View {
 
     /// The state's content. On the glass it swaps at once, and the moving outline cuts it (`LiquidOutline`), so the
     /// new one shows as the glass reaches it.
+    private var content: some View { content(state.panel) }
+
     @ViewBuilder
-    private var content: some View {
-        switch state.panel {
+    private func content(_ panel: MeetingDetector.Panel) -> some View {
+        switch panel {
         case .hidden:
             EmptyView()
         case let .suggest(app):
