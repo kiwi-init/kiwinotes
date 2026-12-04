@@ -143,7 +143,8 @@ public enum IslandLayout {
             if stage == .open, let hover = a.hover {
                 // O hover de uma atividade mostra os controles dela, não os atalhos.
                 width = max(gap + 2 * max(a.left, a.right), hover.width)
-                height = (notch?.height ?? 0) + hover.height
+                // Sem notch, as asas ficam na faixa de cima da pílula, e os controles abaixo dela.
+                height = activeBase + hover.height
                 wide = true
             } else if stage == .open {
                 (width, height, wide) = (open.width, (notch?.height ?? 0) + open.height, true)

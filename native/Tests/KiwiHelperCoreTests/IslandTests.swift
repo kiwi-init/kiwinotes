@@ -109,6 +109,8 @@ final class IslandTests: XCTestCase {
         let hover = IslandLayout.shape(notch, stage: .open, activity: rec.size)
         XCTAssertEqual(hover.width, 340)
         XCTAssertEqual(hover.height, 32 + 64)
+        // Sem notch, os controles ficam abaixo da faixa da pílula, com a altura inteira.
+        XCTAssertEqual(IslandLayout.shape(external, stage: .open, activity: rec.size).height, 30 + 64)
         // Uma atividade sem hover próprio abre os atalhos.
         let bare = IslandActivitySize(left: 30, right: 0)
         XCTAssertEqual(IslandLayout.shape(notch, stage: .open, activity: bare).width, 600)
