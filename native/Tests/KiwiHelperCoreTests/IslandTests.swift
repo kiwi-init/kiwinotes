@@ -292,10 +292,12 @@ final class IslandTests: XCTestCase {
         XCTAssertEqual(IslandShortcut.allCases.filter { $0.available(recording: true) }, [.dictate, .kiwi])
         XCTAssertEqual(IslandShortcut.allCases.filter { $0.available(recording: false) }, IslandShortcut.allCases)
         for s in IslandShortcut.allCases {
+            guard let key = s.textKey else { continue }
             for locale in HelperLocale.supported {
-                XCTAssertTrue(HelperLocale.has(s.textKey, locale: locale), "\(s.textKey) em \(locale)")
+                XCTAssertTrue(HelperLocale.has(key, locale: locale), "\(key) em \(locale)")
             }
         }
+        XCTAssertEqual(IslandShortcut.kiwi.title, "Kiwi")
     }
 
     // MARK: - A data e a bateria

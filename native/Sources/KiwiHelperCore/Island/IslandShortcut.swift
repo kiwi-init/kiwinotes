@@ -12,8 +12,13 @@ public enum IslandShortcut: String, CaseIterable, Equatable {
     /// Falar com o Kiwi: hoje, a Início do hub, onde se digita para ele (a parte C traz o campo para a ilha).
     case kiwi
 
-    /// A chave do texto no `Localizable.xcstrings`.
-    public var textKey: String { "island.shortcut.\(rawValue)" }
+    /// A chave do texto no `Localizable.xcstrings`. O Kiwi não tem: o nome é o mesmo nas duas línguas.
+    public var textKey: String? { self == .kiwi ? nil : "island.shortcut.\(rawValue)" }
+
+    /// O nome curto embaixo do botão, na língua do app.
+    public var title: String {
+        textKey.map { HelperLocale.text($0) } ?? "Kiwi" // i18n-ok: o nome do Kiwi, igual em pt e en
+    }
 
     /// O símbolo do SF Symbols.
     public var symbol: String {

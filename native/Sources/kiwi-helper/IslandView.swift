@@ -274,7 +274,7 @@ private struct IslandContent: View {
     private var shortcuts: some View {
         HStack(spacing: 34) {
             ForEach(IslandShortcut.allCases, id: \.self) { s in
-                IslandButton(id: s.rawValue, symbol: s.symbol, title: HelperLocale.text(s.textKey), state: state,
+                IslandButton(id: s.rawValue, symbol: s.symbol, title: s.title, state: state,
                              tint: s == .kiwi ? IslandStyle.kiwi : nil, enabled: s.available(recording: state.recording)) {
                     state.onShortcut(s)
                 }

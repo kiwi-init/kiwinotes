@@ -103,23 +103,6 @@
         }
       }
     },
-    "island.shortcut.kiwi": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kiwi"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kiwi"
-          }
-        }
-      }
-    },
     "island.shortcut.macAudio": {
       "extractionState": "manual",
       "localizations": {
