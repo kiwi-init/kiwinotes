@@ -264,6 +264,54 @@ enum GlassProbe {
         pill.state.phase = .hidden
         stage.close()
 
+        // A reunião (T3021): gravando, parada (o relógio a cada segundo), e trocando sem parar entre o convite e a pílula
+        // (a mola da moldura da peça única a cada troca, ~0,5 s cada).
+        let meetingStage = await Stage.open(page: nil, dark: false, only: ["reuniao"])
+        meetingStage.surfaces.forEach { $0.backdrop(.foto) }
+        if let meeting = meetingStage.meeting {
+            let app = MeetingApp(bundleId: "com.exemplo.reuniao", name: "Reunião") // i18n-ok: sondagem fora da tela (spec #33), texto inventado que a pessoa nunca vê
+            var seconds = 0
+            let clock = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+                MainActor.assumeIsolated {
+                    seconds += 1
+                    meeting.elapsed = MeetingText.elapsed(Double(725 + seconds))
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(800))
+            result["reuniao-parada"] = await measure(nil)
+            var suggest = false
+            let swap = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: true) { _ in
+                MainActor.assumeIsolated {
+                    suggest.toggle()
+                    meeting.panel = suggest ? .suggest(app) : .recording(app: app, since: 0, minePaused: false)
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+            result["reuniao-trocando"] = await measure(nil)
+            swap.invalidate()
+            clock.invalidate()
+        }
+        meetingStage.close()
+
+        // O cartão do dicionário (T3021): parado, e trocando sem parar entre a oferta e o pedido do Serviço (a mola da
+        // moldura, que muda de altura).
+        let learnStage = await Stage.open(page: nil, dark: false, only: ["dicionario"])
+        learnStage.surfaces.forEach { $0.backdrop(.foto) }
+        if let learn = learnStage.learn {
+            try? await Task.sleep(for: .milliseconds(800))
+            result["cartao-parado"] = await measure(nil)
+            let swap = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: true) { _ in
+                MainActor.assumeIsolated {
+                    learn.ask = learn.ask == nil ? LearnAsk(word: "Cilo", prefill: "SILO") : nil
+                    learn.text = "SILO"
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+            result["cartao-trocando"] = await measure(nil)
+            swap.invalidate()
+        }
+        learnStage.close()
+
         // O balão: aberto e parado, e o "Ver mais" indo e voltando (a mola da altura, com a forma por quadro).
         let catStage = await Stage.open(page: o.page, dark: false, only: ["balao"])
         defer { catStage.close() }
@@ -376,6 +424,8 @@ extension GlassProbe.Backdrop {
 final class Stage {
     var surfaces: [ProbeSurface] = []
     var pill: (state: OverlayViewState, window: NSWindow)?
+    var meeting: MeetingViewState?
+    var learn: LearnViewState?
     var cat: (overlay: CatOverlay, surface: ProbeSurface)?
 
     static func open(page: String?, dark: Bool, only: Set<String>? = nil, whileLoading: ((CatOverlay) -> Void)? = nil) async -> Stage {
@@ -421,6 +471,7 @@ final class Stage {
             learn.offer = LearnOffer(from: "Cilo", to: "SILO")
             let learnWindow = host(LearnView(state: learn), LearnView.panelSize)
             learn.visible = true
+            stage.learn = learn
             stage.surfaces.append(ProbeSurface(name: "dicionario", window: learnWindow) { learn.cardFrame })
         }
 
@@ -442,6 +493,7 @@ final class Stage {
             meeting.still = true
             let meetingWindow = host(MeetingView(state: meeting), MeetingView.panelSize)
             meeting.visible = true
+            stage.meeting = meeting
             stage.surfaces.append(ProbeSurface(name: "reuniao", window: meetingWindow) { meeting.contentFrame })
         }
 
