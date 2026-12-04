@@ -21,10 +21,15 @@ export const TAIL_TIP = { x: 7.5, y: 17.5 } as const;
  */
 export const CAT_BODY = { x0: 0.28, x1: 0.74, y0: 0.44, y1: 0.77 } as const;
 
+/**
+ * O rabo em seta (spec #1942, harry #3001, T3020): o triângulo do pacote, do mesmo tamanho, com os lados retos e a ponta
+ * aguda. A base fica na borda de baixo (de 3 a 19 no SVG) e a ponta em (28,5; 19,5), a mesma de antes. O vidro nativo
+ * desenha o mesmo triângulo (`CatBubbleGlass.path`).
+ */
 export const TAIL_SVG_INNER =
-  '<path class="kn-tail-shadow" d="M 2 1 L 2 6 Q 11 16, 29.5 20.5 Q 24 12, 19.5 6 L 19.5 1 Z"/>' +
-  '<path class="kn-tail-fill" d="M 4 -2 L 4 1 Q 12 12, 28.5 19.5 Q 22 10, 18 1 L 18 -2 Z"/>' +
-  '<path class="kn-tail-line" d="M 4 1 Q 12 12, 28.5 19.5 Q 22 10, 18 1"/>';
+  '<path class="kn-tail-shadow" d="M 2 1 L 2 6 L 29.5 20.5 L 20 6 L 20 1 Z"/>' +
+  '<path class="kn-tail-fill" d="M 3 -2 L 3 1 L 28.5 19.5 L 19 1 L 19 -2 Z"/>' +
+  '<path class="kn-tail-line" d="M 3 1 L 28.5 19.5 L 19 1"/>';
 
 /** O `<svg>` do rabo, pronto para pôr dentro da casca. */
 export function tailSvg(side: TailSide): string {

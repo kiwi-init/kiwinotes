@@ -96,16 +96,17 @@ public struct CatBubbleGlass: Equatable, Sendable {
     /// The tip of the tail (`TAIL_TIP`: 7.5 in from the corner, 17.5 out).
     public var tip: CGPoint { tailPoint(28.5, 19.5) }
 
-    /// The shell and the tail together, one shape (the glass is one piece). The tail is the SVG's fill, widened by
-    /// the line (the page draws it 2 px wide) and pushed into the shell so the union has no seam.
+    /// The shell and the tail together, one shape (the glass is one piece). The tail is the SVG's arrow (T3020, harry
+    /// #3001): straight sides from the base on the bottom edge (3 to 19 in the SVG) to a sharp tip, pushed into the shell
+    /// so the union has no seam.
     public var path: CGPath {
         let body = CGPath(roundedRect: rect, cornerWidth: min(Self.radius, rect.height / 2, rect.width / 2),
                           cornerHeight: min(Self.radius, rect.height / 2, rect.width / 2), transform: nil)
         let tailPath = CGMutablePath()
         tailPath.move(to: tailPoint(3, -8))
         tailPath.addLine(to: tailPoint(3, 1))
-        tailPath.addQuadCurve(to: tailPoint(28.5, 19.5), control: tailPoint(11.5, 12.5))
-        tailPath.addQuadCurve(to: tailPoint(19, 1), control: tailPoint(22.5, 10))
+        tailPath.addLine(to: tailPoint(28.5, 19.5))
+        tailPath.addLine(to: tailPoint(19, 1))
         tailPath.addLine(to: tailPoint(19, -8))
         tailPath.closeSubpath()
         return body.union(tailPath)

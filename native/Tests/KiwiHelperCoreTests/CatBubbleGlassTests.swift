@@ -107,6 +107,27 @@ final class CatBubbleGlassTests: XCTestCase {
         }
     }
 
+    /// The arrow (T3020, harry #3001): straight sides. Just outside the middle of each side is outside the glass, just
+    /// inside is in it. A curved side (the drop of before) bows out and takes the point outside.
+    func testTheTailIsAnArrowWithStraightSides() {
+        for tail in CatBubbleGlass.Tail.allCases {
+            let glass = CatBubbleGlass(rect: CGRect(x: 40, y: 60, width: 280, height: 103), tail: tail)
+            let path = glass.path
+            let base = [glass.tailPoint(3, 1), glass.tailPoint(19, 1)], tip = glass.tip
+            for b in base {
+                let mid = CGPoint(x: (b.x + tip.x) / 2, y: (b.y + tip.y) / 2)
+                // The normal of the side, toward the other base point (inside) and away from it (outside).
+                let other = b == base[0] ? base[1] : base[0]
+                var n = CGVector(dx: -(tip.y - b.y), dy: tip.x - b.x)
+                let len = (n.dx * n.dx + n.dy * n.dy).squareRoot()
+                n = CGVector(dx: n.dx / len, dy: n.dy / len)
+                if (other.x - mid.x) * n.dx + (other.y - mid.y) * n.dy < 0 { n = CGVector(dx: -n.dx, dy: -n.dy) }
+                XCTAssertTrue(path.contains(CGPoint(x: mid.x + n.dx * 1.2, y: mid.y + n.dy * 1.2)), "\(tail) inside")
+                XCTAssertFalse(path.contains(CGPoint(x: mid.x - n.dx * 1.2, y: mid.y - n.dy * 1.2)), "\(tail) outside")
+            }
+        }
+    }
+
     func testNoTailInTheOtherCorners() {
         let glass = CatBubbleGlass(rect: shell, tail: .bottomRight)
         let path = glass.path
