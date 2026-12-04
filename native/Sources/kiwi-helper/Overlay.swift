@@ -45,6 +45,9 @@ final class Overlay {
     /// The dictation in the island changed (it came, its phase or text changed, it left): the island presents it again,
     /// or dismisses it once `island.dictation` is hidden.
     var onIslandChange: (() -> Void)?
+    /// Where the pill goes when it opens. Nil in the app: the screen with the mouse. The island's probe puts it off every
+    /// screen, so a scene that misses the island never draws on the screen of whoever is at the Mac.
+    var placePanel: ((NSPanel) -> Void)?
     /// The dictation showing now is in the island.
     private(set) var inIsland = false
     /// The pill's panel is on screen (the island's probe checks that it never is, with the island on).
@@ -161,7 +164,9 @@ final class Overlay {
         }
         let panel = self.panel ?? makePanel()
         self.panel = panel
-        if let screen = Self.targetScreen() {
+        if let placePanel {
+            placePanel(panel)
+        } else if let screen = Self.targetScreen() {
             let frame = OverlayLayout.frame(
                 screen: screen.frame, visible: screen.visibleFrame,
                 size: Self.panelSize, pillBottom: Self.pillBottom

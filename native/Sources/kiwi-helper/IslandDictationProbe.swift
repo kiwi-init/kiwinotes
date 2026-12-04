@@ -12,12 +12,24 @@ enum IslandDictationProbe {
     /// The sentence of the scenes, word by word (made up).
     static let sentence = ["Vamos", "Vamos passar", "Vamos passar a reunião", "Vamos passar a reunião para quinta"] // i18n-ok: frase inventada da sondagem
 
-    private static var drivers: [ObjectIdentifier: Driver] = [:]
+    /// One driver per rig, held by the rig's identity. A key by `ObjectIdentifier` is not enough: a rig that closed frees
+    /// its address, the next one can get it, and it got the old driver, tied to the old island, which was no longer on
+    /// screen, so the dictation went to the pill.
+    private final class Entry {
+        weak var rig: Rig?
+        let driver: Driver
+        init(_ rig: Rig, _ driver: Driver) { self.rig = rig; self.driver = driver }
+    }
+    private static var drivers: [Entry] = []
+
+    /// What went wrong outside the checks (a scene whose dictation missed the island): the probe fails with it.
+    static var failures: [String] = []
 
     static func driver(_ rig: Rig) -> Driver {
-        if let d = drivers[ObjectIdentifier(rig)] { return d }
+        drivers.removeAll { $0.rig == nil }
+        if let e = drivers.first(where: { $0.rig === rig }) { return e.driver }
         let d = Driver(rig)
-        drivers[ObjectIdentifier(rig)] = d
+        drivers.append(Entry(rig, d))
         return d
     }
 
@@ -266,11 +278,14 @@ enum IslandDictationProbe {
             // As the helper does: ✓ stops and transcribes, ✕ throws it away.
             overlay.onFinish = { [weak self] in MainActor.assumeIsolated { self?.finish() } }
             overlay.onCancel = { [weak self] in MainActor.assumeIsolated { self?.cancel() } }
+            // Never on a real screen, even if the dictation misses the island.
+            overlay.placePanel = { $0.setFrame(CGRect(x: -30000, y: -30000, width: $0.frame.width, height: $0.frame.height), display: false) }
         }
 
         func start(_ style: IslandDictationStyle) {
             overlay.applyIsland(["dictation": style.rawValue])
             overlay.set(.listening)
+            if !overlay.inIsland { IslandDictationProbe.failures.append("dictation-missed-island:\(style.rawValue)") }
             levels?.invalidate()
             let t0 = ProcessInfo.processInfo.systemUptime
             // A made-up voice, at about the pace of `audio.level`.

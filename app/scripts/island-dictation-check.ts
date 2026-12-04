@@ -102,13 +102,16 @@ async function ipc(): Promise<void> {
 // MARK: 2 e 3. A ilha fora da tela: as conferências e a CPU
 
 type Row = { check: string; ok: boolean; detail: unknown };
-type Probe = { ok: boolean; dictationChecks?: Row[]; dictationCpu?: Record<string, number>; scenes?: { name: string; frames: number }[] };
+type Probe = { ok: boolean; dictationFailures?: string[]; dictationChecks?: Row[]; dictationCpu?: Record<string, number>; scenes?: { name: string; frames: number }[] };
 
 function probe(args: string[], timeout = 300_000): Probe {
   const r = spawnSync(helper, ["--island-probe", tmp, ...args], { encoding: "utf8", timeout, env: { ...process.env, KIWI_FAKE_AGENT: "1" } });
   const line = r.stdout.trim().split("\n").at(-1) ?? "{}";
   try {
-    return JSON.parse(line) as Probe;
+    const p = JSON.parse(line) as Probe;
+    // Uma cena em que o ditado não foi à ilha (a pílula abriria; no probe, longe das telas).
+    for (const f of p.dictationFailures ?? []) fail(`probe ${f} (${args.join(" ")})`);
+    return p;
   } catch {
     return { ok: false };
   }

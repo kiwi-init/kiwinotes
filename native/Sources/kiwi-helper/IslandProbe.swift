@@ -73,6 +73,10 @@ enum IslandProbe {
         }
         if o.cpu > 0 { result["cpu"] = await cpu(o.cpu) }
         if o.cpu > 0 { result["dictationCpu"] = await IslandDictationProbe.cpu(o.cpu) }
+        if !IslandDictationProbe.failures.isEmpty {
+            result["dictationFailures"] = IslandDictationProbe.failures
+            ok = false
+        }
         return finish(result, ok: ok)
     }
 
