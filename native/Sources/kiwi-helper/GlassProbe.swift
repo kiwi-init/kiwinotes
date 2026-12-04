@@ -21,6 +21,9 @@ import SwiftUI
 /// verdade), sem forçar o vidro: como no app, que carrega a página e só depois a mostra. Enquanto ela carrega, a língua e
 /// a cor mudam. Cada abertura tem de sair com a página e o vidro nativo no vidro, e com a língua e a cor novas. A falha é intermitente (o `set({glass})` antes de a página existir), por isso várias.
 ///
+/// `--film reuniao|cartao [--reduce-motion]` (T3021): a cena do vidro líquido quadro a quadro, nos três fundos
+/// (`GlassFilm`). Sai com 1 se uma janela escapa para alguma tela.
+///
 /// `--cpu <s>`: a CPU do helper (o processo todo) e a da página do gato (o `WebContent` dela), com o vidro da regra de
 /// agora (`KIWI_GLASS=off` desliga): cada cena por `s` segundos. Quem roda repete e tira a mediana.
 @MainActor
@@ -31,6 +34,9 @@ enum GlassProbe {
         var shots = false
         var cpu: Double = 0
         var opens = 0
+        /// `--film` (T3021): a cena filmada quadro a quadro (`GlassFilm`), e `--reduce-motion` com o "Reduzir movimento".
+        var film: GlassFilm.Scene?
+        var reduceMotion = false
     }
 
     static func run(_ o: Options) async -> Int32 {
@@ -56,6 +62,16 @@ enum GlassProbe {
                 let (rows, passed) = await opens(o)
                 result["opens"] = rows
                 ok = passed && ok
+            }
+        }
+        if let scene = o.film {
+            if !KiwiGlass.on {
+                result["film"] = "pulado: o vidro já está desligado neste Mac (macOS < 26, Reduzir transparência ou KIWI_GLASS=off)" // i18n-ok: sondagem fora da tela (spec #33), texto inventado que a pessoa nunca vê
+                ok = false
+            } else {
+                let film = await GlassFilm.run(scene, reduceMotion: o.reduceMotion, into: out)
+                result["film"] = film
+                ok = (film["ok"] as? Bool ?? false) && ok
             }
         }
         if o.cpu > 0 { result["cpu"] = await cpu(o) }

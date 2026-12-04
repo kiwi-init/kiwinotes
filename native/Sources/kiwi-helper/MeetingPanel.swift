@@ -47,7 +47,11 @@ final class MeetingPanel {
 
     init() {
         state.onAnswer = { [weak self] in self?.onAnswer?($0) }
-        state.onStop = { [weak self] in self?.onStop?() }
+        state.onStop = { [weak self] in
+            // On the glass, the pill closes into a green ✓ before it goes (T3021).
+            self?.state.done = true
+            self?.onStop?()
+        }
         state.onTogglePause = { [weak self] in self?.onTogglePause?() }
         state.onDrag = { [weak self] ended in self?.dragged(ended: ended) }
         state.onMinimize = { [weak self] in self?.setMinimized(true) }
@@ -115,6 +119,7 @@ final class MeetingPanel {
             )
             panel.setFrame(frame, display: false)
             state.chrome = MeetingChrome(minimized: spot?.minimized ?? false)
+            state.done = false
         }
         state.visible = true
         panel.orderFrontRegardless()
@@ -130,7 +135,7 @@ final class MeetingPanel {
         trackMouse(false)
         let work = DispatchWorkItem { [weak self] in self?.panel?.orderOut(nil) }
         orderOutWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + LiquidPlan.orderOutDelay(glass: KiwiGlass.on && !state.noGlass, done: state.done), execute: work)
     }
 
     // MARK: Clicks
@@ -299,6 +304,8 @@ final class MeetingViewState: ObservableObject {
     @Published var chrome = MeetingChrome()
     /// The Kiwi color of the cat's palette: the minimized icon on a question (D4).
     @Published var kiwiColor: UInt32 = KiwiPalette.accent(nil)
+    /// ✓ was clicked: on the glass, the pill closes into a green ✓ as it goes (T3021).
+    @Published var done = false
     /// Where the card or the pill is inside the view (top-left based, without the band), last measured: for
     /// `MeetingPanel.updateMouse` and the clamp. Not published: nothing on screen depends on it.
     var contentFrame: CGRect? {
@@ -334,6 +341,8 @@ enum MeetingStyle {
     static func onAccent(_ s: ColorScheme) -> Color { s == .dark ? Color(hex: 0x0B1A33) : .white }
     static func danger(_ s: ColorScheme) -> Color { s == .dark ? Color(hex: 0xFF6259) : Color(hex: 0xD1342A) }
     static func quiet(_ s: ColorScheme) -> Color { s == .dark ? .white.opacity(0.1) : .black.opacity(0.06) }
+    /// The green of "done": the ✓ the pill closes into (the approved proposal, T2030).
+    static let done = Color(hex: 0x73B854)
 }
 
 extension Color {
@@ -354,12 +363,18 @@ struct MeetingView: View {
     @ObservedObject private var kiwiGlass = KiwiGlass.shared
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The glass piece now (T3021): its outline, moved by the springs (`reshape`).
+    @State private var shell = LiquidShape.zero
+    /// The glass piece is out (it appeared and didn't start to leave).
+    @State private var shellOut = false
 
     var body: some View {
         VStack {
             Spacer(minLength: 0)
-            if glass, #available(macOS 26, *) {
-                GlassMeeting(state: state, piece: piece)
+            if liquid {
+                piece
+                    .opacity(state.visible ? 1 : 0)
+                    .animation(OverlayStyle.fade, value: state.visible)
             } else {
                 piece
                     .opacity(state.visible ? 1 : 0)
@@ -371,9 +386,62 @@ struct MeetingView: View {
         .padding(.bottom, Self.bottom)
         .animation(reduceMotion ? nil : OverlayStyle.fade, value: state.chrome)
         .frame(width: Self.panelSize.width, height: Self.panelSize.height)
+        .mask(alignment: .topLeading) {
+            if liquid { LiquidOutline(shape: shell) } else { Rectangle() }
+        }
+        .background(alignment: .topLeading) {
+            if liquid, #available(macOS 26, *) {
+                LiquidGlass(shape: shell, fill: state.done ? MeetingStyle.done : nil) {
+                    if state.done && !state.visible {
+                        Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+                    }
+                }
+                .opacity(shellOut ? 1 : 0)
+                .animation(shellOut ? nil : .easeOut(duration: 0.2).delay(state.done ? 0.55 : 0.2), value: shellOut)
+            }
+        }
         .overlay(state.showClicks ? Rectangle().strokeBorder(Color.red, style: StrokeStyle(lineWidth: 2, dash: [6, 4])) : nil)
         .coordinateSpace(name: "meeting")
-        .onPreferenceChange(MeetingPillFrameKey.self) { state.contentFrame = $0 }
+        .onPreferenceChange(MeetingPillFrameKey.self) {
+            state.contentFrame = $0
+            reshape()
+        }
+        .onChange(of: state.chrome) { _, _ in reshape() }
+        .onChange(of: state.visible) { _, _ in reshape() }
+        .onChange(of: liquid) { _, _ in shellOut = false; shell = .zero; reshape() }
+    }
+
+    /// The glass on and drawn by this view: one piece whose outline the springs move (T3021).
+    private var liquid: Bool {
+        if #available(macOS 26, *) { return glass }
+        return false
+    }
+
+    /// Moves the glass to where it goes now, with the approved springs: it comes out of a drop, grows with `surgir`,
+    /// closes with `fechar`, and leaves into a drop (or, after ✓, into a green ✓). "Reduce motion": a short ease.
+    private func reshape() {
+        guard liquid else { return }
+        if state.visible {
+            guard let content = state.contentFrame else { return }
+            let target = LiquidPlan.meeting(content: content, chrome: state.chrome, pill: isPill, cardRadius: Self.glassRadius)
+            if !shellOut {
+                shellOut = true
+                var still = Transaction()
+                still.disablesAnimations = true
+                withTransaction(still) { shell = .drop(at: target.rect, side: LiquidPlan.dropSide) }
+                DispatchQueue.main.async {
+                    withAnimation(LiquidMotion.anim(.surgir, reduceMotion: reduceMotion)) { shell = target }
+                }
+            } else if target != shell {
+                let step = LiquidStep.reshape(from: shell.rect.size, to: target.rect.size, band: state.chrome.showsBand, reduceMotion: reduceMotion)
+                withAnimation(LiquidMotion.anim(step, reduceMotion: reduceMotion)) { shell = target }
+            }
+        } else if shellOut {
+            shellOut = false
+            withAnimation(LiquidMotion.anim(.fechar, reduceMotion: reduceMotion)) {
+                shell = LiquidPlan.leaving(from: shell, done: state.done)
+            }
+        }
     }
 
     /// The piece: the card or the pill in one shell, with the band (grip and minimize) on its left on hover; or,
@@ -440,7 +508,7 @@ struct MeetingView: View {
         HStack(spacing: 4) {
             MeetingGrip(color: text2, hot: text, fill: quiet)
                 .accessibilityLabel(MeetingText.move)
-            CircleButton(symbol: "minus", fill: quiet, mark: text, label: MeetingText.minimize, size: 24, action: state.onMinimize)
+            CircleButton(symbol: "minus", fill: quiet, mark: text, label: MeetingText.minimize, size: 24, liquid: glass, action: state.onMinimize)
             Rectangle()
                 .fill(glass ? Color.primary.opacity(0.15) : MeetingStyle.border(scheme))
                 .frame(width: 0.5, height: isPill ? 22 : 30)
@@ -468,7 +536,7 @@ struct MeetingView: View {
             if state.chrome.showsExpand {
                 CircleButton(
                     symbol: "arrow.up.left.and.arrow.down.right", fill: quiet, mark: text,
-                    label: MeetingText.expand, size: 26, action: state.onExpand
+                    label: MeetingText.expand, size: 26, liquid: glass, action: state.onExpand
                 )
                 .padding(.trailing, MeetingChrome.iconExpand - 26)
                 .transition(.opacity)
@@ -493,6 +561,8 @@ struct MeetingView: View {
     private var text2: Color { glass ? .secondary : MeetingStyle.text2(scheme) }
     private var quiet: Color { glass ? Color.primary.opacity(0.1) : MeetingStyle.quiet(scheme) }
 
+    /// The state's content. On the glass it swaps at once, and the moving outline cuts it (`LiquidOutline`), so the
+    /// new one shows as the glass reaches it.
     @ViewBuilder
     private var content: some View {
         switch state.panel {
@@ -534,10 +604,10 @@ struct MeetingView: View {
             }
             .fixedSize()
             Spacer(minLength: 20)
-            MeetingButton(label: secondary.0, fill: quiet, text: text) {
+            MeetingButton(label: secondary.0, fill: quiet, text: text, liquid: glass) {
                 state.onAnswer(secondary.1)
             }
-            MeetingButton(label: primary.0, fill: MeetingStyle.accent(scheme), text: MeetingStyle.onAccent(scheme)) {
+            MeetingButton(label: primary.0, fill: MeetingStyle.accent(scheme), text: MeetingStyle.onAccent(scheme), liquid: glass) {
                 state.onAnswer(primary.1)
             }
         }
@@ -557,14 +627,16 @@ struct MeetingView: View {
                 .frame(minWidth: 40, alignment: .leading)
             CircleButton(
                 symbol: minePaused ? "mic.slash.fill" : "mic.fill",
-                fill: minePaused ? MeetingStyle.danger(scheme).opacity(glass ? 0.18 : 0.16) : quiet,
+                // On the glass, the paused mic is red inside the pill (the approved proposal, T2030).
+                fill: minePaused ? MeetingStyle.danger(scheme).opacity(glass ? 0.28 : 0.16) : quiet,
                 mark: minePaused ? MeetingStyle.danger(scheme) : text,
                 label: minePaused ? MeetingText.resumeMine : MeetingText.pauseMine,
+                liquid: glass,
                 action: state.onTogglePause
             )
             CircleButton(
                 symbol: "checkmark", fill: MeetingStyle.accent(scheme), mark: MeetingStyle.onAccent(scheme),
-                label: MeetingText.stopRecording, action: state.onStop
+                label: MeetingText.stopRecording, liquid: glass, action: state.onStop
             )
         }
         .padding(.horizontal, 6)
@@ -574,35 +646,13 @@ struct MeetingView: View {
     }
 }
 
-/// The glass (spec #33, T533): the suggestion, the recording pill and the "did it end?" card are one glass piece that
-/// changes shape (`glassEffectID` in a `GlassEffectContainer`), instead of two shapes that swap. It comes in and leaves
-/// like today (pop and fade), and with "Reduce motion" it changes shape without the morph.
-@available(macOS 26, *)
-private struct GlassMeeting<Piece: View>: View {
-    @ObservedObject var state: MeetingViewState
-    let piece: Piece
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var ns
-
-    var body: some View {
-        GlassEffectContainer(spacing: 10) {
-            if state.visible {
-                piece
-                    .glassEffectID("meeting", in: ns)
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9, anchor: .bottom)))
-            }
-        }
-        .animation(reduceMotion ? nil : OverlayStyle.glide, value: state.panel)
-        .animation(state.visible ? (reduceMotion ? OverlayStyle.fade : OverlayStyle.pop) : OverlayStyle.fade, value: state.visible)
-    }
-}
-
 extension View {
     /// The meeting card's or pill's surface: the glass in that shape, or today's solid fill with its border and shadow.
     @ViewBuilder
     func meetingSurface(glass: Bool, _ shape: some InsettableShape, shadow: CGFloat, scheme: ColorScheme) -> some View {
         if #available(macOS 26, *), glass {
-            glassEffect(.regular.interactive(), in: shape)
+            // The glass is the one piece behind the content (`LiquidGlass`, T3021), not a surface of each state.
+            self
         } else {
             background(
                 shape
@@ -634,10 +684,12 @@ struct MeetingButton: View {
     let label: String
     let fill: Color
     let text: Color
+    /// On the glass: the touch of the proposal (`LiquidPress`, T3021).
+    var liquid = false
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        let button = Button(action: action) {
             Text(label)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(text)
@@ -648,7 +700,11 @@ struct MeetingButton: View {
                 .background(Capsule(style: .continuous).fill(fill))
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        if liquid {
+            button.buttonStyle(LiquidPress(on: true))
+        } else {
+            button.buttonStyle(.plain)
+        }
     }
 }
 
@@ -682,10 +738,12 @@ struct CircleButton: View {
     let mark: Color
     let label: String
     var size: CGFloat = OverlayStyle.button
+    /// On the glass: the touch of the proposal (`LiquidPress`, T3021).
+    var liquid = false
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        let button = Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: size < OverlayStyle.button ? 11 : 12, weight: .bold))
                 .foregroundStyle(mark)
@@ -693,7 +751,13 @@ struct CircleButton: View {
                 .background(Circle().fill(fill))
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        Group {
+            if liquid {
+                button.buttonStyle(LiquidPress(on: true, shape: AnyShape(Circle())))
+            } else {
+                button.buttonStyle(.plain)
+            }
+        }
         .accessibilityLabel(label)
     }
 }

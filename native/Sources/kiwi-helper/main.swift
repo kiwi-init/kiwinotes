@@ -31,7 +31,9 @@ usage: kiwi-helper --socket <path> [--dump-wav <dir>]
                     screen; --shots: prints with the glass, with "Reduce transparency" switched on and off while they
                     are open (injected, the Mac's setting untouched) and as on macOS 25, and how much the backdrop
                     shows through; --opens: the bubble's first open, n times from scratch, each one in the glass
-                    (T1965); --cpu: the CPU of each scene, with the glass of the current rule (KIWI_GLASS=off)
+                    (T1965); --cpu: the CPU of each scene, with the glass of the current rule (KIWI_GLASS=off);
+                    --film reuniao|cartao [--reduce-motion]: the meeting panel or the dictionary card on the glass,
+                    frame by frame (PNGs) on three backdrops (T3021); exits 1 if a window ever reaches a screen
   --island-probe <dir> [--scenes abrir,clique,gravacao,audio-do-mac,kiwi-cresce,kiwi-gato] [--screens notch,no-notch] [--backdrops foto,claro,escuro]
                     [--cat-page <dist/catoverlay>] (the cat page, for the kiwi-gato scene and the cat-form checks)
                     [--appearances black,glass] [--reduce-motion] [--checks] [--island-cpu <s>]  the island in the notch
@@ -201,6 +203,12 @@ while let arg = args.next() {
     case "--opens":
         guard let v = args.next(), let n = Int(v), n > 0, glassProbe != nil else { fail("--opens <n>, after --glass-probe") }
         glassProbe?.opens = n
+    case "--film":
+        guard let v = args.next(), let scene = GlassFilm.Scene(rawValue: v), glassProbe != nil else { fail("--film reuniao|cartao, after --glass-probe") }
+        glassProbe?.film = scene
+    case "--reduce-motion":
+        guard glassProbe?.film != nil else { fail("--reduce-motion, after --film") }
+        glassProbe?.reduceMotion = true
     case "--ocr":
         guard let path = args.next() else { fail("--ocr needs a file") }
         ocrFiles.append(path)

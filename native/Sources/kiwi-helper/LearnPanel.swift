@@ -23,8 +23,15 @@ final class LearnPanel {
     private var mouseTimer: Timer?
 
     init() {
-        state.onAnswer = { [weak self] in self?.onAnswer?($0) }
-        state.onAsk = { [weak self] in self?.onAsk?($0) }
+        // On the glass, "Adicionar" closes the card into a green ✓ before it goes (T3021).
+        state.onAnswer = { [weak self] answer in
+            if answer == .add { self?.state.done = true }
+            self?.onAnswer?(answer)
+        }
+        state.onAsk = { [weak self] answer in
+            if case .add = answer { self?.state.done = true }
+            self?.onAsk?(answer)
+        }
     }
 
     func show(_ card: LearnCard?) {
@@ -48,6 +55,7 @@ final class LearnPanel {
         let panel = self.panel ?? makePanel()
         self.panel = panel
         panel.takesKeyboard = keyboard
+        if !state.visible { state.done = false }
         if let screen = Self.targetScreen() {
             var frame = OverlayLayout.frame(screen: screen.frame, visible: screen.visibleFrame, size: LearnView.panelSize, pillBottom: LearnView.bottom)
             frame.origin.y += lift()
@@ -76,7 +84,7 @@ final class LearnPanel {
         }
         let work = DispatchWorkItem { [weak self] in self?.panel?.orderOut(nil) }
         orderOutWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + LiquidPlan.orderOutDelay(glass: KiwiGlass.on, done: state.done), execute: work)
     }
 
     /// The same cause as the meeting panel (spec #12845): the panel is 480×92 and the card is smaller, so it only takes
@@ -150,6 +158,8 @@ final class LearnViewState: ObservableObject {
     /// The Service's request (spec #71 B), and the field's text.
     @Published var ask: LearnAsk?
     @Published var text = ""
+    /// "Adicionar" was clicked: on the glass, the card closes into a green ✓ as it goes (T3021).
+    @Published var done = false
     var onAnswer: (LearnAnswer) -> Void = { _ in }
     var onAsk: (LearnAskAnswer) -> Void = { _ in }
     /// Where the card is inside the panel (top-left based), for `LearnPanel.updateMouse`.
@@ -182,23 +192,82 @@ struct LearnView: View {
     @ObservedObject var glass = KiwiGlass.shared
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The glass piece now (T3021): its outline, moved by the springs (`reshape`).
+    @State private var shell = LiquidShape.zero
+    /// The glass piece is out (it appeared and didn't start to leave).
+    @State private var shellOut = false
 
     var body: some View {
         VStack {
             Spacer(minLength: 0)
-            surface
-                .background(GeometryReader { g in
-                    Color.clear.preference(key: LearnCardFrameKey.self, value: g.frame(in: .named("learn")))
-                })
+            measured
                 .opacity(state.visible ? 1 : 0)
-                .scaleEffect(state.visible || reduceMotion ? 1 : 0.9, anchor: .bottom)
-                .offset(y: state.visible || reduceMotion ? 0 : 6)
-                .animation(state.visible ? (reduceMotion ? OverlayStyle.fade : OverlayStyle.pop) : OverlayStyle.fade, value: state.visible)
+                .scaleEffect(state.visible || reduceMotion || liquid ? 1 : 0.9, anchor: .bottom)
+                .offset(y: state.visible || reduceMotion || liquid ? 0 : 6)
+                .animation(liquid ? OverlayStyle.fade : state.visible ? (reduceMotion ? OverlayStyle.fade : OverlayStyle.pop) : OverlayStyle.fade, value: state.visible)
                 .padding(.bottom, Self.bottom)
         }
         .frame(width: Self.panelSize.width, height: Self.panelSize.height)
+        .mask(alignment: .topLeading) {
+            if liquid { LiquidOutline(shape: shell) } else { Rectangle() }
+        }
+        .background(alignment: .topLeading) {
+            if liquid, #available(macOS 26, *) {
+                LiquidGlass(shape: shell, fill: state.done ? MeetingStyle.done : nil) {
+                    if state.done && !state.visible {
+                        Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+                    }
+                }
+                .opacity(shellOut ? 1 : 0)
+                .animation(shellOut ? nil : .easeOut(duration: 0.2).delay(state.done ? 0.55 : 0.2), value: shellOut)
+            }
+        }
         .coordinateSpace(name: "learn")
-        .onPreferenceChange(LearnCardFrameKey.self) { state.cardFrame = $0 }
+        .onPreferenceChange(LearnCardFrameKey.self) {
+            state.cardFrame = $0
+            reshape()
+        }
+        .onChange(of: state.visible) { _, _ in reshape() }
+        .onChange(of: liquid) { _, _ in shellOut = false; shell = .zero; reshape() }
+    }
+
+    private var measured: some View {
+        surface.background(GeometryReader { g in
+            Color.clear.preference(key: LearnCardFrameKey.self, value: g.frame(in: .named("learn")))
+        })
+    }
+
+    /// The glass on and drawn as one piece whose outline the springs move (T3021).
+    private var liquid: Bool {
+        if #available(macOS 26, *) { return glass.on }
+        return false
+    }
+
+    /// Moves the glass to the card, with the approved springs: it comes out of a drop, follows the card when it changes
+    /// size, and leaves into a drop (or, after "Adicionar", into a green ✓). "Reduce motion": a short ease.
+    private func reshape() {
+        guard liquid else { return }
+        if state.visible {
+            guard let card = state.cardFrame else { return }
+            let target = LiquidShape(rect: card, radius: Self.glassRadius)
+            if !shellOut {
+                shellOut = true
+                var still = Transaction()
+                still.disablesAnimations = true
+                withTransaction(still) { shell = .drop(at: target.rect, side: LiquidPlan.dropSide) }
+                DispatchQueue.main.async {
+                    withAnimation(LiquidMotion.anim(.surgir, reduceMotion: reduceMotion)) { shell = target }
+                }
+            } else if target != shell {
+                let step = LiquidStep.reshape(from: shell.rect.size, to: target.rect.size, reduceMotion: reduceMotion)
+                withAnimation(LiquidMotion.anim(step, reduceMotion: reduceMotion)) { shell = target }
+            }
+        } else if shellOut {
+            shellOut = false
+            withAnimation(LiquidMotion.anim(.fechar, reduceMotion: reduceMotion)) {
+                shell = LiquidPlan.leaving(from: shell, done: state.done)
+            }
+        }
     }
 
     @ViewBuilder
@@ -238,6 +307,7 @@ struct LearnView: View {
             )
     }
 
+    /// The glass itself is the one piece behind the card (`LiquidGlass`, T3021).
     @available(macOS 26, *)
     private func onGlass(_ content: some View) -> some View {
         content
@@ -245,7 +315,6 @@ struct LearnView: View {
             .padding(.trailing, 10)
             .frame(height: 56)
             .fixedSize()
-            .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: Self.glassRadius, style: .continuous))
     }
 
     /// The text colors: the system's on the glass, today's solid ones off it.
@@ -255,6 +324,7 @@ struct LearnView: View {
         MeetingButton(label: LearnText.notNow,
                       fill: onGlass ? Color.primary.opacity(0.1) : MeetingStyle.quiet(scheme),
                       text: onGlass ? .primary : MeetingStyle.text(scheme),
+                      liquid: onGlass,
                       action: action)
     }
 
@@ -282,7 +352,7 @@ struct LearnView: View {
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 20)
             notNowButton(onGlass: onGlass) { state.onAnswer(.notNow) }
-            MeetingButton(label: LearnText.add, fill: MeetingStyle.accent(scheme), text: MeetingStyle.onAccent(scheme)) {
+            MeetingButton(label: LearnText.add, fill: MeetingStyle.accent(scheme), text: MeetingStyle.onAccent(scheme), liquid: onGlass) {
                 state.onAnswer(.add)
             }
         }
@@ -318,7 +388,7 @@ struct LearnView: View {
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 16)
             notNowButton(onGlass: onGlass) { state.onAsk(.notNow) }
-            MeetingButton(label: LearnText.add, fill: MeetingStyle.accent(scheme), text: MeetingStyle.onAccent(scheme)) {
+            MeetingButton(label: LearnText.add, fill: MeetingStyle.accent(scheme), text: MeetingStyle.onAccent(scheme), liquid: onGlass) {
                 state.onAsk(.add(state.text))
             }
         }
