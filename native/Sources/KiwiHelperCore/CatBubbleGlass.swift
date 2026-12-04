@@ -112,6 +112,10 @@ public struct CatBubbleGlass: Equatable, Sendable {
         return body.union(tailPath)
     }
 
+    /// The outline drawn on the glass (spec #1942, harry #1952, T3020): none in the Kiwi's color, which didn't go with
+    /// the glass. Only an error keeps a red outline, because a red tint hardly shows on the glass (T140).
+    public var strokesOutline: Bool { error }
+
     /// Everything the glass covers: the shell and the tail.
     public var bounds: CGRect { path.boundingBoxOfPath }
 }

@@ -65,11 +65,10 @@ struct CatGlassBackdrop: View {
         glass.error ? .regular.tint(errorColor.opacity(0.18)) : .regular
     }
 
-    /// A thin outline in the Kiwi color (harry #514); red on an error. None when the page sent no color.
+    /// The outline: only the red of an error (`CatBubbleGlass.strokesOutline`). The Kiwi color the page still sends
+    /// is not drawn (spec #1942, T3020).
     static func outline(_ glass: CatBubbleGlass) -> Color? {
-        if glass.error { return errorColor }
-        guard let rgb = glass.outline else { return nil }
-        return Color(red: Double(rgb >> 16 & 0xFF) / 255, green: Double(rgb >> 8 & 0xFF) / 255, blue: Double(rgb & 0xFF) / 255).opacity(0.9)
+        glass.strokesOutline ? errorColor : nil
     }
 
     static func anchor(_ point: CGPoint, in size: CGSize) -> UnitPoint {

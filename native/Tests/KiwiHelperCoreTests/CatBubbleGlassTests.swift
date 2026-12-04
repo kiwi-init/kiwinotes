@@ -71,6 +71,15 @@ final class CatBubbleGlassTests: XCTestCase {
     // MARK: - the shape, page → window
 
     /// `TAIL_TIP` in `bubbleTail.ts`: 7.5 in from the shell corner, 17.5 out, mirrored per corner.
+    /// No outline in the Kiwi's color (T3020): even with the page's color, only an error is stroked.
+    func testOnlyTheErrorHasAnOutline() {
+        let kiwi = CatBubbleGlass.parse(["x": 0, "y": 0, "w": 300, "h": 120, "outline": "#f472b6"])
+        XCTAssertEqual(kiwi?.outline, 0xF472B6)
+        XCTAssertEqual(kiwi?.strokesOutline, false)
+        let error = CatBubbleGlass.parse(["x": 0, "y": 0, "w": 300, "h": 120, "outline": "#f472b6", "error": true])
+        XCTAssertEqual(error?.strokesOutline, true)
+    }
+
     func testTipInEachCorner() {
         let tips: [CatBubbleGlass.Tail: CGPoint] = [
             .bottomRight: CGPoint(x: shell.maxX - 7.5, y: shell.maxY + 17.5),
