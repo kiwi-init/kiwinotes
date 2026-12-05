@@ -422,15 +422,23 @@ private struct PillGlass: ViewModifier {
     let drop: Bool
     let shown: Bool
     let motion: Animation
-    /// "Reduce motion": the size changes in place, at once; only the content fades (harry #3012).
+    /// "Reduce motion": no drop; the size goes in the short ease (`motion` is the `esmaecer` then), and only the size the
+    /// pill comes back with, still hidden, is set at once (harry #3012; in one frame it was a cut, T3020 rodada 1).
     var still = false
     @State private var size: CGSize?
+    /// The pill was hidden since the last size: the next one is set at once with "Reduce motion".
+    @State private var fresh = true
 
     func body(content: Content) -> some View {
         content
             .fixedSize()
             .onGeometryChange(for: CGSize.self) { $0.size } action: { new in
-                if size == nil || still { size = new } else if new != size { withAnimation(motion) { size = new } }
+                if size == nil || (still && fresh) { size = new } else if new != size { withAnimation(motion) { size = new } }
+                if shown { fresh = false }
+            }
+            .onChange(of: shown) { _, now in
+                // Shown, the size it came back with is already set (the geometry runs in the same pass).
+                if now { DispatchQueue.main.async { fresh = false } } else { fresh = true }
             }
             .opacity(drop ? 0 : 1)
             .frame(width: drop ? GlassPillStyle.drop : size?.width, height: drop ? GlassPillStyle.drop : size?.height)
@@ -474,7 +482,7 @@ struct GlassOverlayView: View {
             VStack(spacing: 8) {
                 Spacer(minLength: 0)
                 if state.visible, let live = state.live, state.phase == .listening {
-                    GlassLiveCaption(text: live)
+                    GlassLiveCaption(text: live, motion: LiquidMotion.anim(LiquidMotion.crescer, reduceMotion: still))
                         .glassEffectID("live", in: glass)
                         // `materialize`: the glass itself fades in and out with the text. With `identity` only the text
                         // faded, and the glass came and went in one frame (T3020, rodada 1).
@@ -613,6 +621,13 @@ struct GlassOverlayView: View {
 @available(macOS 26, *)
 struct GlassLiveCaption: View {
     let text: String
+    /// How the glass follows a longer text: the `crescer` spring, or the short ease with "Reduce motion". A size that
+    /// only follows the text changes in one frame (T3020, rodada 1).
+    var motion: Animation = LiquidMotion.crescer
+    @State private var width: CGFloat?
+
+    private static let inset: CGFloat = 14
+    private static let widest = Overlay.panelSize.width - 24 - 2 * inset
 
     var body: some View {
         Text(text)
@@ -620,11 +635,19 @@ struct GlassLiveCaption: View {
             .foregroundStyle(.primary)
             .lineLimit(1)
             .truncationMode(.head)
-            .padding(.horizontal, 14)
+            .frame(maxWidth: Self.widest, alignment: .trailing)
+            .fixedSize()
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { new in
+                if width == nil { width = new } else if new != width { withAnimation(motion) { width = new } }
+            }
+            // The new word comes in a fade, in the time of the glass.
+            .contentTransition(.opacity)
+            .animation(motion, value: text)
+            .frame(width: width, alignment: .trailing)
+            .padding(.horizontal, Self.inset)
             .padding(.vertical, 7)
+            .clipShape(Capsule(style: .continuous))
             .glassEffect(.regular, in: Capsule(style: .continuous))
-            .frame(maxWidth: Overlay.panelSize.width - 24)
-            .animation(nil, value: text)
             .accessibilityAddTraits(.updatesFrequently)
     }
 }
