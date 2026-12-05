@@ -457,8 +457,17 @@ struct GlassOverlayView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     @Namespace private var glass
+    /// The phase and the message whose content is drawn: they follow the state, and a new content gives way to the next
+    /// one in a crossfade in the time of the frame, like the meeting (T3021): never the glass empty in one frame (T3020,
+    /// rodada 1).
+    @State private var drawn = Drawn(phase: .hidden, message: nil)
 
     private var still: Bool { LiquidMotion.reduced(reduceMotion) }
+
+    private struct Drawn: Equatable {
+        var phase: OverlayPhase
+        var message: String?
+    }
 
     var body: some View {
         GlassEffectContainer(spacing: GlassPillStyle.fuse) {
@@ -467,7 +476,9 @@ struct GlassOverlayView: View {
                 if state.visible, let live = state.live, state.phase == .listening {
                     GlassLiveCaption(text: live)
                         .glassEffectID("live", in: glass)
-                        .glassEffectTransition(.identity)
+                        // `materialize`: the glass itself fades in and out with the text. With `identity` only the text
+                        // faded, and the glass came and went in one frame (T3020, rodada 1).
+                        .glassEffectTransition(.materialize)
                         .transition(still ? .opacity : .scale(scale: 0.5, anchor: .bottom).combined(with: .opacity))
                 }
                 // Always here: hidden, it is the drop, out of sight (the panel leaves the screen after the way back).
@@ -487,6 +498,24 @@ struct GlassOverlayView: View {
         .animation(LiquidMotion.animation(LiquidDrop.pillPhase(state.phase, reduceMotion: still)), value: state.phase)
         .animation(LiquidMotion.anim(state.live == nil ? LiquidMotion.fechar : LiquidMotion.surgir, reduceMotion: still), value: state.live == nil)
         .animation(LiquidMotion.animation(LiquidDrop.step(shown: state.visible, reduceMotion: still)), value: state.visible)
+        .onAppear { drawn = Drawn(phase: state.phase, message: state.message) }
+        .onChange(of: Drawn(phase: state.phase, message: state.message)) { _, now in
+            if Self.kind(now) == Self.kind(drawn) {
+                drawn = now
+            } else {
+                withAnimation(LiquidMotion.crossfade(reduceMotion: still)) { drawn = now }
+            }
+        }
+    }
+
+    /// Which content shows: a new one fades in (the message of the error changes inside the same one).
+    private static func kind(_ d: Drawn) -> String {
+        switch d.phase {
+        case .listening, .hidden: return "listening"
+        case .processing: return "processing"
+        case .done: return d.message == nil ? "done" : "done-message"
+        case .error: return "error"
+        }
     }
 
     /// The fade of the pill itself (`LiquidDrop.fade`): at once out of the drop, at the end of the way back.
@@ -499,7 +528,7 @@ struct GlassOverlayView: View {
     private var closesOnTheCheck: Bool { state.phase == .done && state.message == nil }
 
     private var pill: some View {
-        content
+        shownContent
             .padding(.horizontal, state.phase == .listening ? 6 : (closesOnTheCheck ? 0 : 14))
             .frame(minWidth: closesOnTheCheck ? OverlayStyle.height : nil)
             .frame(height: OverlayStyle.height)
@@ -511,28 +540,43 @@ struct GlassOverlayView: View {
             }
     }
 
+    /// The place and the measure come from the new content alone, hidden; on top, the old one fades out and the new one
+    /// in, cut by the glass that moves (the same as the meeting, T3021). Going in one frame left the glass empty, at the
+    /// full width, before it closed (T3020, rodada 1).
+    private var shownContent: some View {
+        content(Drawn(phase: state.phase, message: state.message), layout: true)
+            .hidden()
+            .overlay {
+                ZStack {
+                    content(drawn, layout: false)
+                        .id(Self.kind(drawn))
+                        .transition(.opacity)
+                }
+            }
+    }
+
+    /// The content of a phase. `layout`: only the hidden copy that gives the size, still (the waves at rest, the dots
+    /// without their loop), so it costs nothing to draw.
     @ViewBuilder
-    private var content: some View {
-        switch state.phase {
+    private func content(_ d: Drawn, layout: Bool) -> some View {
+        switch d.phase {
         case .listening, .hidden:
             HStack(spacing: 10) {
                 RoundButton(
                     symbol: "xmark", fill: GlassPillStyle.cancelFill(scheme), mark: .primary,
                     label: OverlayText.cancel, liquid: true, action: state.onCancel
                 )
-                Waveform(bars: state.bars, reduceMotion: reduceMotion, color: GlassPillStyle.wave(scheme))
+                Waveform(bars: layout ? Array(repeating: 0, count: state.bars.count) : state.bars,
+                         reduceMotion: reduceMotion || layout, color: GlassPillStyle.wave(scheme))
                 RoundButton(
                     symbol: "checkmark", fill: GlassPillStyle.accent(scheme), mark: GlassPillStyle.finishMark(scheme),
                     label: OverlayText.finish, liquid: true, action: state.onFinish
                 )
             }
-            // Going, it leaves at once: it doesn't stay inside the piece closing on the ✓ (the lab's `PilulaInteirica`).
-            .transition(.asymmetric(insertion: .opacity, removal: .identity))
         case .processing:
-            ThinkingDots(reduceMotion: reduceMotion, color: .primary)
-                .transition(.opacity)
+            ThinkingDots(reduceMotion: reduceMotion || layout, color: .primary)
         case .done:
-            if let message = state.message {
+            if let message = d.message {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark")
                         .font(.system(size: 14, weight: .bold))
@@ -543,27 +587,24 @@ struct GlassOverlayView: View {
                         .lineLimit(1)
                 }
                 .fixedSize()
-                .transition(.opacity)
             } else {
                 Image(systemName: "checkmark")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(GlassPillStyle.accent(scheme))
                     .frame(width: OverlayStyle.height, height: OverlayStyle.height)
-                    // Only a fade: the piece is what closes on it. A scale here took the glass down with it (T3020).
-                    .transition(.opacity)
+                    // Only the crossfade: the piece is what closes on it. A scale here took the glass down with it (T3020).
             }
         case .error:
             HStack(spacing: 8) {
                 Image(systemName: "exclamationmark.circle.fill")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(GlassPillStyle.danger(scheme))
-                Text(state.message ?? OverlayText.generic)
+                Text(d.message ?? OverlayText.generic)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
             }
             .fixedSize()
-            .transition(.opacity)
         }
     }
 }
