@@ -111,6 +111,15 @@ export function shortcutsConfig(settings: Pick<AppSettings, "shortcuts">): Extra
 }
 
 /**
+ * A ilha no notch (spec #1957) num `config.set` só dela: um helper de antes dela recusa o campo e não leva junto o resto.
+ * Vai em toda abertura, também com os Ajustes de fábrica: a ilha vem ligada (harry #2421), e o helper só a mostra depois
+ * deste comando.
+ */
+export function islandConfig(settings: Pick<AppSettings, "island">): Extract<Command, { type: "config.set" }> {
+  return { type: "config.set", island: { ...settings.island } };
+}
+
+/**
  * Os ajustes de reunião (R6), os sons (T5833) e o texto ao vivo na pílula (spec #71) num `config.set` só deles: um helper
  * de antes do R2 recusa os campos e não leva junto o atalho das notas. O `liveText` vale a partir do próximo ditado.
  */
@@ -386,6 +395,8 @@ export class Session {
     // Os ajustes de reunião, os sons e o texto ao vivo num `config.set` só deles, pelo mesmo motivo (`dictationConfig`).
     const meeting = await this.sidecar.send(dictationConfig(settings)).catch(() => undefined);
     if (meeting && !meeting.ok) console.warn(`[session] config.set meetings: ${meeting.error}`);
+    const island = await this.sidecar.send(islandConfig(settings)).catch(() => undefined);
+    if (island && !island.ok) console.warn(`[session] config.set island: ${island.error}`);
     // O modo preciso (T6602) por último e sem esperar: ligar pode baixar 270 MB.
     void this.precise.apply(settings.preciseDictation);
   }

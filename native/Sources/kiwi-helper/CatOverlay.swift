@@ -33,6 +33,18 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
     var onOpenPath: ((String) -> Void)?
     /// Clicou no [Ligar a pesquisa na web] do balão (spec #104, T235): o app liga o "Pesquisar na web".
     var onWebOn: (() -> Void)?
+    /**
+     A ilha no notch (spec #1957, parte C, T2441). Ligada e à vista, o gato vai para ela, na forma que a pessoa escolheu:
+     a conversa dentro da ilha (`grow`: a janela do gato nem aparece) ou o gato saindo de baixo dela (`cat`). A forma vale
+     do começo ao fim de cada aparição (`route`); sem a ilha, a janela de hoje, sem mudar nada.
+     */
+    weak var island: Island?
+    private var route: IslandKiwiForm?
+    /// A pasta e a posição da página carregada: a forma B carrega a página do gato pequeno, com o balão embaixo.
+    private var loadedDir: String?
+    private var loadedQuery: String?
+    private var loadedPlacement: CatPlacement?
+    private var reloadWhenHidden = false
 
     private var panel: CatOverlayPanel?
     private var web: WKWebView?
@@ -60,6 +72,8 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
     /// O × da cabeça na página (spec #13380), quando aparece, e o mouse sobre o gato.
     private var closeRect: CGRect?
     private var catHover = false
+    /// Onde está o ponteiro. A sondagem da ilha (T2441) o simula, fora da tela.
+    var pointer: () -> CGPoint = { NSEvent.mouseLocation }
     /// O mouse em cima do balão (spec #32534): a página o mostra enquanto o mouse está no gato ou nele.
     private var bubbleHover = false
     /// O botão do mouse no tique anterior: o clique fora com o "Ver mais" aberto é o que desce agora.
@@ -85,6 +99,11 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
         parts.scheme = CatPageScheme.scheme
         parts.host = CatPageScheme.host
         parts.path = "/index.html"
+        let placement = wantedPlacement
+        loadedDir = dir
+        loadedQuery = query
+        loadedPlacement = placement
+        reloadWhenHidden = false
         parts.query = [query, cor.map { "cor=\($0)" }, placement.query, CatOverlayLang.query(HelperLocale.code)].compactMap { $0 }.joined(separator: "&").nilIfEmpty
         guard let index = parts.url else { return "not_found" }
         if web != nil { unload() }
@@ -132,11 +151,20 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
     func show(estado: String, fadeMs: Double) {
         self.estado = estado
         self.fadeMs = fadeMs
+        if route == nil, !gate.shows {
+            route = island?.kiwiRoute
+            // A forma B precisa da página do gato pequeno; sem ela (os Ajustes acabaram de mudar), a janela de hoje.
+            if route == .cat, loadedPlacement != .island { route = nil }
+        }
+        if let route { island?.kiwiShow(estado: estado) }
+        if route == .grow { return }
         if gate.want(true) || gate.shows { present() }
     }
 
     func state(estado: String) {
         self.estado = estado
+        if route != nil { island?.kiwiState(estado: estado) }
+        if route == .grow { return }
         if gate.shows { script("window.kiwiOverlay?.set({estado: '\(Self.safe(estado))', visible: true})") }
     }
 
@@ -178,16 +206,53 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
     func bubble(text: String?, error: Bool, ask: Bool = false, links: Any? = nil, summary: String? = nil, progress: Bool = false, heard: String? = nil, web: String? = nil) {
         let shown = CatOverlayBubble.links(links, textLength: text?.utf16.count ?? 0)
         bubblePaths = text == nil ? [] : shown.compactMap { $0["path"] as? String }
+        if route == .grow {
+            // A conversa da ilha leva as notas citadas (uma vez cada, na ordem) e a web, como o balão (revisão do T2441).
+            var seen = Set<String>()
+            let notes = shown.compactMap { d -> IslandKiwi.Link? in
+                guard let t = d["text"] as? String, let p = d["path"] as? String, seen.insert(p).inserted else { return nil }
+                return IslandKiwi.Link(text: t, path: p)
+            }
+            island?.kiwiBubble(text.map {
+                IslandKiwi.Bubble(text: $0, error: error, ask: ask, progress: progress, heard: heard, links: notes,
+                                  web: web.flatMap(IslandKiwi.Web.init(rawValue:)))
+            })
+            return
+        }
         bubble = CatOverlayBubble.script(text: text, error: error, ask: ask, links: shown, summary: summary, progress: progress, heard: heard, web: web)
         if gate.shows { script("window.kiwiOverlay?.set({bubble: \(bubble)})") }
     }
 
     func hide(fadeMs: Double) {
         self.fadeMs = fadeMs
-        if gate.want(false) { dismiss() }
+        if route != nil { island?.endKiwi() }
+        if route == .grow {
+            route = nil
+            if reloadWhenHidden, let dir = loadedDir { _ = load(dir: dir, query: loadedQuery) }
+            return
+        }
+        if gate.want(false) { dismiss() } else { route = nil }
     }
 
+    /// A ilha ligou ou desligou, ou a forma do Kiwi mudou: a página do gato carrega de novo na posição certa (com o gato na
+    /// tela, depois que ele sair).
+    func islandChanged() {
+        guard web != nil, let dir = loadedDir, loadedPlacement != wantedPlacement else { return }
+        if gate.shows || route != nil { reloadWhenHidden = true } else { _ = load(dir: dir, query: loadedQuery) }
+    }
+
+    /// A posição da página: a do gato que sai da ilha, com ela ligada na forma B; senão a dos Ajustes.
+    private var wantedPlacement: CatPlacement {
+        guard let s = island?.settings, s.on, s.kiwi == .cat else { return placement }
+        return .island
+    }
+
+    /// A posição da página que está carregada (a conta da janela tem de bater com a da página).
+    private var active: CatPlacement { loadedPlacement ?? placement }
+
     func unload() {
+        if route == .grow { island?.endKiwi() }
+        route = nil
         _ = gate.want(false)
         bubble = "null"
         bubblePaths = []
@@ -215,6 +280,13 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
 
     // MARK: - a janela
 
+    /**
+     A sondagem da ilha (T2441): o gato do probe só pode aparecer fora de todas as telas. Se a janela fosse cair numa tela
+     de verdade (a ilha fora desta mesa, a ilha que parou no meio do pedido, ou um caminho novo), ela não vai, e a sondagem
+     conta e falha. Quem decide é o lugar da janela, não a rota (revisão do T2441, #2850).
+     */
+    var refuseRealScreen: (() -> Void)?
+
     private func present() {
         guard enabled, let panel else { return }
         if parked {
@@ -223,28 +295,77 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
             parked = false
         }
         // A janela já tem o espaço do balão aberto (spec #13378): o "ver mais" não mexe nela.
-        let frame = placement.windowFrame(visible: targetVisibleFrame())
-        panel.setFrame(frame, display: false)
-        let sala = Int(placement.bubbleRoom(in: frame))
+        let p = active
+        let frame: CGRect
+        if route == .cat, let island, let anchor = island.kiwiAnchor {
+            frame = p.islandWindowFrame(visible: island.kiwiVisible, anchor: anchor)
+        } else if p == .island {
+            // A página do gato da ilha, com a ilha fora da vista (a tela cheia): no alto, no meio da tela.
+            let v = targetVisibleFrame()
+            frame = p.islandWindowFrame(visible: v, anchor: CGRect(x: v.midX - 1, y: v.maxY, width: 2, height: 0))
+        } else {
+            frame = p.windowFrame(visible: targetVisibleFrame())
+        }
+        // O gato sai de trás da ilha (a forma B): a janela nasce subida, com o corpo escondido, e desce.
+        let slide = route == .cat && panel.alphaValue < 0.05 && !reducedMotion
+        if let refuse = refuseRealScreen {
+            let start = slide ? p.islandHiddenFrame(frame) : frame
+            if NSScreen.screens.contains(where: { $0.frame.intersects(frame) || $0.frame.intersects(start) }) {
+                refuse()
+                return
+            }
+        }
+        panel.setFrame(slide ? p.islandHiddenFrame(frame) : frame, display: false)
+        let sala = Int(p.bubbleRoom(in: frame))
         // A largura do balão aberto (spec #17673): o espaço que a janela reservou para o lado.
-        let largura = Int(placement.openShellWidth(in: frame))
+        let largura = Int(p.openShellWidth(in: frame))
         script("window.kiwiOverlay?.set({estado: '\(Self.safe(estado))', visible: true, sala: \(sala), largura: \(largura), bubble: \(bubble)})")
         if !panel.isVisible { panel.orderFrontRegardless() }
         // O mouse sobre o gato mostra o × da cabeça, e só o balão e os × pegam o clique (spec #13378, #13380).
         trackMouse(true)
-        animate(panel, to: 1, ms: fadeMs)
+        if slide {
+            move(panel, to: frame, alpha: 1, ms: Self.slideInMs, timing: CAMediaTimingFunction(controlPoints: 0.2, 1.3, 0.4, 1))
+        } else {
+            animate(panel, to: 1, ms: fadeMs)
+        }
+    }
+
+    /// A descida do gato e a volta para dentro da ilha (a mola "surgir" e a "fechar", em curva).
+    private static let slideInMs: Double = 450
+    private static let slideOutMs: Double = 300
+    private var reducedMotion: Bool {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || ProcessInfo.processInfo.environment["KIWI_REDUCE_MOTION"] == "1"
+    }
+
+    private func move(_ panel: NSPanel, to frame: CGRect, alpha: CGFloat, ms: Double, timing: CAMediaTimingFunction, done: (() -> Void)? = nil) {
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = ms / 1000
+            ctx.timingFunction = timing
+            panel.animator().setFrame(frame, display: true)
+            panel.animator().alphaValue = alpha
+        }, completionHandler: { MainActor.assumeIsolated { done?() } })
     }
 
     private func dismiss() {
+        let fromIsland = route == .cat
+        route = nil
         guard let panel, panel.isVisible, !parked else { return }
         // Pausa o desenho antes de a janela sumir; o balão sai com o gato.
         bubble = "null"
         bubblePaths = []
         resetBubble()
         script("window.kiwiOverlay?.set({visible: false, bubble: null})")
-        animate(panel, to: 0, ms: fadeMs) { [weak self, weak panel] in
+        let gone: () -> Void = { [weak self, weak panel] in
             guard let self, let panel, !self.gate.shows else { return }
             self.park(panel)
+            // Os Ajustes da ilha mudaram com o gato na tela: a página nova, agora que ele saiu.
+            if self.reloadWhenHidden, let dir = self.loadedDir { _ = self.load(dir: dir, query: self.loadedQuery) }
+        }
+        if fromIsland, !reducedMotion {
+            // Volta para dentro da ilha.
+            move(panel, to: active.islandHiddenFrame(panel.frame), alpha: 0, ms: Self.slideOutMs, timing: CAMediaTimingFunction(name: .easeIn), done: gone)
+        } else {
+            animate(panel, to: 0, ms: fadeMs, done: gone)
         }
     }
 
@@ -278,6 +399,19 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
     }
 
     fileprivate func pageWebOn() { if gate.shows { onWebOn?() } }
+
+    /// Um clique numa nota citada na conversa da ilha (a forma A): o mesmo caminho do balão, só para uma nota mostrada.
+    func islandOpenPath(_ path: String) {
+        guard route == .grow, let path = CatOverlayBubble.openPath(path, shown: bubblePaths) else { return }
+        onOpenPath?(path)
+        onTouch?()
+    }
+
+    /// O [Ligar a pesquisa na web] da conversa da ilha: só quando ele está à vista.
+    func islandWebOn() {
+        guard route == .grow, island?.kiwi.kiwi.bubble?.web == .off else { return }
+        onWebOn?()
+    }
 
     fileprivate func pageOpenPath(_ body: Any) {
         guard gate.shows, let path = CatOverlayBubble.openPath(body, shown: bubblePaths) else { return }
@@ -320,8 +454,8 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
             setHeld(false)
             return
         }
-        let mouse = NSEvent.mouseLocation
-        let hover = CatOverlayBubble.catHover(panel: panel.frame, cat: placement.catRect(in: panel.frame), close: closeRect, showing: catHover, mouse: mouse)
+        let mouse = pointer()
+        let hover = CatOverlayBubble.catHover(panel: panel.frame, cat: active.catRect(in: panel.frame), close: closeRect, showing: catHover, mouse: mouse)
         if hover != catHover {
             catHover = hover
             if !hover { closeRect = nil }
@@ -469,6 +603,9 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
 
     /// `--glass-probe` (T1298): a janela, para o print fora da tela.
     var probePanel: NSWindow? { panel }
+
+    /// O corpo do gato na tela, para a sondagem pôr o ponteiro em cima dele.
+    var probeCatRect: CGRect? { panel.map { active.catRect(in: $0.frame) } }
 
     /// O processo `WebContent` da página, para a CPU do `--glass-probe`.
     var webProcess: pid_t? { (web?.value(forKey: "_webProcessIdentifier") as? NSNumber).map { pid_t($0.int32Value) } }

@@ -463,6 +463,23 @@ enum ProbeCapture {
         guard let array = CFArrayCreate(nil, &ids, ids.count, nil) else { return nil }
         return many(.null, array, 1 | 8)?.takeRetainedValue()
     }
+
+    /// As janelas juntas, como o WindowServer as compõe, recortadas em `frame` (a janela de fundo, nas coordenadas do
+    /// AppKit): o que passa de `frame` (o gato que sai de trás da ilha, T2441) fica de fora, e a imagem tem sempre o mesmo
+    /// tamanho. Juntas, e não cada uma sozinha: o vidro só mostra o fundo quando é capturado com ele. Sozinho, ele sai
+    /// cinza sobre qualquer fundo (lead #3651).
+    @MainActor
+    static func composite(_ windows: [NSWindow], in frame: CGRect) -> CGImage? {
+        // Limites explícitos tão longe da tela (−30000) dão uma imagem vazia: captura-se a união das janelas, e o recorte
+        // é aqui.
+        guard let image = composite(windows) else { return nil }
+        let union = windows.map(\.frame).reduce(CGRect.null) { $0.union($1) }
+        guard !union.isNull, union.width > 0 else { return nil }
+        let scale = CGFloat(image.width) / union.width
+        let crop = CGRect(x: (frame.minX - union.minX) * scale, y: (union.maxY - frame.maxY) * scale,
+                          width: frame.width * scale, height: frame.height * scale).integral
+        return image.cropping(to: crop)
+    }
 }
 
 /// Os pixels RGBA de um print.

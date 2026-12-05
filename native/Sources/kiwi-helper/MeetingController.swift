@@ -17,6 +17,8 @@ final class MeetingController {
     var setMinePaused: ((Bool) -> Void)?
     /// An event to the app (ADR 0001).
     var emit: ((String, [String: Any]) -> Void)?
+    /// A gravação de agora, a cada mudança (a ilha, spec #1957, T2439): desde quando e se o mic da pessoa está pausado.
+    var onRecording: (((since: TimeInterval, minePaused: Bool)?) -> Void)?
 
     private var detector: MeetingDetector
     private let listener = MicListener()
@@ -75,6 +77,8 @@ final class MeetingController {
 
     /// The app's `meeting.pauseMine`/`resumeMine`: kept in the detector, so the mute doesn't undo the person's pause.
     func minePausedByApp(_ paused: Bool) { run(detector.setMinePaused(paused)) }
+    /// Só o áudio do Mac (a ilha, T2439): o mic fica fechado até o fim da gravação.
+    func macAudioOnly() { run(detector.macAudioOnly()) }
 
     /// The dictation pill came up or left: the meeting panel steps aside meanwhile.
     func setDictating(_ on: Bool) { panel.setDictating(on) }
@@ -119,6 +123,7 @@ final class MeetingController {
             }
         }
         panel.show(detector.panel)
+        onRecording?(detector.recordingNow)
         schedule()
     }
 

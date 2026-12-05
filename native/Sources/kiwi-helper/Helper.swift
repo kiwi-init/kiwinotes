@@ -23,6 +23,8 @@ final class Helper {
     private let overlay = Overlay()
     /// O gato no overlay (spec #9810): a página do gato numa janela como a da pílula.
     private lazy var catOverlay: CatOverlay = MainActor.assumeIsolated { CatOverlay() }
+    /// A ilha no notch (spec #1957, T2439): aparece no primeiro `config.set {island}` com ela ligada.
+    private lazy var island: Island = MainActor.assumeIsolated { Island() }
     /// L26 (T6910): the card that asks before a correction goes into the dictionary.
     private let learnPanel = LearnPanel()
     private let learnPrompt = LearnPrompt { delay, run in DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: run) }
@@ -207,7 +209,8 @@ final class Helper {
         overlay.onCancel = { [weak self] in self?.endFromOverlay(finish: false) }
         overlay.onFinish = { [weak self] in self?.endFromOverlay(finish: true) }
         overlay.onVisibleChange = { [weak self] visible in
-            self?.meeting.setDictating(visible)
+            // In the island (T2440) there is no pill at the bottom: the meeting panel stays where it is.
+            if self?.overlay.inIsland != true { self?.meeting.setDictating(visible) }
             // A pílula do ditado tem a vez: o gato do overlay espera ela sair (spec #9810).
             if let cat = self?.catOverlay { MainActor.assumeIsolated { cat.setPillVisible(visible) } }
             if visible {
@@ -319,6 +322,7 @@ final class Helper {
             catOverlay.onWebOn = { [weak self] in self?.emit("catOverlay.webOn") }
         }
         learnPanel.enabled = !headless
+        startIsland()
         meeting.start()
         lastPermissions = Permission.snapshot()
         lastLlm = Self.key(llm.status)
@@ -507,6 +511,67 @@ final class Helper {
     private static func firesOnPress(_ shortcut: Shortcut?) -> Bool {
         if case .combo = shortcut { return true }
         return false
+    }
+
+    // MARK: A ilha (spec #1957, T2439)
+
+    private func startIsland() {
+        let island = island, enabled = !headless, cat = catOverlay
+        let meeting: MeetingController = meeting
+        MainActor.assumeIsolated {
+            island.enabled = enabled
+            // O Kiwi na ilha (T2441): o gato do app vai para ela, e o que a pessoa faz nela volta como os eventos dele.
+            cat.island = island
+            island.onKiwiFormChange = { cat.islandChanged() }
+            island.onKiwiAsk = { [weak self] text in self?.emit("island.ask", ["text": text]) }
+            island.onKiwiClose = { [weak self] in self?.emit("catOverlay.close") }
+            island.onKiwiOpenPath = { [weak cat] path in cat?.islandOpenPath(path) }
+            island.onKiwiWebOn = { [weak cat] in cat?.islandWebOn() }
+            island.onKiwiHold = { [weak self] held in self?.emit("catOverlay.hold", ["held": held]) }
+            island.onShortcut = { [weak self] s in self?.islandShortcut(s) }
+            // O Pausar e o Parar, pelo mesmo caminho do atalho e da pílula da reunião (o detector decide).
+            island.onPauseMine = { meeting.pauseMineShortcut() }
+            island.onStopRecording = { if meeting.isRecording { meeting.meetingShortcut() } }
+            // Com a ilha à vista, a gravação fica nela, e o painel da reunião só mostra as perguntas.
+            island.onVisibleChange = { visible in meeting.panel.recordingInIsland = visible }
+        }
+        // T2440: with the island on screen, the dictation goes into it instead of the pill.
+        let overlay = overlay, presenter = MainActor.assumeIsolated { IslandDictationPresenter() }
+        overlay.islandOn = { MainActor.assumeIsolated { island.dictationHere() } }
+        overlay.onIslandChange = { MainActor.assumeIsolated { presenter.update(overlay.island, island: island) } }
+        meeting.onRecording = { recording in MainActor.assumeIsolated { island.meetingRecording(recording) } }
+    }
+
+    /// Um atalho da ilha, clicado pela pessoa: as ações de hoje. O mic só abre aqui, nesse clique.
+    private func islandShortcut(_ shortcut: IslandShortcut) {
+        emit("island.shortcut", ["shortcut": shortcut.rawValue])
+        switch shortcut {
+        case .dictate:
+            // Como o `record.start` do app: um toque no atalho (ou o ✓) termina.
+            if let error = Rules.recordStart(isRecording: audio.isRecording || debugPlaying) {
+                return emit("log", ["level": "info", "message": "island: dictate \(error)"])
+            }
+            if let error = startRecording(reason: "island") {
+                emit("log", ["level": "info", "message": "island: dictate \(error)"])
+            } else {
+                talk.reset(.dictation, latched: true)
+            }
+        case .meeting:
+            guard !meeting.isRecording else { return }
+            meeting.meetingShortcut()
+        case .macAudio:
+            guard !meeting.isRecording else { return }
+            let island = island
+            MainActor.assumeIsolated { island.nextIsMacAudio = true }
+            meetingCommand("meeting.start", ["mine": false])
+            // Não começou (sem a permissão do áudio do Mac, no headless): a próxima gravação volta a ser reunião.
+            if !meeting.isRecording, meetings?.capture.session == nil {
+                MainActor.assumeIsolated { island.nextIsMacAudio = false }
+            }
+        case .kiwi:
+            // O app decide (T2441): com o agente pronto, o campo na ilha (o `island.kiwi {open}`); senão, a Início do hub.
+            break
+        }
     }
 
     private func fire(_ id: String) {
@@ -1114,6 +1179,35 @@ final class Helper {
             }
             meeting.micUsers(Set(users))
             reply(id, ok: true)
+        case "debug.island" where debugCommands:
+            // A ilha sem tela (T2439): o estado dela e, com `shortcut`, o atalho como se fosse clicado.
+            let island = island
+            if let name = message.string("shortcut") {
+                guard let shortcut = IslandShortcut(rawValue: name) else { return reply(id, ok: false, error: "invalid_value") }
+                islandShortcut(shortcut)
+            }
+            let fields = MainActor.assumeIsolated { () -> [String: Any] in
+                ["on": island.settings.on, "appearance": island.settings.appearance.rawValue, "kiwi": island.settings.kiwi.rawValue,
+                 "running": island.running, "enabled": island.enabled, "stage": island.stage.rawValue, "kiwiShown": island.kiwiShown]
+            }
+            // T2440: a forma do ditado na ilha.
+            var withDictation = fields
+            withDictation["dictation"] = overlay.island.style.rawValue
+            reply(id, ok: true, withDictation)
+        case "island.kiwi":
+            // O Kiwi na ilha (T2441): `open` abre o campo (o app já viu que o agente está pronto); `error` diz por que o
+            // pedido do campo não saiu. Sem a ilha de pé (desligada, no headless), nada abre.
+            let island = island
+            let open = message.fields["open"], error = message.fields["error"]
+            guard open != nil || error != nil, open == nil || open as? Bool == true, error == nil || error is String
+            else { return reply(id, ok: false, error: "invalid_value") }
+            let shown = MainActor.assumeIsolated { () -> Bool in
+                guard island.running else { return false }
+                if open != nil { island.openKiwiField() }
+                if let text = error as? String { island.kiwiFieldError(text) }
+                return true
+            }
+            shown ? reply(id, ok: true) : reply(id, ok: false, error: "island_off")
         case "learn.offer":
             // L26: the app found a correction after a paste and asks the person, on the card, before learning it.
             guard let offer = LearnOffer.parse(message.fields) else { return reply(id, ok: false, error: "invalid_value") }
@@ -1223,9 +1317,9 @@ final class Helper {
             guard let locale = message.string("locale"), HelperLocale.set(locale) else {
                 return reply(id, ok: false, error: "invalid_value")
             }
-            // O gato no overlay também (T29351), se a página dele estiver aberta.
-            let cat = catOverlay
-            MainActor.assumeIsolated { cat.localeChanged() }
+            // O gato no overlay também (T29351), se a página dele estiver aberta. E a data e os textos da ilha.
+            let cat = catOverlay, island = island
+            MainActor.assumeIsolated { cat.localeChanged(); island.localeChanged() }
             reply(id, ok: true)
         case "overlay.state":
             guard let name = message.string("state"), let phase = OverlayPhase(rawValue: name) else {
@@ -1430,6 +1524,8 @@ final class Helper {
                 // The detector counts a recording only once R1 says it started, whoever asked for it.
                 DispatchQueue.main.async {
                     if type == "meeting.started" { self?.meeting.captureStarted(appName: fields["app"] as? String) }
+                    // Só o áudio do Mac (a ilha, T2439): o canal "você" começou pausado; o detector e o app ficam sabendo.
+                    if type == "meeting.started", fields["mine"] as? Bool == false { self?.meeting.macAudioOnly() }
                     if type == "meeting.stopped" { self?.meeting.captureStopped() }
                 }
             })
@@ -1699,7 +1795,16 @@ final class Helper {
         if let value = message.fields["cues"], !(value is Bool) { return "invalid_value" }
         // Spec #71: "Mostrar o texto enquanto eu falo" (on by default); it counts from the next dictation.
         if let error = LiveTextSwitch.validate(message.fields) { return error }
+        // Spec #1957 (T2440): the form of the dictation in the island (Ajustes › A ilha), in the island's object.
+        if let error = IslandDictationChoice.validate(message.fields["island"]) { return error }
         if let value = message.fields["agentBusy"], !(value is Bool) { return "invalid_value" }
+        // A ilha (spec #1957, T2439): `island {on, appearance}`; os campos das partes B e C passam por aqui sem erro.
+        var islandSettings: IslandSettings?
+        if let value = message.fields["island"] {
+            let island = island
+            guard let next = MainActor.assumeIsolated({ island.settings.applying(value) }) else { return "invalid_value" }
+            islandSettings = next
+        }
         if let value = message.fields["meetingApps"], MeetingApps.parse(value) == nil { return "invalid_value" }
         // T6602: `precise`, o caminho do GGUF do Whisper do modo preciso, ou null para desligar.
         if let value = message.fields["precise"], !(value is NSNull), (value as? String)?.isEmpty != false { return "invalid_value" }
@@ -1716,6 +1821,10 @@ final class Helper {
             applyShortcuts()
         }
         _ = meeting.configure(message.fields)
+        if let islandSettings {
+            let island = island
+            MainActor.assumeIsolated { island.apply(islandSettings) }
+        }
         if microphone != nil { appKnowsMicrophone = true }
         if let choice = microphone, choice != mic.choice {
             mic.choice = choice
@@ -1726,6 +1835,8 @@ final class Helper {
         }
         if let on = message.fields["cues"] as? Bool { cues.enabled = on }
         liveTextSwitch.apply(message.fields)
+        overlay.liveText = liveTextSwitch.isOn
+        if let value = message.fields["island"] { overlay.applyIsland(value) }
         if let value = message.fields["precise"] { setPrecise(value as? String) }
         talk.setTimings(holdThreshold: hold.map { $0 / 1000 }, doubleTapWindow: doubleTap.map { $0 / 1000 })
         if hold != nil || doubleTap != nil { tap.timings = (doubleTap: talk.dictation.doubleTapWindow, tap: talk.dictation.holdThreshold) }

@@ -80,8 +80,10 @@ public struct MeetingDetector: Sendable {
         /// "A reunião acabou?" was already shown for this release; asks again only after the app takes the mic back
         /// and lets go of it for another `endAfter`.
         var askedEnded = false
+        /// Só o áudio do Mac (a ilha, T2439): o mic fica fechado até o fim, sem alternar.
+        var macAudioOnly = false
 
-        var minePaused: Bool { pausedByPerson || appReleased }
+        var minePaused: Bool { macAudioOnly || pausedByPerson || appReleased }
     }
 
     public var config: Config
@@ -103,6 +105,10 @@ public struct MeetingDetector: Sendable {
     }
 
     public var isRecording: Bool { recording != nil }
+
+    /// A gravação de agora, para a ilha (spec #1957, T2439): desde quando (o relógio do detector) e se o mic da pessoa está
+    /// pausado. Ao contrário do `panel`, uma pergunta na frente não a esconde.
+    public var recordingNow: (since: TimeInterval, minePaused: Bool)? { recording.map { ($0.since, $0.minePaused) } }
 
     public var panel: Panel {
         if let askingEnded { return .askEnded(askingEnded) }
@@ -162,13 +168,13 @@ public struct MeetingDetector: Sendable {
 
     /// "Pausar meu mic": toggles the "you" channel while recording. Does nothing otherwise.
     public mutating func pauseMineShortcut(at now: TimeInterval) -> [Action] {
-        guard let current = recording else { return [] }
+        guard let current = recording, !current.macAudioOnly else { return [] }
         return setPausedByPerson(!current.pausedByPerson)
     }
 
     /// The live card's "pausar meu mic" (R6), or `meeting.pauseMine`/`resumeMine` from the app: sets, not toggles.
     public mutating func setMinePaused(_ paused: Bool) -> [Action] {
-        guard recording != nil else { return [] }
+        guard let current = recording, !current.macAudioOnly else { return [] }
         return setPausedByPerson(paused)
     }
 
@@ -208,6 +214,14 @@ public struct MeetingDetector: Sendable {
             if !active.contains(app) { actions += setAppReleased(true) }
         }
         return actions
+    }
+
+    /// A gravação começou só com o áudio do Mac (`meeting.started {mine: false}`, a ilha, T2439): o canal "você" fica
+    /// pausado até o fim. O atalho "pausar meu mic" e o card do app não o alternam (revisão do T2439, #2569).
+    public mutating func macAudioOnly() -> [Action] {
+        guard let before = recording?.minePaused else { return [] }
+        recording?.macAudioOnly = true
+        return pauseChange(from: before)
     }
 
     /// The capture stopped (`meeting.stopped`), whoever stopped it. The meeting stays asked: no pop-up again for it.

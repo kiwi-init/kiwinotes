@@ -88,10 +88,19 @@ export interface AppSettings {
   /** Os sons de início e de fim do ditado e da reunião (T5833, #213). Ligados por padrão; o helper recebe no `config.set`. */
   cues: boolean;
   /**
-   * "Mostrar o texto enquanto eu falo" (spec #71): o texto na pílula durante o ditado. Ligado por padrão; o helper recebe
-   * no `config.set {liveText}` e, desligado, não decodifica durante a fala. Vale a partir do próximo ditado.
+   * "Mostrar o texto enquanto eu falo" (spec #71): o texto na pílula e na ilha durante o ditado. Desligado por padrão
+   * (harry #3093, T3098); o helper recebe no `config.set {liveText}` e, desligado, não decodifica durante a fala. Vale a
+   * partir do próximo ditado.
    */
   liveText: boolean;
+  /**
+   * A ilha do Kiwi no notch (spec #1957): ligada de fábrica (harry #2421), e a aparência, preta (some no notch) ou de vidro
+   * abaixo da câmera (#2410). O helper recebe no `config.set {island}`; desligada, a pílula do ditado e a janela do Kiwi
+   * seguem como hoje. As partes B e C (o ditado e o Kiwi na ilha) põem os campos delas no mesmo objeto. `kiwi` (T2441,
+   * harry #2416): o Kiwi na ilha, a conversa que cresce dentro dela (`grow`, de fábrica) ou o gato que sai de trás dela
+   * (`cat`).
+   */
+  island: IslandSettings;
   /**
    * O modo preciso do ditado (T6602, #6894): o Whisper small no lugar do Parakeet, com o dicionário como prompt. Erra
    * menos os termos técnicos, a ~0,3 s por ditado. Desligado por padrão; ligar baixa o modelo (270 MB), e desligar apaga.
@@ -339,7 +348,38 @@ export function sanitizeAgentSettings(input: unknown): AgentSettings {
 /** Até quantas fixadas. */
 export const MAX_PINNED = 200;
 
-export const DEFAULT_SETTINGS: AppSettings = { shortcuts: sanitizeShortcuts({}), notesShortcut: sanitizeShortcuts({}).notes, pinned: [], appearance: DEFAULT_APPEARANCE, templatesFolder: DEFAULT_TEMPLATES_FOLDER, dailyFolder: "Diário", attachmentsFolder: DEFAULT_ATTACHMENTS_FOLDER, ocr: true, semanticSearch: true, checkUpdates: true, startWithoutWindow: false, trayIcon: DEFAULT_TRAY_ICON, language: DEFAULT_LANGUAGE, savedSearches: [], microphone: DEFAULT_MICROPHONE, showExtensions: false, cues: true, liveText: true, preciseDictation: false, catVoiceProvider: DEFAULT_CAT_VOICE_PROVIDER, elevenLabsVoiceId: DEFAULT_ELEVENLABS_VOICE, elevenLabsModel: DEFAULT_ELEVENLABS_MODEL, googleTtsVoice: DEFAULT_GOOGLE_TTS_VOICE, meetings: DEFAULT_MEETING_SETTINGS, noteWidth: NOTE_WIDTH.default, agent: DEFAULT_AGENT_SETTINGS, kiwicat: { show: true, overlay: true, cor: DEFAULT_CAT_COLOR, posicao: DEFAULT_CAT_POSITION, tamanho: CAT_SIZE.default, voz: DEFAULT_CAT_VOICE }, firstRun: "done" };
+/** A ilha (spec #1957): ligada de fábrica, e a aparência. */
+export interface IslandSettings {
+  on: boolean;
+  appearance: IslandAppearance;
+  /** O ditado na ilha (T2440, harry #2413): as asas dos lados do notch, a gota que sai da ilha ou o centro alargado. */
+  dictation: IslandDictation;
+  /** O Kiwi na ilha (T2441, harry #2416): a conversa que cresce dentro dela ou o gato que sai de trás dela. */
+  kiwi: IslandKiwiForm;
+}
+export const ISLAND_APPEARANCES = ["black", "glass"] as const;
+export type IslandAppearance = (typeof ISLAND_APPEARANCES)[number];
+export const isIslandAppearance = (v: unknown): v is IslandAppearance => (ISLAND_APPEARANCES as readonly unknown[]).includes(v);
+export const ISLAND_DICTATIONS = ["wings", "drop", "center"] as const;
+export type IslandDictation = (typeof ISLAND_DICTATIONS)[number];
+export const isIslandDictation = (v: unknown): v is IslandDictation => (ISLAND_DICTATIONS as readonly unknown[]).includes(v);
+export const ISLAND_KIWI_FORMS = ["grow", "cat"] as const;
+export type IslandKiwiForm = (typeof ISLAND_KIWI_FORMS)[number];
+export const isIslandKiwiForm = (v: unknown): v is IslandKiwiForm => (ISLAND_KIWI_FORMS as readonly unknown[]).includes(v);
+export const DEFAULT_ISLAND: IslandSettings = { on: true, appearance: "black", dictation: "wings", kiwi: "grow" };
+
+/** O `island` guardado, campo a campo: o que falta ou não vale vira o padrão. */
+export function sanitizeIsland(v: unknown): IslandSettings {
+  const o = v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  return {
+    on: o.on !== false,
+    appearance: isIslandAppearance(o.appearance) ? o.appearance : DEFAULT_ISLAND.appearance,
+    dictation: isIslandDictation(o.dictation) ? o.dictation : DEFAULT_ISLAND.dictation,
+    kiwi: isIslandKiwiForm(o.kiwi) ? o.kiwi : DEFAULT_ISLAND.kiwi,
+  };
+}
+
+export const DEFAULT_SETTINGS: AppSettings = { shortcuts: sanitizeShortcuts({}), notesShortcut: sanitizeShortcuts({}).notes, pinned: [], appearance: DEFAULT_APPEARANCE, templatesFolder: DEFAULT_TEMPLATES_FOLDER, dailyFolder: "Diário", attachmentsFolder: DEFAULT_ATTACHMENTS_FOLDER, ocr: true, semanticSearch: true, checkUpdates: true, startWithoutWindow: false, trayIcon: DEFAULT_TRAY_ICON, language: DEFAULT_LANGUAGE, savedSearches: [], microphone: DEFAULT_MICROPHONE, showExtensions: false, cues: true, liveText: false, island: DEFAULT_ISLAND, preciseDictation: false, catVoiceProvider: DEFAULT_CAT_VOICE_PROVIDER, elevenLabsVoiceId: DEFAULT_ELEVENLABS_VOICE, elevenLabsModel: DEFAULT_ELEVENLABS_MODEL, googleTtsVoice: DEFAULT_GOOGLE_TTS_VOICE, meetings: DEFAULT_MEETING_SETTINGS, noteWidth: NOTE_WIDTH.default, agent: DEFAULT_AGENT_SETTINGS, kiwicat: { show: true, overlay: true, cor: DEFAULT_CAT_COLOR, posicao: DEFAULT_CAT_POSITION, tamanho: CAT_SIZE.default, voz: DEFAULT_CAT_VOICE }, firstRun: "done" };
 
 /** Uma pasta de modelos que vale: relativa, sem `..` nem ponto no começo de um pedaço (a validação de vault é do engine). */
 export function sanitizeTemplatesFolder(input: unknown): string {
@@ -376,8 +416,24 @@ export function sanitizePinned(input: unknown): string[] {
 /** O que o `save` aceita: a Aparência pode vir em parte, e o resto dela fica como está. */
 export type SettingsPatch = Partial<Omit<AppSettings, "appearance">> & { appearance?: Partial<Appearance> };
 
+/**
+ * A versão do `settings.json`. A 2 (T3098, harry #3093): o "Mostrar o texto enquanto eu falo" passou a vir desligado. Como
+ * o arquivo sempre leva o objeto inteiro, todo `settings.json` da 1 tem o `liveText: true` do padrão de antes, igual ao de
+ * quem o ligou; ao ler a 1, ele volta a desligado (quem o desligou já tinha `false`). Uma versão antiga do app lê a 2 sem
+ * perder nada: ela não olha a versão.
+ */
+export const SETTINGS_VERSION = 2;
+
 interface SettingsFile extends Partial<AppSettings> {
-  version: 1;
+  version: number;
+}
+
+/** O `settings.json` de uma versão anterior, trazido para a de agora (antes do `sanitizeSettings`). */
+export function migrateSettings(input: unknown): unknown {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return input;
+  const o = input as Record<string, unknown>;
+  if (typeof o.version === "number" && o.version >= SETTINGS_VERSION) return o;
+  return { ...o, liveText: false };
 }
 
 /** Só o que vale: um campo editado à mão com um valor que não existe volta ao padrão, sem derrubar os outros. */
@@ -404,7 +460,8 @@ export function sanitizeSettings(input: unknown): AppSettings {
     microphone: isMicrophoneChoice(o.microphone) ? o.microphone : DEFAULT_MICROPHONE,
     showExtensions: o.showExtensions === true,
     cues: o.cues !== false,
-    liveText: o.liveText !== false,
+    liveText: o.liveText === true,
+    island: sanitizeIsland(o.island),
     preciseDictation: o.preciseDictation === true,
     catVoiceProvider: isCatVoiceProvider(o.catVoiceProvider) ? o.catVoiceProvider : DEFAULT_CAT_VOICE_PROVIDER,
     elevenLabsVoiceId: isElevenLabsVoiceId(o.elevenLabsVoiceId) ? o.elevenLabsVoiceId : DEFAULT_ELEVENLABS_VOICE,
@@ -442,7 +499,7 @@ export class SettingsStore {
   }
 
   async load(): Promise<AppSettings> {
-    return sanitizeSettings(await readJson<SettingsFile>(this.file));
+    return sanitizeSettings(migrateSettings(await readJson<SettingsFile>(this.file)));
   }
 
   /**
@@ -489,7 +546,7 @@ export class SettingsStore {
         meetings: { ...current.meetings, ...patch.meetings },
         shortcuts,
       });
-      await writeJson(this.file, { version: 1, ...next } satisfies SettingsFile);
+      await writeJson(this.file, { version: SETTINGS_VERSION, ...next } satisfies SettingsFile);
       return next;
     });
     this.queue = run.catch(() => {});

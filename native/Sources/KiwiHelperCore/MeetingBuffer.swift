@@ -16,7 +16,7 @@ public struct MeetingChunk: Equatable, Sendable {
     }
 }
 
-public enum MeetingFailure: String, Error { case invalidValue = "invalid_value", alreadyRecording = "already_recording", notRecording = "not_recording", invalidChunk = "invalid_chunk", storage = "meeting_storage" }
+public enum MeetingFailure: String, Error { case invalidValue = "invalid_value", alreadyRecording = "already_recording", notRecording = "not_recording", invalidChunk = "invalid_chunk", storage = "meeting_storage", macAudioOnly = "mac_audio_only" }
 
 /// A crash-safe spool. Every callback goes to disk immediately, not only when a chunk fills. A `.part` is valid
 /// Float32 too: after a crash recovery seals its complete frames. Only an explicit final-text ack removes audio.

@@ -37,18 +37,22 @@ public final class MeetingCommands {
             switch message.type {
             case "meeting.start":
                 guard !headless else { return MeetingReply(ok: false, error: "headless_no_mic") }
+                // `mine: false` (a ilha, spec #1957, T2439): só o áudio do Mac. O mic não abre, então não pede a permissão dele.
+                if let value = message.fields["mine"], !(value is Bool) { throw MeetingFailure.invalidValue }
+                let withMine = message.fields["mine"] as? Bool != false
                 let permission = microphonePermission()
-                guard permission == "granted" else {
+                guard !withMine || permission == "granted" else {
                     emit("meeting.error", ["error": "microphone_permission", "microphone": permission])
                     return MeetingReply(ok: false, error: "microphone_permission", data: ["microphone": permission])
                 }
                 if let app = message.fields["app"], !(app is String) { throw MeetingFailure.invalidValue }
                 if message.fields["chunkDuration"] != nil, message.double("chunkDuration") == nil { throw MeetingFailure.invalidValue }
-                let session = try capture.start(chunkDuration: message.double("chunkDuration") ?? 10)
+                let session = try capture.start(chunkDuration: message.double("chunkDuration") ?? 10, mine: withMine)
                 var fields = metadata()
                 fields["session"] = session
                 fields["sampleRate"] = 16_000
                 if let app = message.string("app") { fields["app"] = app }
+                if !withMine { fields["mine"] = false }
                 emit("meeting.started", fields)
                 return MeetingReply(data: ["session": session])
             case "meeting.stop":

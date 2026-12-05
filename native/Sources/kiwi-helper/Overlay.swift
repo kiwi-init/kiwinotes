@@ -16,7 +16,8 @@ final class Overlay {
     var onCancel: (() -> Void)?
     /// ✓: stop and transcribe, like letting go of the key.
     var onFinish: (() -> Void)?
-    /// The pill came up (true) or left (false): the meeting panel steps aside meanwhile (R2).
+    /// The pill came up (true) or left (false): the meeting panel steps aside meanwhile (R2). Also with the dictation in
+    /// the island (`inIsland`), where nothing needs to step aside.
     var onVisibleChange: ((Bool) -> Void)?
 
     private let state = OverlayViewState()
@@ -29,6 +30,38 @@ final class Overlay {
     init() {
         state.onCancel = { [weak self] in self?.onCancel?() }
         state.onFinish = { [weak self] in self?.onFinish?() }
+        island.onCancel = { [weak self] in self?.onCancel?() }
+        island.onFinish = { [weak self] in self?.onFinish?() }
+    }
+
+    // MARK: The island (spec #1957, T2440)
+
+    /// The dictation in the island. With the island on, the pill never opens: the same phases, bars and live text go to
+    /// the island instead, and ✕/✓ come back here. Off, nothing changes.
+    let island = IslandDictationViewState()
+    private var islandChoice = IslandDictationChoice()
+    /// Whether the island is on screen now (T2439). Read once when a dictation shows up: it stays where it began.
+    var islandOn: () -> Bool = { false }
+    /// The dictation in the island changed (it came, its phase or text changed, it left): the island presents it again,
+    /// or dismisses it once `island.dictation` is hidden.
+    var onIslandChange: (() -> Void)?
+    /// Where the pill goes when it opens. Nil in the app: the screen with the mouse. The island's probe puts it off every
+    /// screen, so a scene that misses the island never draws on the screen of whoever is at the Mac.
+    var placePanel: ((NSPanel) -> Void)?
+    /// The dictation showing now is in the island.
+    private(set) var inIsland = false
+    /// "Mostrar o texto enquanto eu falo" (spec #71), from the helper's `LiveTextSwitch`: off by default (harry #3093). The
+    /// island reads it when a dictation starts; the pill never gets text with it off (no `LiveText` session).
+    var liveText = false
+    /// The pill's panel is on screen (the island's probe checks that it never is, with the island on).
+    var pillOnScreen: Bool { panel?.isVisible == true }
+
+    /// `config.set {island: {dictation}}`: the form, from the next thing drawn.
+    func applyIsland(_ value: Any?) {
+        islandChoice.apply(value)
+        guard island.style != islandChoice.style else { return }
+        island.style = islandChoice.style
+        if inIsland { onIslandChange?() }
     }
 
     /// False in `--headless` (T1739): the pill never shows, nothing reaches the screen.
@@ -39,6 +72,8 @@ final class Overlay {
         guard enabled else { return }
         let wasVisible = model.isVisible
         model.set(phase, message: message, at: ProcessInfo.processInfo.systemUptime)
+        // Where this dictation shows is decided when it shows up, before anything is drawn.
+        if model.isVisible, !wasVisible { inIsland = islandOn() }
         publish()
         if model.isVisible, !wasVisible { show() }
         if !model.isVisible, wasVisible { hide() }
@@ -50,6 +85,10 @@ final class Overlay {
     func setLive(_ text: String?) {
         guard enabled, model.setLive(text) else { return }
         state.live = model.live
+        if inIsland {
+            island.dictation.setLive(model.live)
+            onIslandChange?()
+        }
     }
 
     /// `audio.level`; any thread.
@@ -57,7 +96,7 @@ final class Overlay {
         DispatchQueue.main.async { [self] in
             guard model.phase == .listening else { return }
             model.push(level: level)
-            state.bars = model.bars
+            if inIsland { island.bars.all = model.bars } else { state.bars = model.bars }
         }
     }
 
@@ -69,6 +108,12 @@ final class Overlay {
         state.message = model.message
         state.live = model.live
         state.bars = model.bars
+        if inIsland {
+            island.dictation.set(model.phase, message: model.message, liveText: liveText)
+            island.dictation.setLive(model.live)
+            island.bars.all = model.bars
+            onIslandChange?()
+        }
     }
 
     private func scheduleHide() {
@@ -90,7 +135,8 @@ final class Overlay {
     /// clicks on all of it would block a strip of whatever is underneath, the Dock included, so it only
     /// takes them while the mouse is over the pill itself, and only while the buttons are there.
     private func trackMouse(_ on: Bool) {
-        guard on else {
+        // In the island, the island takes the clicks on its own shape.
+        guard on, !inIsland else {
             mouseTimer?.invalidate()
             mouseTimer = nil
             panel?.ignoresMouseEvents = true
@@ -114,9 +160,16 @@ final class Overlay {
 
     private func show() {
         orderOutWork?.cancel()
+        if inIsland {
+            // `publish` already put it in the island. The rest of the helper still hears that a dictation is on screen.
+            onVisibleChange?(true)
+            return
+        }
         let panel = self.panel ?? makePanel()
         self.panel = panel
-        if let screen = Self.targetScreen() {
+        if let placePanel {
+            placePanel(panel)
+        } else if let screen = Self.targetScreen() {
             let frame = OverlayLayout.frame(
                 screen: screen.frame, visible: screen.visibleFrame,
                 size: Self.panelSize, pillBottom: Self.pillBottom
@@ -129,6 +182,13 @@ final class Overlay {
     }
 
     private func hide() {
+        if inIsland {
+            island.dictation.set(.hidden, message: nil)
+            onIslandChange?()
+            onVisibleChange?(false)
+            inIsland = false
+            return
+        }
         state.visible = false
         onVisibleChange?(false)
         // Let the fade-out play, then take the panel off screen so it costs nothing while idle.

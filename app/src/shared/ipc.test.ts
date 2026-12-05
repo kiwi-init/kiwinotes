@@ -175,6 +175,24 @@ test("meeting detection (R2): the pop-up's events, its answers and the meeting s
   }
 });
 
+test("a ilha no notch (spec #1957): os Ajustes, o atalho clicado e o estado sem tela", () => {
+  const messages: Message[] = [
+    { v: 1, id: "i1", type: "config.set", island: { on: true, appearance: "glass" } },
+    { v: 1, id: "i2", type: "debug.island", shortcut: "kiwi" },
+    { v: 1, type: "island.shortcut", shortcut: "kiwi" },
+    // O Kiwi na ilha (T2441): a forma, o campo, o erro e o pedido escrito.
+    { v: 1, id: "i3", type: "config.set", island: { kiwi: "cat" } },
+    { v: 1, id: "i4", type: "island.kiwi", open: true },
+    { v: 1, id: "i5", type: "island.kiwi", error: "O Kiwi está ocupado." },
+    { v: 1, type: "island.ask", text: "Quanto tempo o bolo fica no forno?" },
+  ];
+  for (const message of messages) {
+    const parsed = parseLine(encode(message).trim());
+    expect(parsed).toEqual(message);
+    expect("id" in message ? isCommand(parsed) : isEvent(parsed)).toBe(true);
+  }
+});
+
 test("default socket lives in Application Support", () => {
   expect(defaultSocketPath("/Users/x")).toBe("/Users/x/Library/Application Support/KiwiNotes/sidecar.sock");
 });
@@ -188,6 +206,9 @@ test("meeting IPC carries control and chunk metadata, never raw audio", () => {
     { v: 1, id: "m5", type: "meeting.pending" },
     { v: 1, id: "m6", type: "meeting.ack", session: "test", channel: "mine", finalThroughFrame: 64_000, contextFrames: 32_000 },
     { v: 1, type: "meeting.started", session: "test", sampleRate: 16000, output: "speaker" },
+    // A ilha (spec #1957): só o áudio do Mac, sem o mic.
+    { v: 1, id: "m7", type: "meeting.start", mine: false },
+    { v: 1, type: "meeting.started", session: "test", sampleRate: 16000, output: "speaker", mine: false },
     { v: 1, type: "meeting.stopped", session: "test", pendingChunks: 0 },
     { v: 1, type: "meeting.segment", session: "test", channel: "system", start: 1, end: 3, speaker: "Pessoa 1", text: "Olá.", final: true },
     { v: 1, type: "meeting.level", channel: "system", rms: 0.25 },

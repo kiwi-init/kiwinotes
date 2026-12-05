@@ -10,10 +10,11 @@ final class LiveTextSwitchTests: XCTestCase {
         s.session(sampleRate: 16_000, interval: LiveText.defaultInterval, window: LiveText.defaultWindow)
     }
 
-    func testOnByDefault() {
+    func testOffByDefault() {
+        // Harry #3093: off until the app's setting turns it on.
         let s = LiveTextSwitch(environment: [:])
-        XCTAssertTrue(s.isOn)
-        XCTAssertNotNil(session(s), "a dictation gets its live text")
+        XCTAssertFalse(s.isOn)
+        XCTAssertNil(session(s), "no live text, so no timer and no decode")
     }
 
     func testOffInSettingsMeansNoDecode() throws {
@@ -27,9 +28,12 @@ final class LiveTextSwitchTests: XCTestCase {
 
     func testAConfigWithoutTheFieldKeepsIt() throws {
         var s = LiveTextSwitch(environment: [:])
+        s.apply(try fields(#""liveText":true"#))
+        s.apply(try fields(#""cues":true"#))
+        XCTAssertTrue(s.isOn, "another config.set doesn't turn it back off")
         s.apply(try fields(#""liveText":false"#))
         s.apply(try fields(#""cues":true"#))
-        XCTAssertFalse(s.isOn, "another config.set doesn't turn it back on")
+        XCTAssertFalse(s.isOn, "nor back on")
     }
 
     func testTheEnvironmentStillForcesItOff() throws {
@@ -37,7 +41,11 @@ final class LiveTextSwitchTests: XCTestCase {
         s.apply(try fields(#""liveText":true"#))
         XCTAssertFalse(s.isOn, "the CPU tests turn it off whatever the setting says")
         XCTAssertNil(session(s))
-        XCTAssertTrue(LiveTextSwitch(environment: ["KIWI_LIVE_TEXT": "on"]).isOn)
+        // Any other value doesn't force anything: the setting decides (off by default, on once the app says so).
+        var other = LiveTextSwitch(environment: ["KIWI_LIVE_TEXT": "on"])
+        XCTAssertFalse(other.isOn)
+        other.apply(try fields(#""liveText":true"#))
+        XCTAssertTrue(other.isOn)
     }
 
     func testOnlyABooleanIsAccepted() throws {

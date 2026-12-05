@@ -36,7 +36,7 @@ const server = Bun.serve({
  */
 function fakeEngine(mode: "ok" | "old" | "failing") {
   const shortcuts = { dictation: "fn", cancel: "escape", pasteLast: "control+option+v", notes: "control+option+n", palette: "command+k", newNote: "command+n", dailyNote: "shift+command+d", meeting: "control+option+r", meetingPause: "control+option+m" };
-  let settings: Record<string, unknown> = { shortcuts, notesShortcut: shortcuts.notes, cues: true, liveText: true };
+  let settings: Record<string, unknown> = { shortcuts, notesShortcut: shortcuts.notes, cues: true, liveText: false };
   const calls: unknown[] = [];
   const listeners: ((s: unknown) => void)[] = [];
   const caps: Record<string, (args: any) => unknown> = {
@@ -284,16 +284,16 @@ await step("T5833: o som ao começar e terminar vem ligado, e desligar grava cue
   await page.waitForFunction(() => JSON.stringify((window as any).__calls.at(-1)) === '{"cues":false}');
 });
 
-await step("spec #71: mostrar o texto enquanto eu falo vem ligado, e desligar grava liveText: false", async () => {
+await step("spec #71: mostrar o texto enquanto eu falo vem desligado (harry #3093), e ligar grava liveText: true", async () => {
   await show(page, "Mostrar o texto enquanto eu falo");
   const liveRow = row(page, "Mostrar o texto enquanto eu falo");
   await liveRow.waitFor();
   if (shots) await liveRow.locator("xpath=..").screenshot({ path: join(shots, "07b-texto-ao-vivo.png") });
   const sw = liveRow.getByRole("switch");
-  if ((await sw.getAttribute("aria-checked")) !== "true") throw new Error("devia vir ligado");
+  if ((await sw.getAttribute("aria-checked")) !== "false") throw new Error("devia vir desligado");
   await sw.click();
-  await page.waitForFunction(() => JSON.stringify((window as any).__calls.at(-1)) === '{"liveText":false}');
-  if ((await sw.getAttribute("aria-checked")) !== "false") throw new Error("devia ficar desligado");
+  await page.waitForFunction(() => JSON.stringify((window as any).__calls.at(-1)) === '{"liveText":true}');
+  if ((await sw.getAttribute("aria-checked")) !== "true") throw new Error("devia ficar ligado");
 });
 
 await step("sem erro nem violação de CSP no caminho todo", async () => {

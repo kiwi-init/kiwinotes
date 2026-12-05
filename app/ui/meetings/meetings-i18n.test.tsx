@@ -48,6 +48,15 @@ describe("as Reuniões em inglês", () => {
     for (const text of ["Gravando", "Parar", "Voltar meu mic"]) expect(html).not.toContain(text);
   });
 
+  test("só o áudio do Mac: o card diz que o mic não grava e não oferece voltar o mic (revisão do T2439)", () => {
+    english();
+    const html = renderToStaticMarkup(
+      <LiveCard live={{ recording: true, session: "s2", app: null, since: new Date().toISOString(), minePaused: true, macAudioOnly: true }} />,
+    );
+    for (const text of ["only the Mac&#x27;s audio, without your mic", "Stop"]) expect(html).toContain(text);
+    for (const text of ["Turn my mic back on", "Pause my mic", "your mic is paused"]) expect(html).not.toContain(text);
+  });
+
   test("os textos montados por função seguem a língua, e o português continua o padrão", () => {
     const now = new Date("2026-11-07T10:00:00");
     expect(dayLabel("2026-11-07", now)).toBe("Hoje");

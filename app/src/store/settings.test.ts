@@ -6,7 +6,7 @@ import path from "node:path";
 
 import { DEFAULT_NOTES_SHORTCUT, DEFAULT_SHORTCUTS, NOTES_SHORTCUTS } from "../shared/shortcuts.ts";
 import { DEFAULT_APPEARANCE } from "../shared/appearance.ts";
-import { DEFAULT_AGENT_MEETING_SETTINGS, DEFAULT_AGENT_SETTINGS, DEFAULT_SETTINGS, MAX_EFFORT_MODELS, SettingsStore, effortOf, sanitizeAgentMeetingSettings, sanitizeSettings } from "./settings.ts";
+import { DEFAULT_AGENT_MEETING_SETTINGS, DEFAULT_AGENT_SETTINGS, DEFAULT_SETTINGS, MAX_EFFORT_MODELS, SettingsStore, effortOf, migrateSettings, sanitizeAgentMeetingSettings, sanitizeSettings } from "./settings.ts";
 
 import { DEFAULT_MEETING_SETTINGS } from "../shared/meetings.ts";
 import { tempDir } from "../../test/tmp.ts";
@@ -18,17 +18,17 @@ const notesOff = { shortcuts: { ...DEFAULT_SHORTCUTS, notes: null }, notesShortc
 
 test("sem arquivo, o padrão: ⌃⌥N abre a janela Notas (T1499)", async () => {
   fresh();
-  expect(await new SettingsStore(dir).load()).toEqual({ shortcuts: DEFAULT_SHORTCUTS, notesShortcut: "control+option+n", pinned: [], appearance: DEFAULT_APPEARANCE, templatesFolder: "Modelos", dailyFolder: "Diário", attachmentsFolder: "Anexos", ocr: true, semanticSearch: true, checkUpdates: true, startWithoutWindow: false, trayIcon: "waves" as const, language: "auto" as const, savedSearches: [], microphone: "auto", showExtensions: false, cues: true, liveText: true, preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, googleTtsVoice: "Aoede", meetings: DEFAULT_MEETING_SETTINGS, noteWidth: 760, kiwicat: { show: true, overlay: true, cor: "prisma-original" as const, posicao: "center" as const, tamanho: 1, voz: "pt-a" }, agent: DEFAULT_AGENT_SETTINGS, firstRun: "done" as const });
+  expect(await new SettingsStore(dir).load()).toEqual({ shortcuts: DEFAULT_SHORTCUTS, notesShortcut: "control+option+n", pinned: [], appearance: DEFAULT_APPEARANCE, templatesFolder: "Modelos", dailyFolder: "Diário", attachmentsFolder: "Anexos", ocr: true, semanticSearch: true, checkUpdates: true, startWithoutWindow: false, trayIcon: "waves" as const, language: "auto" as const, savedSearches: [], microphone: "auto", showExtensions: false, cues: true, liveText: false, island: { on: true, appearance: "black" as const, dictation: "wings" as const, kiwi: "grow" as const }, preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, googleTtsVoice: "Aoede", meetings: DEFAULT_MEETING_SETTINGS, noteWidth: 760, kiwicat: { show: true, overlay: true, cor: "prisma-original" as const, posicao: "center" as const, tamanho: 1, voz: "pt-a" }, agent: DEFAULT_AGENT_SETTINGS, firstRun: "done" as const });
   expect(DEFAULT_SETTINGS.notesShortcut).toBe(DEFAULT_NOTES_SHORTCUT);
 });
 
 test("grava só o que mudou, só para o usuário, e lê de volta; null (desligado) fica", async () => {
   fresh();
   const store = new SettingsStore(dir);
-  const off = { ...notesOff, pinned: [], appearance: DEFAULT_APPEARANCE, templatesFolder: "Modelos", dailyFolder: "Diário", attachmentsFolder: "Anexos", ocr: true, semanticSearch: true, checkUpdates: true, startWithoutWindow: false, trayIcon: "waves" as const, language: "auto" as const, savedSearches: [], microphone: "auto" as const, showExtensions: false, cues: true, liveText: true, preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, googleTtsVoice: "Aoede", meetings: DEFAULT_MEETING_SETTINGS, noteWidth: 760, kiwicat: { show: true, overlay: true, cor: "prisma-original" as const, posicao: "center" as const, tamanho: 1, voz: "pt-a" as const }, agent: DEFAULT_AGENT_SETTINGS, firstRun: "done" as const };
+  const off = { ...notesOff, pinned: [], appearance: DEFAULT_APPEARANCE, templatesFolder: "Modelos", dailyFolder: "Diário", attachmentsFolder: "Anexos", ocr: true, semanticSearch: true, checkUpdates: true, startWithoutWindow: false, trayIcon: "waves" as const, language: "auto" as const, savedSearches: [], microphone: "auto" as const, showExtensions: false, cues: true, liveText: false, island: { on: true, appearance: "black" as const, dictation: "wings" as const, kiwi: "grow" as const }, preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, googleTtsVoice: "Aoede", meetings: DEFAULT_MEETING_SETTINGS, noteWidth: 760, kiwicat: { show: true, overlay: true, cor: "prisma-original" as const, posicao: "center" as const, tamanho: 1, voz: "pt-a" as const }, agent: DEFAULT_AGENT_SETTINGS, firstRun: "done" as const };
   expect(await store.save({ notesShortcut: null })).toEqual(off);
   expect(await new SettingsStore(dir).load()).toEqual(off);
-  expect(JSON.parse(readFileSync(store.file, "utf8"))).toEqual({ version: 1, ...off });
+  expect(JSON.parse(readFileSync(store.file, "utf8"))).toEqual({ version: 2, ...off });
   expect(statSync(store.file).mode & 0o777).toBe(0o600);
   expect(await store.save({})).toEqual(off);
 });
@@ -38,7 +38,7 @@ test("editado à mão com um valor que não existe: volta ao padrão, sem quebra
   writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ version: 1, notesShortcut: "q" }));
   expect(await new SettingsStore(dir).load()).toEqual(DEFAULT_SETTINGS);
   expect(sanitizeSettings(null)).toEqual(DEFAULT_SETTINGS);
-  expect(sanitizeSettings({ notesShortcut: "option+command+n" })).toEqual({ shortcuts: { ...DEFAULT_SHORTCUTS, notes: "option+command+n" }, notesShortcut: "option+command+n", pinned: [], appearance: DEFAULT_APPEARANCE, templatesFolder: "Modelos", dailyFolder: "Diário", attachmentsFolder: "Anexos", ocr: true, semanticSearch: true, checkUpdates: true, startWithoutWindow: false, trayIcon: "waves" as const, language: "auto" as const, savedSearches: [], microphone: "auto", showExtensions: false, cues: true, liveText: true, preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, googleTtsVoice: "Aoede", meetings: DEFAULT_MEETING_SETTINGS, noteWidth: 760, kiwicat: { show: true, overlay: true, cor: "prisma-original" as const, posicao: "center" as const, tamanho: 1, voz: "pt-a" }, agent: DEFAULT_AGENT_SETTINGS, firstRun: "done" as const });
+  expect(sanitizeSettings({ notesShortcut: "option+command+n" })).toEqual({ shortcuts: { ...DEFAULT_SHORTCUTS, notes: "option+command+n" }, notesShortcut: "option+command+n", pinned: [], appearance: DEFAULT_APPEARANCE, templatesFolder: "Modelos", dailyFolder: "Diário", attachmentsFolder: "Anexos", ocr: true, semanticSearch: true, checkUpdates: true, startWithoutWindow: false, trayIcon: "waves" as const, language: "auto" as const, savedSearches: [], microphone: "auto", showExtensions: false, cues: true, liveText: false, island: { on: true, appearance: "black" as const, dictation: "wings" as const, kiwi: "grow" as const }, preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, googleTtsVoice: "Aoede", meetings: DEFAULT_MEETING_SETTINGS, noteWidth: 760, kiwicat: { show: true, overlay: true, cor: "prisma-original" as const, posicao: "center" as const, tamanho: 1, voz: "pt-a" }, agent: DEFAULT_AGENT_SETTINGS, firstRun: "done" as const });
 });
 
 test("a voz do Kiwi pelo ElevenLabs (spec #31616): um valor ruim volta ao padrão, e um bom fica", () => {
@@ -49,7 +49,7 @@ test("a voz do Kiwi pelo ElevenLabs (spec #31616): um valor ruim volta ao padrã
 test("a Aparência (T2503): um settings.json de antes dela abre no padrão, e um campo ruim volta sozinho", async () => {
   fresh();
   writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ version: 1, notesShortcut: null }));
-  expect(await new SettingsStore(dir).load()).toEqual({ ...notesOff, pinned: [], appearance: DEFAULT_APPEARANCE, templatesFolder: "Modelos", dailyFolder: "Diário", attachmentsFolder: "Anexos", ocr: true, semanticSearch: true, checkUpdates: true, startWithoutWindow: false, trayIcon: "waves" as const, language: "auto" as const, savedSearches: [], microphone: "auto", showExtensions: false, cues: true, liveText: true, preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, googleTtsVoice: "Aoede", meetings: DEFAULT_MEETING_SETTINGS, noteWidth: 760, kiwicat: { show: true, overlay: true, cor: "prisma-original" as const, posicao: "center" as const, tamanho: 1, voz: "pt-a" }, agent: DEFAULT_AGENT_SETTINGS, firstRun: "done" as const });
+  expect(await new SettingsStore(dir).load()).toEqual({ ...notesOff, pinned: [], appearance: DEFAULT_APPEARANCE, templatesFolder: "Modelos", dailyFolder: "Diário", attachmentsFolder: "Anexos", ocr: true, semanticSearch: true, checkUpdates: true, startWithoutWindow: false, trayIcon: "waves" as const, language: "auto" as const, savedSearches: [], microphone: "auto", showExtensions: false, cues: true, liveText: false, island: { on: true, appearance: "black" as const, dictation: "wings" as const, kiwi: "grow" as const }, preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, googleTtsVoice: "Aoede", meetings: DEFAULT_MEETING_SETTINGS, noteWidth: 760, kiwicat: { show: true, overlay: true, cor: "prisma-original" as const, posicao: "center" as const, tamanho: 1, voz: "pt-a" }, agent: DEFAULT_AGENT_SETTINGS, firstRun: "done" as const });
   const mixed = { mode: "light", lightTheme: "glacier-mint", darkTheme: 42, textSize: "huge", font: "lato", motion: "reduced" };
   expect(sanitizeSettings({ appearance: mixed }).appearance).toEqual({
     ...DEFAULT_APPEARANCE,
@@ -106,7 +106,8 @@ test("gravações ao mesmo tempo (T2503, revisão #2582): uma por vez, sem perde
     microphone: "auto",
     showExtensions: false,
     cues: true,
-    liveText: true,
+    liveText: false,
+    island: { on: true, appearance: "black" as const, dictation: "wings" as const, kiwi: "grow" as const },
     preciseDictation: false, catVoiceProvider: "local" as const, elevenLabsVoiceId: "XrExE9yKIg1WjnnlVkGX", elevenLabsModel: "eleven_v4_turbo" as const, googleTtsVoice: "Aoede",
     meetings: DEFAULT_MEETING_SETTINGS,
     noteWidth: 760,
@@ -262,11 +263,52 @@ test("os sons de início e de fim (T5833): ligados por padrão, e só um false d
   expect(sanitizeSettings({ cues: "não" }).cues).toBe(true);
 });
 
-test("o texto ao vivo na pílula (spec #71): ligado por padrão, e só um false desliga", () => {
-  expect(DEFAULT_SETTINGS.liveText).toBe(true);
-  expect(sanitizeSettings({}).liveText).toBe(true);
+test("o texto ao vivo (spec #71, harry #3093): desligado por padrão, e só um true liga", () => {
+  expect(DEFAULT_SETTINGS.liveText).toBe(false);
+  expect(sanitizeSettings({}).liveText).toBe(false);
+  expect(sanitizeSettings({ liveText: true }).liveText).toBe(true);
   expect(sanitizeSettings({ liveText: false }).liveText).toBe(false);
-  expect(sanitizeSettings({ liveText: "não" }).liveText).toBe(true);
+  expect(sanitizeSettings({ liveText: "sim" }).liveText).toBe(false);
+});
+
+test("a migração da versão 1 (T3098): o liveText do padrão de antes volta a desligado, e o resto fica igual", async () => {
+  fresh();
+  // Um settings.json da v2026.12.3: o objeto inteiro, com o `liveText: true` do padrão de antes, e outros ajustes mudados.
+  const v1 = { ...DEFAULT_SETTINGS, liveText: true, cues: false, ocr: false, noteWidth: 900, language: "en" as const, island: { ...DEFAULT_SETTINGS.island, dictation: "center" as const } };
+  writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ version: 1, ...v1 }));
+  const store = new SettingsStore(dir);
+  expect(await store.load()).toEqual({ ...v1, liveText: false });
+  // A próxima gravação já sai como a 2, e quem liga depois fica com ligado.
+  await store.save({ liveText: true });
+  expect(JSON.parse(readFileSync(store.file, "utf8"))).toMatchObject({ version: 2, liveText: true, cues: false, noteWidth: 900 });
+  expect((await new SettingsStore(dir).load()).liveText).toBe(true);
+  // Sem a versão (bem antigo), como a 1; quem tinha desligado continua desligado.
+  expect(migrateSettings({ liveText: true })).toEqual({ liveText: false });
+  expect(migrateSettings({ version: 1, liveText: false })).toEqual({ version: 1, liveText: false });
+  expect(migrateSettings({ version: 2, liveText: true })).toEqual({ version: 2, liveText: true });
+  expect(migrateSettings(undefined)).toBeUndefined();
+});
+
+test("o ditado na ilha (T2440): as asas de fábrica; as três formas guardam, e o resto vira o padrão", () => {
+  expect(DEFAULT_SETTINGS.island.dictation).toBe("wings");
+  for (const dictation of ["wings", "drop", "center"] as const) {
+    expect(sanitizeSettings({ island: { dictation } }).island).toEqual({ on: true, appearance: "black", dictation, kiwi: "grow" });
+  }
+  expect(sanitizeSettings({ island: { on: false, dictation: "bolha" } }).island).toEqual({ on: false, appearance: "black", dictation: "wings", kiwi: "grow" });
+  // Os Ajustes de antes do T2440 (sem o campo) abrem nas asas, sem perder o resto.
+  expect(sanitizeSettings({ island: { on: false, appearance: "glass" } }).island).toEqual({ on: false, appearance: "glass", dictation: "wings", kiwi: "grow" });
+});
+
+test("a ilha no notch (spec #1957): ligada de fábrica, preta, com o ditado nas asas e o Kiwi que cresce; o que não vale vira o padrão, campo a campo", () => {
+  const d = { on: true, appearance: "black", dictation: "wings", kiwi: "grow" } as const;
+  expect(DEFAULT_SETTINGS.island).toEqual(d);
+  expect(sanitizeSettings({}).island).toEqual(d);
+  expect(sanitizeSettings({ island: { on: false } }).island).toEqual({ ...d, on: false });
+  expect(sanitizeSettings({ island: { appearance: "glass" } }).island).toEqual({ ...d, appearance: "glass" });
+  // O Kiwi na ilha (T2441): a conversa que cresce ou o gato que sai de trás dela.
+  expect(sanitizeSettings({ island: { kiwi: "cat" } }).island).toEqual({ ...d, kiwi: "cat" });
+  expect(sanitizeSettings({ island: { on: "não", appearance: "rosa", kiwi: "cachorro" } }).island).toEqual(d);
+  expect(sanitizeSettings({ island: "off" }).island).toEqual(d);
 });
 
 // T7442: um settings.json que não é JSON (editado à mão, cortado por um disco cheio) não pode derrubar o app. O engine

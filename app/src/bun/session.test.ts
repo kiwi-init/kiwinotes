@@ -5,7 +5,7 @@ import path from "node:path";
 import { DictionaryStore } from "../store/dictionary.ts";
 import { SnippetStore } from "../store/snippets.ts";
 import { DEFAULT_SETTINGS, SettingsStore } from "../store/settings.ts";
-import { dictationConfig, helperLogLine, loadLists, shortcutsConfig } from "./session.ts";
+import { dictationConfig, helperLogLine, islandConfig, loadLists, Session, shortcutsConfig } from "./session.ts";
 import { tempDir } from "../../test/tmp.ts";
 
 let dir = "";
@@ -64,10 +64,41 @@ describe("shortcutsConfig (T5349)", () => {
   });
 });
 
+describe("islandConfig (spec #1957)", () => {
+  test("quem nunca mexeu nos Ajustes recebe a ilha ligada já na 1ª abertura (harry #2421)", async () => {
+    dir = tempDir("kiwi-session-");
+    // Sem settings.json: os de fábrica.
+    const first = await new SettingsStore(dir).load();
+    expect(islandConfig(first)).toEqual({ type: "config.set", island: { on: true, appearance: "black", dictation: "wings", kiwi: "grow" } });
+    // O que a sessão manda ao helper de fato, pelo mesmo caminho da abertura e de cada mudança nos Ajustes.
+    const sent: unknown[] = [];
+    const fake = { sidecar: { send: async (c: unknown) => (sent.push(c), { ok: true }) }, precise: { apply: () => {} } };
+    await Session.prototype.settingsChanged.call(fake as unknown as Session, first);
+    expect(sent).toContainEqual({ type: "config.set", island: { on: true, appearance: "black", dictation: "wings", kiwi: "grow" } });
+    // Num config.set só dele: um helper de antes da ilha que recusar o campo não leva junto os outros ajustes.
+    const island = sent.filter((c) => (c as { island?: unknown }).island !== undefined);
+    expect(island).toEqual([{ type: "config.set", island: { on: true, appearance: "black", dictation: "wings", kiwi: "grow" } }]);
+  });
+
+  test("a forma do ditado na ilha vai junto, no mesmo config.set (T2440)", async () => {
+    dir = tempDir("kiwi-session-");
+    await new SettingsStore(dir).save({ island: { on: true, appearance: "black", dictation: "center", kiwi: "grow" } });
+    expect(islandConfig(await new SettingsStore(dir).load())).toEqual({ type: "config.set", island: { on: true, appearance: "black", dictation: "center", kiwi: "grow" } });
+  });
+
+  test("desligada, de vidro e com o gato (T2441), salvas, vão assim", async () => {
+    dir = tempDir("kiwi-session-");
+    await new SettingsStore(dir).save({ island: { on: false, appearance: "glass", dictation: "wings", kiwi: "cat" } });
+    expect(islandConfig(await new SettingsStore(dir).load())).toEqual({ type: "config.set", island: { on: false, appearance: "glass", dictation: "wings", kiwi: "cat" } });
+  });
+});
+
 describe("dictationConfig (spec #71)", () => {
   test("o texto ao vivo vai ao helper no config.set, ligado por padrão; desligado e salvo, vai false", async () => {
     dir = tempDir("kiwi-session-");
-    expect(dictationConfig(DEFAULT_SETTINGS)).toMatchObject({ type: "config.set", cues: true, liveText: true });
+    expect(dictationConfig(DEFAULT_SETTINGS)).toMatchObject({ type: "config.set", cues: true, liveText: false });
+    await new SettingsStore(dir).save({ liveText: true });
+    expect(dictationConfig(await new SettingsStore(dir).load())).toMatchObject({ liveText: true });
     await new SettingsStore(dir).save({ liveText: false });
     const config = dictationConfig(await new SettingsStore(dir).load());
     expect(config).toMatchObject({ liveText: false, cues: true, meetingSuggest: DEFAULT_SETTINGS.meetings.suggest });

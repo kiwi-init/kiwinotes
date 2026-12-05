@@ -56,6 +56,7 @@ export const SETTINGS_BLOCKS = [
   "appearance",
   "appearanceText",
   "trayIcon",
+  "island",
   "shortcuts:Ditado",
   "transcription",
   "dictionary",
@@ -108,6 +109,8 @@ export const TOPIC_TABS: Record<SettingsTopic, readonly TopicTab[]> = {
     tab("text", "settings.tab.text", ["appearanceText"]),
     // O ícone da barra de menus (spec #37008, T37021).
     tab("menubar", "settings.tab.menuBar", ["trayIcon"]),
+    // A ilha no notch (spec #1957): ligada, a aparência, e as escolhas do ditado e do Kiwi nela (partes B e C).
+    tab("island", "settings.tab.island", ["island"]),
   ],
   // O microfone e o atalho Fn ficam nos Atalhos; o som, na Transcrição.
   dictation: [

@@ -33,7 +33,9 @@ export interface MeetingNote {
 /** A gravação agora, pelos eventos do helper (`meeting.started`/`stopped`/`minePaused`). */
 export type MeetingLive =
   | { recording: false }
-  | { recording: true; session: string; app: string | null; since: string; minePaused: boolean; warning?: string };
+  // `macAudioOnly` (a ilha, spec #1957, T2439): só o áudio do Mac. O mic fica fechado até o fim, e o card não oferece
+  // "Voltar meu mic" (o helper recusa o `meeting.resumeMine` nela).
+  | { recording: true; session: string; app: string | null; since: string; minePaused: boolean; macAudioOnly?: true; warning?: string };
 
 export const NOT_RECORDING: MeetingLive = { recording: false };
 
@@ -249,13 +251,14 @@ export function nextLive(live: MeetingLive, event: { type: string; [k: string]: 
         session: typeof event.session === "string" ? event.session : "",
         app: typeof event.app === "string" && event.app ? event.app : null,
         since: now.toISOString(),
-        minePaused: false,
+        minePaused: event.mine === false,
+        ...(event.mine === false ? { macAudioOnly: true as const } : {}),
       };
     case "meeting.warning":
       // R3: o canal sistema só trouxe zeros (a permissão de áudio do sistema, #5030).
       return live.recording && event.session === live.session && typeof event.warning === "string" ? { ...live, warning: event.warning } : live;
     case "meeting.minePaused":
-      return live.recording ? { ...live, minePaused: event.paused === true } : live;
+      return live.recording ? { ...live, minePaused: live.macAudioOnly === true || event.paused === true } : live;
     case "meeting.stopped":
       return live.recording && (typeof event.session !== "string" || event.session === live.session) ? NOT_RECORDING : live;
     default:

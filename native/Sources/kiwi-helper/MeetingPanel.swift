@@ -25,6 +25,10 @@ final class MeetingPanel {
     private var shown: MeetingDetector.Panel = .hidden
     /// The dictation pill is on screen: the meeting panel waits.
     private var dictating = false
+    /// A ilha está ligada (spec #1957, T2439): a gravação fica nela, e o painel só mostra as perguntas.
+    var recordingInIsland = false {
+        didSet { if oldValue != recordingInIsland { update() } }
+    }
     private var clock: Timer?
     private var orderOutWork: DispatchWorkItem?
     private var mouseTimer: Timer?
@@ -69,10 +73,12 @@ final class MeetingPanel {
     }
 
     private func update() {
-        let visible = shown != .hidden && !dictating
+        var visible = shown != .hidden && !dictating
+        if recordingInIsland, case .recording = shown { visible = false }
         if shown != .hidden { state.panel = shown }
         tickClock()
-        if case .recording = shown {
+        // O relógio da pílula só com ela à vista (com a ilha, o tempo anda na ilha).
+        if case .recording = shown, visible {
             if clock == nil {
                 let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.tickClock() }
                 RunLoop.main.add(timer, forMode: .common)

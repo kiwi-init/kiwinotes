@@ -416,7 +416,15 @@ export type { NoteModel };
 //   `opened.close {id}` tira uma linha. O avulso abre nas Notas pelo caminho `//avulso/<id>/<nome>.md`, lido e salvo
 //   só pelo `opened.get` e o `opened.save` (no lugar, com a mesma conferência de versão da nota); nenhuma `notes.*` o
 //   aceita, e o leitor do agente não tem as `opened.*`. Só acréscimo.
-export const UI_CONTRACT_VERSION = "1.127.0";
+// 1.128.0 (T2439, spec #1957): a ilha do Kiwi no notch. A `island {on, appearance}` nas settings (ligada e preta de
+//   fábrica; `appearance` é `black` ou `glass`), e o `settings.set {island}` muda cada campo sozinho. O helper recebe no
+//   `config.set {island}`; o atalho Kiwi da ilha abre a Início. Só acréscimo.
+// 1.129.0 (T2440, spec #1957): o ditado na ilha, nas três formas (harry #2413). O `island.dictation` nas settings (`wings`,
+//   `drop` ou `center`; `wings` de fábrica), e o `settings.set {island: {dictation}}`. Só acréscimo.
+// 1.130.0 (T2441, spec #1957): o Kiwi na ilha. A `island.kiwi` nas settings, `grow` (de fábrica: a conversa cresce dentro
+//   da ilha) ou `cat` (o gato sai de trás dela), e o `settings.set {island: {kiwi}}`. Com o agente ligado, o atalho Kiwi
+//   da ilha abre o campo nela, em vez da Início. Só acréscimo.
+export const UI_CONTRACT_VERSION = "1.130.0";
 
 /** A voz do Kiwi pelo ElevenLabs nos Ajustes (T31628): só se há chave, nunca ela. */
 export interface ElevenLabsStatus {
@@ -474,11 +482,13 @@ export interface UiCapabilities {
   "settings.get": { args: Record<string, never>; result: AppSettings };
   /** Muda só os campos dados e devolve tudo. Um valor que não existe dá E_INVALID, sem mudar nada. */
   "settings.set": {
-    args: Partial<Omit<AppSettings, "meetings" | "shortcuts" | "kiwicat">> & {
+    args: Partial<Omit<AppSettings, "meetings" | "shortcuts" | "kiwicat" | "island">> & {
       meetings?: Partial<MeetingSettings>;
       shortcuts?: Partial<Shortcuts>;
       /** O que não vem fica como está (spec #9810): o gato do canto e o do overlay mudam cada um sozinho. */
       kiwicat?: Partial<AppSettings["kiwicat"]>;
+      /** A ilha no notch (1.128.0, spec #1957): `on` e `appearance`, cada um sozinho; o que não vem fica como está. */
+      island?: Partial<AppSettings["island"]>;
     };
     result: AppSettings;
   };

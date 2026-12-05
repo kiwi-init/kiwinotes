@@ -185,6 +185,12 @@ export class CatOverlay {
    * Control, como uma rotina, não entra). Cada um sai no `done` ou no `error` dele.
    */
   private readonly voiceRequests = new Set<string>();
+  /**
+   * O pedido escrito no campo da ilha (spec #1957, T2441): a pessoa olha para a ilha, então ele aparece (na ilha, que o
+   * helper põe no lugar da janela do gato) mesmo com o hub à vista. `islandNext` marca o próximo `started`.
+   */
+  private islandNext = false;
+  private islandTurn: string | null = null;
   /** O pedido em andamento: tudo o que o agente disse, e até onde antes da última ferramenta. */
   private turnId: string | null = null;
   private said = "";
@@ -225,6 +231,23 @@ export class CatOverlay {
     return this.overlayShown;
   }
 
+  /** O agente e o "Mostrar o Kiwi por cima dos outros apps" ligados: o Kiwi da ilha pode responder. */
+  get on(): boolean {
+    return this.enabled;
+  }
+
+  /**
+   * O próximo pedido vem do campo da ilha (T2441), ou não vem mais (`false`: o pedido falhou antes de começar). Ele
+   * termina com o balão, como o da fala, e aparece mesmo com o hub à vista.
+   */
+  fromIsland(next = true): void {
+    this.islandNext = next;
+  }
+
+  private get islandShowing(): boolean {
+    return this.islandTurn !== null && this.islandTurn === this.turnId;
+  }
+
   /**
    * O agente ligado e o interruptor "Mostrar o Kiwi Cat por cima dos outros apps". Ligado, o helper carrega a página
    * (pronta e pausada, para a entrada ser rápida); desligado, solta a página e o desenho.
@@ -249,6 +272,8 @@ export class CatOverlay {
     if (inView === this.hubInView) return;
     this.hubInView = inView;
     if (!this.enabled) return;
+    // O pedido da ilha fica na ilha: o hub que aparece não o leva para o canto.
+    if (inView && this.islandShowing && this.phase !== "corner") return;
     if (inView) {
       // A pessoa voltou ao Kiwi: o gato do canto assume, no mesmo estado, sem fade nem a saída do roteiro.
       if (this.phase === "shown") {
@@ -275,6 +300,10 @@ export class CatOverlay {
   }
 
   private react(e: AgentTurnEvent): void {
+    if (e.type === "started") {
+      this.islandTurn = this.islandNext ? e.id : null;
+      this.islandNext = false;
+    }
     const voice = this.voiceRequests.has(e.id);
     if (e.type === "done" || e.type === "error") this.voiceRequests.delete(e.id);
     const before = this.activity.state;
@@ -288,7 +317,7 @@ export class CatOverlay {
     if (e.type === "speech") return this.spoke(voice);
     if (e.type === "started" && state === "acordou") {
       this.cancelTimer();
-      if (this.hubInView) {
+      if (this.hubInView && this.islandTurn !== e.id) {
         this.phase = "corner";
         return;
       }

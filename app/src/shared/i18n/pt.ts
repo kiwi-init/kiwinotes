@@ -43,6 +43,7 @@ const ptBase = {
   "settings.tab.theme": "Tema",
   "settings.tab.text": "Texto",
   "settings.tab.menuBar": "Barra de menus",
+  "settings.tab.island": "Ilha",
   "settings.tab.requests": "Pedidos",
   "settings.tab.data": "Dados",
   "settings.tab.version": "Versão",
