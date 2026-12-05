@@ -482,7 +482,7 @@ struct GlassOverlayView: View {
             VStack(spacing: 8) {
                 Spacer(minLength: 0)
                 if state.visible, let live = state.live, state.phase == .listening {
-                    GlassLiveCaption(text: live, motion: LiquidMotion.anim(LiquidMotion.crescer, reduceMotion: still))
+                    GlassLiveCaption(text: live)
                         .glassEffectID("live", in: glass)
                         // `materialize`: the glass itself fades in and out with the text. With `identity` only the text
                         // faded, and the glass came and went in one frame (T3020, rodada 1).
@@ -621,13 +621,6 @@ struct GlassOverlayView: View {
 @available(macOS 26, *)
 struct GlassLiveCaption: View {
     let text: String
-    /// How the glass follows a longer text: the `crescer` spring, or the short ease with "Reduce motion". A size that
-    /// only follows the text changes in one frame (T3020, rodada 1).
-    var motion: Animation = LiquidMotion.crescer
-    @State private var width: CGFloat?
-
-    private static let inset: CGFloat = 14
-    private static let widest = Overlay.panelSize.width - 24 - 2 * inset
 
     var body: some View {
         Text(text)
@@ -635,18 +628,11 @@ struct GlassLiveCaption: View {
             .foregroundStyle(.primary)
             .lineLimit(1)
             .truncationMode(.head)
-            .frame(maxWidth: Self.widest, alignment: .trailing)
-            .fixedSize()
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { new in
-                if width == nil { width = new } else if new != width { withAnimation(motion) { width = new } }
-            }
-            // The words come in at once; only the glass grows with the spring (the approved proposal, T1964).
-            .animation(nil, value: text)
-            .frame(width: width, alignment: .trailing)
-            .padding(.horizontal, Self.inset)
+            .padding(.horizontal, 14)
             .padding(.vertical, 7)
-            .clipShape(Capsule(style: .continuous))
             .glassEffect(.regular, in: Capsule(style: .continuous))
+            .frame(maxWidth: Overlay.panelSize.width - 24)
+            .animation(nil, value: text)
             .accessibilityAddTraits(.updatesFrequently)
     }
 }
