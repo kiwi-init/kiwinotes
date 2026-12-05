@@ -1,6 +1,6 @@
-// A CPU do vidro (spec #33, T1298): a pílula e o balão do gato com o vidro e sem ele (`KIWI_GLASS=off`), parados e
-// animando, pelo `kiwi-helper --glass-probe --cpu` (as superfícies de verdade fora de todas as telas, sem mic, sem
-// atalho, nada na tela de ninguém). As rodadas alternam com e sem vidro, para a deriva da máquina cair nos dois, e as
+// A CPU do vidro (spec #33, T1298): a pílula, a reunião e o cartão do dicionário (T3021) e o balão do gato, com o
+// vidro e sem ele (`KIWI_GLASS=off`), parados e animando, pelo `kiwi-helper --glass-probe --cpu` (as superfícies de
+// verdade fora de todas as telas, sem mic, sem atalho, nada na tela de ninguém). As rodadas alternam com e sem vidro, para a deriva da máquina cair nos dois, e as
 // metas julgam a mediana (como o perf-check, #548):
 //
 // Os tetos são o custo medido do vidro com folga para o ruído da máquina (lead #1535, T1298): o que passar deles é
@@ -53,6 +53,13 @@ const SCENES: [string, number][] = [
   ["pilula-ouvindo", 10],
   ["pilula-texto-ao-vivo", 10],
   ["pilula-processando", 6],
+  ["reuniao-parada", 2], // T3021: a peça única de vidro gravando, o relógio a cada segundo; medido +0,3
+  ["cartao-parado", 2], // T3021: medido +0,0
+  // T3021: trocando de forma sem parar (o convite e a pílula, a oferta e o pedido, a cada 0,6 s), a moldura do vidro e o
+  // recorte do conteúdo mudam de tamanho a cada quadro da mola, como no "Ver mais" do balão. Medido +29,0 e +24,5
+  // (mediana de 3, release). Na reunião de verdade, isso dura ~0,5 s por troca, umas poucas vezes por reunião.
+  ["reuniao-trocando", 35],
+  ["cartao-trocando", 35],
   ["balao-parado", 1.5],
   ["balao-ver-mais", 25], // medido +15 a +19 em 4 rodadas (T1298): o lado com vidro varia 25–28 %
 ];

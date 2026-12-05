@@ -71,6 +71,15 @@ final class CatBubbleGlassTests: XCTestCase {
     // MARK: - the shape, page → window
 
     /// `TAIL_TIP` in `bubbleTail.ts`: 7.5 in from the shell corner, 17.5 out, mirrored per corner.
+    /// No outline in the Kiwi's color (T3020): even with the page's color, only an error is stroked.
+    func testOnlyTheErrorHasAnOutline() {
+        let kiwi = CatBubbleGlass.parse(["x": 0, "y": 0, "w": 300, "h": 120, "outline": "#f472b6"])
+        XCTAssertEqual(kiwi?.outline, 0xF472B6)
+        XCTAssertEqual(kiwi?.strokesOutline, false)
+        let error = CatBubbleGlass.parse(["x": 0, "y": 0, "w": 300, "h": 120, "outline": "#f472b6", "error": true])
+        XCTAssertEqual(error?.strokesOutline, true)
+    }
+
     func testTipInEachCorner() {
         let tips: [CatBubbleGlass.Tail: CGPoint] = [
             .bottomRight: CGPoint(x: shell.maxX - 7.5, y: shell.maxY + 17.5),
@@ -103,6 +112,60 @@ final class CatBubbleGlassTests: XCTestCase {
             } else {
                 XCTAssertEqual(bounds.minY, glass.tip.y, accuracy: 0.5, "\(tail)")
                 XCTAssertEqual(bounds.maxY, shell.maxY, accuracy: 0.5, "\(tail)")
+            }
+        }
+    }
+
+    /// The arrow (T3020, harry #3001): straight sides. Just outside the middle of each side is outside the glass, just
+    /// inside is in it. A curved side (the drop of before) bows out and takes the point outside.
+    func testTheTailIsAnArrowWithStraightSides() {
+        for tail in CatBubbleGlass.Tail.allCases {
+            let glass = CatBubbleGlass(rect: CGRect(x: 40, y: 60, width: 280, height: 103), tail: tail)
+            let path = glass.path
+            let base = [glass.tailPoint(3, 1), glass.tailPoint(19, 1)], tip = glass.tip
+            for b in base {
+                let mid = CGPoint(x: (b.x + tip.x) / 2, y: (b.y + tip.y) / 2)
+                // The normal of the side, toward the other base point (inside) and away from it (outside).
+                let other = b == base[0] ? base[1] : base[0]
+                var n = CGVector(dx: -(tip.y - b.y), dy: tip.x - b.x)
+                let len = (n.dx * n.dx + n.dy * n.dy).squareRoot()
+                n = CGVector(dx: n.dx / len, dy: n.dy / len)
+                if (other.x - mid.x) * n.dx + (other.y - mid.y) * n.dy < 0 { n = CGVector(dx: -n.dx, dy: -n.dy) }
+                XCTAssertTrue(path.contains(CGPoint(x: mid.x + n.dx * 1.2, y: mid.y + n.dy * 1.2)), "\(tail) inside")
+                XCTAssertFalse(path.contains(CGPoint(x: mid.x - n.dx * 1.2, y: mid.y - n.dy * 1.2)), "\(tail) outside")
+            }
+        }
+    }
+
+    /// The glass comes out of the cat (T3020): a drop at the tip, then the shell grows to the bubble, the arrow with it.
+    func testTheGlassGrowsFromADropAtTheTipToTheBubble() {
+        for tail in CatBubbleGlass.Tail.allCases {
+            let glass = CatBubbleGlass(rect: CGRect(x: 40, y: 60, width: 280, height: 103), tail: tail)
+            let start = glass.morph(0).boundingBoxOfPath
+            XCTAssertEqual(start.width, CatBubbleGlass.drop, accuracy: 0.5, "\(tail)")
+            XCTAssertEqual(start.midX, glass.tip.x, accuracy: 0.5, "\(tail)")
+            XCTAssertEqual(start.midY, glass.tip.y, accuracy: 0.5, "\(tail)")
+            // Halfway: bigger than the drop, smaller than the bubble, and no arrow yet.
+            let half = glass.morph(0.5).boundingBoxOfPath
+            XCTAssertTrue(half.width > start.width && half.width < glass.rect.width, "\(tail)")
+            // Halfway the glass is the shell alone: nothing sticks out of it.
+            let shell = glass.morphShell(0.5)
+            XCTAssertEqual(half.minX, shell.minX, accuracy: 0.5, "\(tail): the arrow comes in the second half")
+            XCTAssertEqual(half.maxX, shell.maxX, accuracy: 0.5, "\(tail)")
+            XCTAssertEqual(half.minY, shell.minY, accuracy: 0.5, "\(tail)")
+            XCTAssertEqual(half.maxY, shell.maxY, accuracy: 0.5, "\(tail)")
+            // At three quarters the arrow already sticks out of the shell, toward the cat.
+            let q = glass.morph(0.75).boundingBoxOfPath, qs = glass.morphShell(0.75)
+            XCTAssertTrue(q.height > qs.height + 3 || q.width > qs.width + 3, "\(tail): the arrow grows with the shell")
+            // The end is the bubble, arrow and all.
+            XCTAssertEqual(glass.morph(1), glass.path, "\(tail)")
+            XCTAssertTrue(glass.morph(0.999).contains(glass.tailPoint(24, 14)), "\(tail)")
+            // It grows the whole way.
+            var last: CGFloat = 0
+            for k in 0...10 {
+                let area = glass.morph(CGFloat(k) / 10).boundingBoxOfPath
+                XCTAssertGreaterThanOrEqual(area.width * area.height, last, "\(tail) at \(k)")
+                last = area.width * area.height
             }
         }
     }

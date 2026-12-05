@@ -96,20 +96,68 @@ public struct CatBubbleGlass: Equatable, Sendable {
     /// The tip of the tail (`TAIL_TIP`: 7.5 in from the corner, 17.5 out).
     public var tip: CGPoint { tailPoint(28.5, 19.5) }
 
-    /// The shell and the tail together, one shape (the glass is one piece). The tail is the SVG's fill, widened by
-    /// the line (the page draws it 2 px wide) and pushed into the shell so the union has no seam.
+    /// The shell and the tail together, one shape (the glass is one piece). The tail is the SVG's arrow (T3020, harry
+    /// #3001): straight sides from the base on the bottom edge (3 to 19 in the SVG) to a sharp tip, pushed into the shell
+    /// so the union has no seam.
     public var path: CGPath {
         let body = CGPath(roundedRect: rect, cornerWidth: min(Self.radius, rect.height / 2, rect.width / 2),
                           cornerHeight: min(Self.radius, rect.height / 2, rect.width / 2), transform: nil)
-        let tailPath = CGMutablePath()
-        tailPath.move(to: tailPoint(3, -8))
-        tailPath.addLine(to: tailPoint(3, 1))
-        tailPath.addQuadCurve(to: tailPoint(28.5, 19.5), control: tailPoint(11.5, 12.5))
-        tailPath.addQuadCurve(to: tailPoint(19, 1), control: tailPoint(22.5, 10))
-        tailPath.addLine(to: tailPoint(19, -8))
-        tailPath.closeSubpath()
-        return body.union(tailPath)
+        return body.union(tailPath(scale: 1))
     }
+
+    /// The arrow alone, `scale` times its size around the middle of its base (1: as drawn; 0: nothing).
+    func tailPath(scale: CGFloat) -> CGPath {
+        let a = tailPoint(3, 1), b = tailPoint(19, 1)
+        let mid = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            let q = tailPoint(x, y)
+            return CGPoint(x: mid.x + (q.x - mid.x) * scale, y: mid.y + (q.y - mid.y) * scale)
+        }
+        let t = CGMutablePath()
+        t.move(to: p(3, -8))
+        t.addLine(to: p(3, 1))
+        t.addLine(to: p(28.5, 19.5))
+        t.addLine(to: p(19, 1))
+        t.addLine(to: p(19, -8))
+        t.closeSubpath()
+        return t
+    }
+
+    /// The drop the glass comes out of and goes back into (spec #1942, T3020): a circle this wide, at the tail's tip,
+    /// against the cat.
+    public static let drop: CGFloat = 22
+
+    /**
+     The glass on its way out of the cat and back (spec #1942, the approved proposal of T1964; T3020): `p` 0 is the drop
+     at the tail's tip, 1 is the bubble (`path`, exactly). In between, the shell's frame and radius go from the drop to
+     the bubble, and the arrow grows from its base in the second half, so it comes and goes with the shell. A spring's
+     bounce takes `p` a little past 1, and the shell a little past its size.
+     */
+    /// The shell alone at `p` of the way (0: the drop at the tip; 1: `rect`).
+    public func morphShell(_ p: CGFloat) -> CGRect {
+        let d = Self.drop, c = tip
+        func lerp(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * p }
+        return CGRect(x: lerp(c.x - d / 2, rect.minX), y: lerp(c.y - d / 2, rect.minY),
+                      width: max(1, lerp(d, rect.width)), height: max(1, lerp(d, rect.height)))
+    }
+
+    public func morph(_ p: CGFloat) -> CGPath {
+        if abs(p - 1) < 0.001 { return path }
+        let d = Self.drop
+        func lerp(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * p }
+        let r = morphShell(p)
+        let radius = max(0, min(lerp(d / 2, Self.radius), r.width / 2, r.height / 2))
+        let body = CGPath(roundedRect: r, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        let grow = min(1.2, max(0, (p - 0.5) / 0.5))
+        guard grow > 0.01 else { return body }
+        var shell = self
+        shell.rect = r
+        return body.union(shell.tailPath(scale: grow))
+    }
+
+    /// The outline drawn on the glass (spec #1942, harry #1952, T3020): none in the Kiwi's color, which didn't go with
+    /// the glass. Only an error keeps a red outline, because a red tint hardly shows on the glass (T140).
+    public var strokesOutline: Bool { error }
 
     /// Everything the glass covers: the shell and the tail.
     public var bounds: CGRect { path.boundingBoxOfPath }

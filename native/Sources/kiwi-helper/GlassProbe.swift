@@ -17,6 +17,13 @@ import SwiftUI
 /// Sem o vidro, a superfície é a de hoje: nada passa do 0,94 da pílula de hoje. O balão também confere que a página
 /// saiu do vidro (`data-glass`) e que o vidro nativo sumiu. Uma linha JSON no fim; sai com 1 se algo falhar.
 ///
+/// `--opens <n>` (T1965): a 1ª abertura do balão, `n` vezes, cada uma do zero (um `CatOverlay` novo, a página de
+/// verdade), sem forçar o vidro: como no app, que carrega a página e só depois a mostra. Enquanto ela carrega, a língua e
+/// a cor mudam. Cada abertura tem de sair com a página e o vidro nativo no vidro, e com a língua e a cor novas. A falha é intermitente (o `set({glass})` antes de a página existir), por isso várias.
+///
+/// `--film reuniao|cartao [--film-reduce-motion]` (T3021): a cena do vidro líquido quadro a quadro, nos três fundos
+/// (`GlassFilm`). Sai com 1 se uma janela escapa para alguma tela.
+///
 /// `--cpu <s>`: a CPU do helper (o processo todo) e a da página do gato (o `WebContent` dela), com o vidro da regra de
 /// agora (`KIWI_GLASS=off` desliga): cada cena por `s` segundos. Quem roda repete e tira a mediana.
 @MainActor
@@ -26,6 +33,10 @@ enum GlassProbe {
         var page: String?
         var shots = false
         var cpu: Double = 0
+        var opens = 0
+        /// `--film` (T3021): a cena filmada quadro a quadro (`GlassFilm`), e `--film-reduce-motion` com o "Reduzir movimento".
+        var film: GlassFilm.Scene?
+        var reduceMotion = false
     }
 
     static func run(_ o: Options) async -> Int32 {
@@ -41,6 +52,26 @@ enum GlassProbe {
                 var rows: [[String: Any]] = []
                 ok = await shots(o, out, &rows) && ok
                 result["shots"] = rows
+            }
+        }
+        if o.opens > 0 {
+            if !KiwiGlass.on {
+                result["opens"] = "pulado: o vidro já está desligado neste Mac (macOS < 26, Reduzir transparência ou KIWI_GLASS=off)" // i18n-ok: sondagem fora da tela (spec #33), texto inventado que a pessoa nunca vê
+                ok = false
+            } else {
+                let (rows, passed) = await opens(o)
+                result["opens"] = rows
+                ok = passed && ok
+            }
+        }
+        if let scene = o.film {
+            if !KiwiGlass.on {
+                result["film"] = "pulado: o vidro já está desligado neste Mac (macOS < 26, Reduzir transparência ou KIWI_GLASS=off)" // i18n-ok: sondagem fora da tela (spec #33), texto inventado que a pessoa nunca vê
+                ok = false
+            } else {
+                let film = await GlassFilm.run(scene, reduceMotion: o.reduceMotion, page: o.page, into: out)
+                result["film"] = film
+                ok = (film["ok"] as? Bool ?? false) && ok
             }
         }
         if o.cpu > 0 { result["cpu"] = await cpu(o) }
@@ -81,6 +112,42 @@ enum GlassProbe {
             await notice(nil)
         }
         return ok
+    }
+
+    /// A paleta que o `--opens` troca durante o carregamento: nem a padrão nem a da URL.
+    static let loadingColor = "ambar-solar"
+
+    /// `--opens`: cada abertura do zero, alternando o tema; uma linha por abertura.
+    private static func opens(_ o: Options) async -> (rows: [[String: Any]], ok: Bool) {
+        var rows: [[String: Any]] = []
+        var ok = true
+        for i in 0..<o.opens {
+            let dark = i % 2 == 1
+            // A cor e a língua mudam enquanto a página carrega, como quando a pessoa troca nos Ajustes: a URL leva as de
+            // antes, e só o que o helper manda quando a página fica pronta as corrige (T1965).
+            let before = HelperLocale.code
+            let lang = before == "en" ? "pt" : "en"
+            let stage = await Stage.open(page: o.page, dark: dark, only: ["balao"]) { overlay in
+                HelperLocale.set(lang)
+                _ = overlay.color(Self.loadingColor)
+            }
+            var row: [String: Any] = ["abertura": i + 1, "tema": dark ? "escuro" : "claro"]
+            if let cat = stage.cat {
+                row.merge(await cat.surface.checks(true) ?? ["ok": false]) { a, _ in a }
+                let page = (try? await cat.overlay.evaluate("return [window.kiwiOverlayStats.lang, window.kiwiOverlayStats.cor]")) as? [String]
+                row["lingua"] = page?.first ?? NSNull()
+                row["cor"] = page?.last ?? NSNull()
+                if page != [lang, Self.loadingColor] { row["ok"] = false }
+            } else {
+                row["ok"] = false
+                row["erro"] = "a página do gato não ficou pronta" // i18n-ok: sondagem fora da tela (spec #33), texto inventado que a pessoa nunca vê
+            }
+            if row["ok"] as? Bool != true { ok = false }
+            rows.append(row)
+            stage.close()
+            HelperLocale.set(before)
+        }
+        return (rows, ok)
     }
 
     /// A regra injetada (ou a do Mac, com `nil`) e o aviso de verdade do `NSWorkspace`, como quando a pessoa mexe no
@@ -197,6 +264,54 @@ enum GlassProbe {
         pill.state.phase = .hidden
         stage.close()
 
+        // A reunião (T3021): gravando, parada (o relógio a cada segundo), e trocando sem parar entre o convite e a pílula
+        // (a mola da moldura da peça única a cada troca, ~0,5 s cada).
+        let meetingStage = await Stage.open(page: nil, dark: false, only: ["reuniao"])
+        meetingStage.surfaces.forEach { $0.backdrop(.foto) }
+        if let meeting = meetingStage.meeting {
+            let app = MeetingApp(bundleId: "com.exemplo.reuniao", name: "Reunião") // i18n-ok: sondagem fora da tela (spec #33), texto inventado que a pessoa nunca vê
+            var seconds = 0
+            let clock = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+                MainActor.assumeIsolated {
+                    seconds += 1
+                    meeting.elapsed = MeetingText.elapsed(Double(725 + seconds))
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(800))
+            result["reuniao-parada"] = await measure(nil)
+            var suggest = false
+            let swap = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: true) { _ in
+                MainActor.assumeIsolated {
+                    suggest.toggle()
+                    meeting.panel = suggest ? .suggest(app) : .recording(app: app, since: 0, minePaused: false)
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+            result["reuniao-trocando"] = await measure(nil)
+            swap.invalidate()
+            clock.invalidate()
+        }
+        meetingStage.close()
+
+        // O cartão do dicionário (T3021): parado, e trocando sem parar entre a oferta e o pedido do Serviço (a mola da
+        // moldura, que muda de altura).
+        let learnStage = await Stage.open(page: nil, dark: false, only: ["dicionario"])
+        learnStage.surfaces.forEach { $0.backdrop(.foto) }
+        if let learn = learnStage.learn {
+            try? await Task.sleep(for: .milliseconds(800))
+            result["cartao-parado"] = await measure(nil)
+            let swap = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: true) { _ in
+                MainActor.assumeIsolated {
+                    learn.ask = learn.ask == nil ? LearnAsk(word: "Cilo", prefill: "SILO") : nil
+                    learn.text = "SILO"
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+            result["cartao-trocando"] = await measure(nil)
+            swap.invalidate()
+        }
+        learnStage.close()
+
         // O balão: aberto e parado, e o "Ver mais" indo e voltando (a mola da altura, com a forma por quadro).
         let catStage = await Stage.open(page: o.page, dark: false, only: ["balao"])
         defer { catStage.close() }
@@ -309,9 +424,11 @@ extension GlassProbe.Backdrop {
 final class Stage {
     var surfaces: [ProbeSurface] = []
     var pill: (state: OverlayViewState, window: NSWindow)?
+    var meeting: MeetingViewState?
+    var learn: LearnViewState?
     var cat: (overlay: CatOverlay, surface: ProbeSurface)?
 
-    static func open(page: String?, dark: Bool, only: Set<String>? = nil) async -> Stage {
+    static func open(page: String?, dark: Bool, only: Set<String>? = nil, whileLoading: ((CatOverlay) -> Void)? = nil) async -> Stage {
         let want = { (name: String) in only?.contains(name) ?? true }
         let stage = Stage()
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
@@ -354,6 +471,7 @@ final class Stage {
             learn.offer = LearnOffer(from: "Cilo", to: "SILO")
             let learnWindow = host(LearnView(state: learn), LearnView.panelSize)
             learn.visible = true
+            stage.learn = learn
             stage.surfaces.append(ProbeSurface(name: "dicionario", window: learnWindow) { learn.cardFrame })
         }
 
@@ -375,11 +493,12 @@ final class Stage {
             meeting.still = true
             let meetingWindow = host(MeetingView(state: meeting), MeetingView.panelSize)
             meeting.visible = true
+            stage.meeting = meeting
             stage.surfaces.append(ProbeSurface(name: "reuniao", window: meetingWindow) { meeting.contentFrame })
         }
 
         // O balão do gato: o CatOverlay de verdade, com a página de verdade.
-        if want("balao"), let page, let cat = await catBubble(page: page, appearance: appearance) {
+        if want("balao"), let page, let cat = await catBubble(page: page, appearance: appearance, whileLoading: whileLoading) {
             stage.cat = cat
             stage.surfaces.append(cat.surface)
         }
@@ -387,13 +506,15 @@ final class Stage {
         return stage
     }
 
-    private static func catBubble(page: String, appearance: NSAppearance?) async -> (overlay: CatOverlay, surface: ProbeSurface)? {
+    private static func catBubble(page: String, appearance: NSAppearance?, whileLoading: ((CatOverlay) -> Void)?) async -> (overlay: CatOverlay, surface: ProbeSurface)? {
         let overlay = CatOverlay()
         overlay.log = { FileHandle.standardError.write(Data("glass-probe: \($0)\n".utf8)) }
         if let error = overlay.load(dir: page) {
             FileHandle.standardError.write(Data("glass-probe: a página do gato: \(error)\n".utf8)) // i18n-ok: sondagem fora da tela (spec #33), texto inventado que a pessoa nunca vê
             return nil
         }
+        // O que o app muda enquanto a página carrega (a cor, a língua): a URL já foi com o de antes.
+        whileLoading?(overlay)
         var ready = false
         for _ in 0..<200 {
             if (try? await overlay.evaluate("return window.kiwiCatReady === true")) as? Bool == true { ready = true; break }

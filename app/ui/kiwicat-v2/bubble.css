@@ -60,7 +60,8 @@
 }
 .kn-bubble-tail .kn-tail-shadow { fill: var(--kn-bubble-accent); }
 .kn-bubble-tail .kn-tail-fill { fill: var(--kn-bubble-bg); }
-.kn-bubble-tail .kn-tail-line { fill: none; stroke: var(--kn-bubble-accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* A ponta aguda da seta (T3020): a junção em quina, não arredondada. */
+.kn-bubble-tail .kn-tail-line { fill: none; stroke: var(--kn-bubble-accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: miter; stroke-miterlimit: 10; }
 .kn-bubble-tail[data-side="bottom-right"] { bottom: -24px; right: 0; }
 .kn-bubble-tail[data-side="bottom-left"] { bottom: -24px; left: 0; transform: scaleX(-1); }
 .kn-bubble-tail[data-side="top-right"] { top: -24px; right: 0; transform: scaleY(-1); }

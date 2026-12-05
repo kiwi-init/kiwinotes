@@ -65,12 +65,15 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
     private var bubblePaths: [String] = []
     /// A página terminou o carregamento inicial: daí em diante, nenhuma navegação é aceita.
     private var pageLoaded = false
+    /// A página avisou que o `window.kiwiOverlay` existe (T1965): só daí os scripts chegam a ela. O `didFinish` não
+    /// serve: com o helper linkado no SDK 26, o WebKit o chama com o documento ainda `interactive`, antes do módulo da
+    /// página rodar, e o vidro, a cor e a língua caíam no `window.kiwiOverlay?.` vazio.
+    private var pageReady = false
     private var pendingLoad: URL?
     /// O balão na página (spec #13378), como ela o mede (a origem em cima, à esquerda), e se está aberto no "ver mais".
     private var bubbleRect: CGRect?
     private var bubbleOpen = false
     /// O × da cabeça na página (spec #13380), quando aparece, e o mouse sobre o gato.
-    private var closeRect: CGRect?
     private var catHover = false
     /// Onde está o ponteiro. A sondagem da ilha (T2441) o simula, fora da tela.
     var pointer: () -> CGPoint = { NSEvent.mouseLocation }
@@ -132,6 +135,7 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
         Self.keepRunningWhenCovered(view)
         park(panel)
         pageLoaded = false
+        pageReady = false
         pendingLoad = index
         WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "kiwi-cat-overlay-no-network", encodedContentRuleList: Self.blockAll) { [weak self] list, error in
             MainActor.assumeIsolated {
@@ -269,6 +273,7 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
         probeShown = false
         panel = nil
         pageLoaded = false
+        pageReady = false
         pendingLoad = nil
     }
 
@@ -321,7 +326,7 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
         let largura = Int(p.openShellWidth(in: frame))
         script("window.kiwiOverlay?.set({estado: '\(Self.safe(estado))', visible: true, sala: \(sala), largura: \(largura), bubble: \(bubble)})")
         if !panel.isVisible { panel.orderFrontRegardless() }
-        // O mouse sobre o gato mostra o × da cabeça, e só o balão e os × pegam o clique (spec #13378, #13380).
+        // Só o balão e o gato pegam o clique, com o mouse em cima (spec #13378; o clique no gato fecha, T3020).
         trackMouse(true)
         if slide {
             move(panel, to: frame, alpha: 1, ms: Self.slideInMs, timing: CAMediaTimingFunction(controlPoints: 0.2, 1.3, 0.4, 1))
@@ -371,12 +376,11 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
 
     // MARK: - o balão pega o clique (spec #13378)
 
-    /// A página mediu o balão (`rect` nil é sem balão) e o × da cabeça. Com o gato na tela, a janela acompanha o mouse
-    /// para pegar o clique só em cima deles (como o `LearnPanel`, #504).
-    fileprivate func pageBubble(rect: CGRect?, open: Bool, close: CGRect?) {
+    /// A página mediu o balão (`rect` nil é sem balão). Com o gato na tela, a janela acompanha o mouse para pegar o
+    /// clique só em cima do balão e do gato (como o `LearnPanel`, #504).
+    fileprivate func pageBubble(rect: CGRect?, open: Bool) {
         bubbleRect = rect
         bubbleOpen = rect != nil && open
-        closeRect = close
         updateMouse()
     }
 
@@ -391,7 +395,9 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
     var glassShape: CatBubbleGlass? { glass?.model.shown == true ? glass?.model.shape : nil }
 
     fileprivate func pageTouched() { if gate.shows { onTouch?() } }
-    fileprivate func pageClosed() { if gate.shows { onClose?() } }
+    /// O × do balão, o [Parar] e o clique no gato (T3020). Também na janela fora da tela do `--glass-probe --film balao`,
+    /// que confere o fechar.
+    fileprivate func pageClosed() { if gate.shows || probeShown { onClose?() } }
     fileprivate func pageLink(_ body: Any) {
         guard gate.shows, let url = CatOverlayBubble.link(body) else { return }
         NSWorkspace.shared.open(url)
@@ -423,7 +429,6 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
         glass?.page(nil)
         bubbleRect = nil
         bubbleOpen = false
-        closeRect = nil
         held = false
         bubbleHover = false
         mouseWasDown = false
@@ -455,10 +460,9 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
             return
         }
         let mouse = pointer()
-        let hover = CatOverlayBubble.catHover(panel: panel.frame, cat: active.catRect(in: panel.frame), close: closeRect, showing: catHover, mouse: mouse)
+        let hover = CatOverlayBubble.catHover(cat: active.catRect(in: panel.frame), mouse: mouse)
         if hover != catHover {
             catHover = hover
-            if !hover { closeRect = nil }
             script("window.kiwiOverlay?.set({catHover: \(hover)})")
         }
         let overBubble = CatOverlayBubble.takesClick(panel: panel.frame, rect: bubbleRect, mouse: mouse)
@@ -473,7 +477,7 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
             script("window.kiwiOverlay?.collapse()")
         }
         mouseWasDown = down
-        let take = overBubble || (catHover && CatOverlayBubble.takesClick(panel: panel.frame, rect: closeRect, mouse: mouse))
+        let take = CatOverlayBubble.takesClick(overBubble: overBubble, catHover: catHover)
         if panel.ignoresMouseEvents == take { panel.ignoresMouseEvents = !take }
         setHeld(CatOverlayBubble.holds(open: bubbleOpen, overBubble: overBubble, catHover: catHover, bubbleShown: bubbleRect != nil))
     }
@@ -576,7 +580,7 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
     }
 
     private func script(_ js: String) {
-        guard pageLoaded, let web else { return }
+        guard pageReady, let web else { return }
         web.evaluateJavaScript(js, completionHandler: nil)
     }
 
@@ -626,19 +630,23 @@ final class CatOverlay: NSObject, WKNavigationDelegate {
     }
 
     nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        MainActor.assumeIsolated {
-            pageLoaded = true
-            // Pronta e pausada até o primeiro `show`.
-            script("window.kiwiOverlay?.set({visible: false})")
-            // Com o vidro, a página tira o fundo e o rabicho do balão e manda a forma (spec #33, T539).
-            if glass != nil { script("window.kiwiOverlay?.set({glass: \(KiwiGlass.on)})") }
-            // Uma paleta que chegou enquanto a página carregava (a URL leva a de antes).
-            if let cor { script("window.kiwiOverlay?.set({cor: '\(cor)'})") }
-            // E uma língua que mudou enquanto ela carregava (T29351).
-            script(CatOverlayLang.script(HelperLocale.code))
-            if gate.shows { present() }
-            onLoaded?()
-        }
+        MainActor.assumeIsolated { pageLoaded = true }
+    }
+
+    /// A página avisou que está pronta (T1965): o estado de agora vai a ela. Uma vez por `load`.
+    fileprivate func pageIsReady() {
+        guard web != nil, !pageReady else { return }
+        pageReady = true
+        // Pronta e pausada até o primeiro `show`.
+        script("window.kiwiOverlay?.set({visible: false})")
+        // Com o vidro, a página tira o fundo e o rabicho do balão e manda a forma (spec #33, T539).
+        if glass != nil { script("window.kiwiOverlay?.set({glass: \(KiwiGlass.on)})") }
+        // Uma paleta que chegou enquanto a página carregava (a URL leva a de antes).
+        if let cor { script("window.kiwiOverlay?.set({cor: '\(cor)'})") }
+        // E uma língua que mudou enquanto ela carregava (T29351).
+        script(CatOverlayLang.script(HelperLocale.code))
+        if gate.shows { present() }
+        onLoaded?()
     }
 }
 
@@ -658,6 +666,8 @@ final class CatPageMessages: NSObject, WKScriptMessageHandler {
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         let body = message.body as? [String: Any]
         // Uma mensagem por vez: um toque, o ×, um link, ou as medidas (o balão e o × da cabeça).
+        // A página pronta (T1965): o `window.kiwiOverlay` existe, e o helper manda o estado de agora.
+        if body?["ready"] as? Bool == true { return MainActor.assumeIsolated { overlay?.pageIsReady() } }
         if body?["touch"] as? Bool == true { return MainActor.assumeIsolated { overlay?.pageTouched() } }
         if body?["closed"] as? Bool == true { return MainActor.assumeIsolated { overlay?.pageClosed() } }
         // Um link do balão que a pessoa clicou (spec #17679): abre no app padrão, só http(s) e mailto.
@@ -674,8 +684,7 @@ final class CatPageMessages: NSObject, WKScriptMessageHandler {
         }
         let rect = CatOverlayBubble.rect(body?["bubble"])
         let open = body?["open"] as? Bool ?? false
-        let close = CatOverlayBubble.rect(body?["close"])
-        MainActor.assumeIsolated { overlay?.pageBubble(rect: rect, open: open, close: close) }
+        MainActor.assumeIsolated { overlay?.pageBubble(rect: rect, open: open) }
     }
 }
 

@@ -209,21 +209,26 @@ public enum CatOverlayBubble {
         OverlayLayout.takesClick(panel: panel, pill: rect, mouse: mouse)
     }
 
+    /// O mouse sobre o gato. Sem o × da cabeça (spec #1942, harry #3014, T3020), é só o quadro do gato.
+    public static func catHover(cat: CGRect, mouse: CGPoint) -> Bool {
+        cat.contains(mouse)
+    }
+
     /**
-     O mouse sobre o gato (spec #13380): o × da cabeça aparece. Ele continua enquanto o mouse está no gato ou no próprio
-     × (`close`, que a página mede, com a origem em cima), para dar tempo de chegar nele.
+     Quem pega o clique (spec #13378; T3020): o balão, com o mouse nele, e o gato, com o mouse nele. O clique no gato o
+     fecha, com balão ou sem, no lugar do × da cabeça. Fora deles, o clique passa ao app de trás, como sempre.
      */
-    public static func catHover(panel: CGRect, cat: CGRect, close: CGRect?, showing: Bool, mouse: CGPoint) -> Bool {
-        cat.contains(mouse) || (showing && takesClick(panel: panel, rect: close, mouse: mouse))
+    public static func takesClick(overBubble: Bool, catHover: Bool) -> Bool {
+        overBubble || catHover
     }
 
     /**
      O Esc fora do Hub (spec #32534, #32777): o painel nunca tem o teclado, então o Esc vem do tap de atalhos, que engole
-     a tecla. Só com um balão à vista (`bubbleShown`: a página só mede o balão quando ele aparece) e o mouse em cima do
-     gato ou do balão; fora disso, a tecla passa ao app da frente.
+     a tecla. Com o mouse no gato, sempre: fecha o balão, ou o gato sozinho (T3020, lead #3124). Com o mouse no balão
+     (`bubbleShown`: a página só mede o balão quando ele aparece), fecha o balão. Fora disso, a tecla passa ao app da frente.
      */
     public static func escapeArmed(bubbleShown: Bool, catHover: Bool, overBubble: Bool) -> Bool {
-        bubbleShown && (catHover || overBubble)
+        catHover || (bubbleShown && overBubble)
     }
 
     /**
