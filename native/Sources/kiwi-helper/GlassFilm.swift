@@ -3,7 +3,7 @@ import KiwiHelperCore
 import SwiftUI
 
 /// O filme do vidro líquido (spec #1942, fase 2, T3021): `kiwi-helper --glass-probe <pasta> --film reuniao|cartao|pilula|balao
-/// [--reduce-motion]`. A view de verdade do app (o `MeetingView`, o `LearnView` ou a pílula do ditado; o balão é a
+/// [--film-reduce-motion]`. A view de verdade do app (o `MeetingView`, o `LearnView` ou a pílula do ditado; o balão é a
 /// página do gato de verdade, com o `--page`, T3020), numa janela fora de todas as telas,
 /// com uma janela de fundo logo atrás, percorre a cena num roteiro de tempo, e cada quadro vira um PNG em
 /// `<pasta>/<cena>[-reduzir]-<fundo>/`. Quem junta os quadros num vídeo é o `ffmpeg`, fora daqui.
@@ -12,7 +12,7 @@ import SwiftUI
 ///   vira a principal. Nada de mic, de diálogo, nem de colagem; as respostas dos botões não vão a lugar nenhum.
 /// - **Nada na tela de ninguém:** antes de mostrar cada janela e antes de cada quadro, ela tem de estar fora de todas
 ///   as telas. Se uma escapa, a janela some na hora, nada mais é mostrado, e a sonda sai com 1 (`escapou`).
-/// - `--reduce-motion`: o "Reduzir movimento" injetado (`LiquidMotion.reduceInjected`), sem mexer no ajuste do Mac.
+/// - `--film-reduce-motion`: o "Reduzir movimento" injetado (`LiquidMotion.reduceInjected`), sem mexer no ajuste do Mac.
 /// - **A lógica é a dos painéis** (rodada 1): o `MeetingPanel` e o `LearnPanel` de verdade, sem a janela deles
 ///   (`windowless`); o filme só mostra a view numa janela sua. O ✓, o minimizar, o expandir, o mic e o relógio passam
 ///   por eles.

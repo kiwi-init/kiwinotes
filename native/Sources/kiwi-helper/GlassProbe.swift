@@ -21,7 +21,7 @@ import SwiftUI
 /// verdade), sem forçar o vidro: como no app, que carrega a página e só depois a mostra. Enquanto ela carrega, a língua e
 /// a cor mudam. Cada abertura tem de sair com a página e o vidro nativo no vidro, e com a língua e a cor novas. A falha é intermitente (o `set({glass})` antes de a página existir), por isso várias.
 ///
-/// `--film reuniao|cartao [--reduce-motion]` (T3021): a cena do vidro líquido quadro a quadro, nos três fundos
+/// `--film reuniao|cartao [--film-reduce-motion]` (T3021): a cena do vidro líquido quadro a quadro, nos três fundos
 /// (`GlassFilm`). Sai com 1 se uma janela escapa para alguma tela.
 ///
 /// `--cpu <s>`: a CPU do helper (o processo todo) e a da página do gato (o `WebContent` dela), com o vidro da regra de
@@ -34,7 +34,7 @@ enum GlassProbe {
         var shots = false
         var cpu: Double = 0
         var opens = 0
-        /// `--film` (T3021): a cena filmada quadro a quadro (`GlassFilm`), e `--reduce-motion` com o "Reduzir movimento".
+        /// `--film` (T3021): a cena filmada quadro a quadro (`GlassFilm`), e `--film-reduce-motion` com o "Reduzir movimento".
         var film: GlassFilm.Scene?
         var reduceMotion = false
     }

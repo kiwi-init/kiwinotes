@@ -98,7 +98,7 @@ struct CatGlassBackdrop: View {
         glass.strokesOutline ? errorColor : nil
     }
 
-    /// The Mac's "Reduce motion", or the one the `--film … --reduce-motion` probe injects (`LiquidMotion.reduceInjected`).
+    /// The Mac's "Reduce motion", or the one the `--film … --film-reduce-motion` probe injects (`LiquidMotion.reduceInjected`).
     static var reduceMotion: Bool { LiquidMotion.reduced(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) }
 }
 

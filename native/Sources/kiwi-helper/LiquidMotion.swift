@@ -18,7 +18,7 @@ enum LiquidMotion {
     /// "Reduce motion": the shape goes straight to the new one, in 0.2 s.
     static let esmaecer = animation(.esmaecer)
 
-    /// Only `--glass-probe --film … --reduce-motion` sets it: the "Reduce motion" of the Mac can't be injected into
+    /// Only `--glass-probe --film … --film-reduce-motion` sets it: the "Reduce motion" of the Mac can't be injected into
     /// SwiftUI's environment, so the glass pieces read this too (`reduced`).
     static var reduceInjected = false
 
