@@ -185,6 +185,15 @@ enum GlassFilm {
         if let escaped = show([back, front]) { return .escaped(escaped) }
         back.order(.below, relativeTo: front.windowNumber)
         try? await Task.sleep(for: .milliseconds(400))
+        // O fundo já desenhado antes de o relógio começar: duas capturas iguais em seguida, até 2 s. A foto às vezes
+        // chegava uns quadros depois, e o começo do take dava um salto que não é do app (T3694).
+        var previous: Data?
+        for _ in 0..<40 {
+            guard let img = ProbeCapture.composite([front, back]), let data = img.dataProvider?.data as Data? else { break }
+            if data == previous { break }
+            previous = data
+            try? await Task.sleep(for: .milliseconds(50))
+        }
 
         let length = (steps.map(\.t).max() ?? 0) + 1.2
         // O caminho de entrada e de saída (T3020): a largura da peça em cada quadro, contra o primeiro (só o fundo).

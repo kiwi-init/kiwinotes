@@ -2,7 +2,7 @@ import CoreGraphics
 import KiwiHelperCore
 import XCTest
 
-/// T3021, rodada 1: the probe's check of "Reduce motion" (`--film --reduce-motion`): the outline never goes past its
+/// T3021, rodada 1: the probe's check of "Reduce motion" (`--film --film-reduce-motion`): the outline never goes past its
 /// new shape; with the springs, it does.
 final class MotionTraceTests: XCTestCase {
     private let drop = CGRect(x: 92, y: 42, width: 16, height: 16)

@@ -5,9 +5,10 @@
 // criar o `window.kiwiOverlay`. O vidro que o helper mandava ali se perdia. O helper que o SwiftPM compila aqui sai com
 // `sdk 14.0` e tem o comportamento antigo: com ele, o defeito nunca aparece, e um teste passava com ou sem a correção.
 //
-// Por isso o roteiro remarca uma cópia do helper release com o SDK do runner (`vtool -set-build-version`, assinada ad
-// hoc). O comportamento novo vem a partir do SDK 26.2: com 26.0 e 26.1, o defeito some também (medido no T1965); o
-// padrão é o 26.5, o da v2026.12.3. Depois, o roteiro abre o balão do zero várias vezes pelo
+// Por isso o roteiro sobe a cópia do helper release com o SDK do release (`releaseSdkHelper`, spec #2980: o SDK de
+// `native/release-sdk.txt`, com `vtool -set-build-version` e assinada ad hoc). O comportamento novo vem a partir do SDK
+// 26.2: com 26.0 e 26.1, o defeito some também (medido no T1965). Sem esse SDK (`KIWI_HELPER_SDK=local`), o roteiro não
+// prova nada e para. Depois, o roteiro abre o balão do zero várias vezes pelo
 // `kiwi-helper --glass-probe --opens` (o `CatOverlay` e a página de verdade, fora de todas as telas, sem forçar o vidro,
 // sem mic e nada na tela de ninguém). Enquanto a página carrega, a sonda troca a língua e a cor (a URL leva as de antes),
 // como quando a pessoa muda nos Ajustes. Cada abertura tem de sair com a página e o vidro nativo no vidro, e com a
@@ -16,11 +17,12 @@
 // Máquina compartilhada: pegue `kiwi lock bench --ttl 10m` antes (AGENTS.md). ~30 s com 10 aberturas.
 //
 //   (cd ../native && swift build -c release --product kiwi-helper)
-//   bun scripts/cat-glass-first-open-check.ts [--opens 10] [--sdk 26.5]
+//   bun scripts/cat-glass-first-open-check.ts [--opens 10]
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { releaseSdk, releaseSdkHelper } from "../src/headless/release-sdk.ts";
 
 const app = path.resolve(import.meta.dirname, "..");
 const release = path.join(app, "..", "native", ".build", "release");
@@ -34,33 +36,16 @@ const opt = (name: string, d: string) => {
   return i > 0 ? process.argv[i + 1] : d;
 };
 const OPENS = Number(opt("--opens", "10"));
-const SDK = opt("--sdk", "26.5");
 
-function run(cmd: string, args: string[]) {
-  const r = spawnSync(cmd, args, { encoding: "utf8" });
-  if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")}: ${r.stderr || r.stdout}`);
-  return r.stdout;
+// A cópia com o SDK do release, ao lado do helper (o `@rpath` dele e os bundles do SwiftPM são procurados ali); ela se
+// refaz quando o helper muda.
+const picked = releaseSdkHelper(helper);
+console.log(`helper: ${picked.path} (${picked.note})`);
+if (picked.sdk !== releaseSdk()) {
+  console.error(`o helper sobe com o sdk ${picked.sdk ?? "?"}, não o do release (${releaseSdk()}): com ele o defeito não aparece, e o roteiro não provaria nada`);
+  process.exit(2);
 }
-
-/** A versão mínima e o SDK do `LC_BUILD_VERSION` (o `otool -l`). */
-function buildVersion(file: string) {
-  const out = run("otool", ["-l", file]);
-  const at = out.indexOf("LC_BUILD_VERSION");
-  const block = at >= 0 ? out.slice(at, at + 400) : "";
-  return { minos: /minos (\S+)/.exec(block)?.[1], sdk: /sdk (\S+)/.exec(block)?.[1] };
-}
-
-// A cópia remarcada fica ao lado do helper: o `@rpath` dele (o framework do transcribe) e os bundles do SwiftPM são
-// procurados ali.
-const marked = path.join(release, "kiwi-helper-sdk-runner");
-const before = buildVersion(helper);
-if (!before.minos) throw new Error(`sem o LC_BUILD_VERSION em ${helper}`);
-copyFileSync(helper, marked);
-run("vtool", ["-set-build-version", "macos", before.minos, SDK, "-replace", "-output", marked, marked]);
-run("codesign", ["-f", "-s", "-", marked]);
-const after = buildVersion(marked);
-console.log(`o helper: sdk ${before.sdk} → cópia com sdk ${after.sdk} (o do release), minos ${after.minos}`);
-if (after.sdk !== SDK) throw new Error(`a cópia saiu com o sdk ${after.sdk}, não ${SDK}`);
+const marked = picked.path;
 
 const page = path.join(app, "dist", "catoverlay");
 const build = spawnSync("bun", ["x", "vite", "build"], { cwd: app, stdio: "ignore", env: { ...process.env, KIWI_UI_WINDOW: "catoverlay" } });
@@ -89,7 +74,6 @@ try {
   }
 } finally {
   rmSync(tmp, { recursive: true, force: true });
-  rmSync(marked, { force: true });
 }
 console.log(failed ? "FALHOU: a 1ª abertura perdeu o vidro, a língua ou a cor" : "ok");
 process.exit(failed ? 1 : 0);
