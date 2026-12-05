@@ -640,9 +640,8 @@ struct GlassLiveCaption: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { new in
                 if width == nil { width = new } else if new != width { withAnimation(motion) { width = new } }
             }
-            // The new word comes in a fade, in the time of the glass.
-            .contentTransition(.opacity)
-            .animation(motion, value: text)
+            // The words come in at once; only the glass grows with the spring (the approved proposal, T1964).
+            .animation(nil, value: text)
             .frame(width: width, alignment: .trailing)
             .padding(.horizontal, Self.inset)
             .padding(.vertical, 7)
