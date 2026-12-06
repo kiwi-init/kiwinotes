@@ -1,15 +1,17 @@
 // Ajustes › Aparência › Ilha (spec #1957): a ilha do Kiwi no notch, ligada de fábrica (harry #2421), e a aparência, preta
-// ou de vidro (#2410). O helper recebe no `config.set {island}`. As escolhas do ditado e do Kiwi na ilha (partes B e C)
-// entram nesta seção, abaixo da aparência: o Kiwi (T2441) responde dentro da ilha ou saindo dela.
+// ou de vidro (#2410). O helper recebe no `config.set {island}`. O ditado na ilha (parte B) fica abaixo da aparência.
+// Onde o Kiwi responde (T2441) foi para Agente › Kiwi, junto da posição dele (spec #4418, harry #4413): aqui, só o link.
 import { useEffect, useState } from "react";
 
-import type { IslandAppearance, IslandDictation, IslandKiwiForm, IslandSettings } from "../../src/store/settings.ts";
+import type { IslandAppearance, IslandDictation, IslandSettings } from "../../src/store/settings.ts";
 import { api, has } from "../src/api.ts";
+import { useHubNav } from "../src/hubNav.ts";
 import { useT } from "../src/i18n.ts";
-import { Row, Section, Segmented, Switch } from "../src/kit/index.tsx";
+import { Button, Row, Section, Segmented, Switch } from "../src/kit/index.tsx";
 
 export function IslandSection() {
   const { t } = useT();
+  const nav = useHubNav();
   const [island, setIsland] = useState<IslandSettings | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -68,18 +70,12 @@ export function IslandSection() {
           />
         </Row>
       )}
-      {/* O Kiwi na ilha (T2441, harry #2416). Um engine de antes do 1.130.0 não manda o `kiwi`: a linha não aparece. */}
+      {/* O Kiwi na ilha (T2441) mora em Agente › Kiwi (spec #4418): o link abre a aba e rola até a linha. Fora do hub (a
+          janela de Ajustes sozinha) não há para onde ir, e fica só o texto. Um engine de antes do 1.130.0 não manda o
+          `kiwi`: a linha não aparece. */}
       {island.kiwi !== undefined && (
-        <Row label={t("island.kiwi.label")} hint={t("island.kiwi.hint")}>
-          <Segmented<IslandKiwiForm>
-            label={t("island.kiwi.label")}
-            value={island.kiwi}
-            onChange={(kiwi) => change({ kiwi })}
-            options={[
-              { value: "grow", label: t("island.kiwi.grow") },
-              { value: "cat", label: t("island.kiwi.cat") },
-            ]}
-          />
+        <Row label={t("island.kiwi.moved.label")} hint={t("island.kiwi.moved.hint")}>
+          {nav ? <Button onClick={() => nav.openSettings("agent", t("island.kiwi.label"))}>{t("island.kiwi.moved.open")}</Button> : null}
         </Row>
       )}
     </Section>

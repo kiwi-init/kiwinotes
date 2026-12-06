@@ -345,11 +345,14 @@ export function Segmented<T extends string>({
   options,
   onChange,
   label,
+  disabled = false,
 }: {
   value: T;
   options: { value: T; label: string }[];
   onChange: (v: T) => void;
   label: string;
+  /** A escolha não vale agora (o motivo vai no texto da linha): à vista, sem mudar. */
+  disabled?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pill, setPill] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
@@ -379,7 +382,7 @@ export function Segmented<T extends string>({
   }, []);
 
   return (
-    <div className="kn-segmented" role="radiogroup" aria-label={label} ref={ref}>
+    <div className="kn-segmented" role="radiogroup" aria-label={label} aria-disabled={disabled || undefined} ref={ref}>
       {pill ? (
         <span
           className="kn-segmented-pill"
@@ -398,6 +401,7 @@ export function Segmented<T extends string>({
           type="button"
           role="radio"
           aria-checked={o.value === value}
+          disabled={disabled}
           onClick={() => onChange(o.value)}
         >
           {o.label}

@@ -220,6 +220,11 @@
   box-shadow: var(--focus-ring);
 }
 
+.kn-segmented[aria-disabled="true"] { opacity: 0.45; }
+.kn-segmented button:disabled { cursor: default; }
+.kn-segmented button:disabled:hover { color: var(--text-2); }
+.kn-segmented button[aria-checked="true"]:disabled:hover { color: var(--ink); }
+
 /* ---------------------------------------------------------- swatches (spec #9349) */
 
 .kn-swatches {
