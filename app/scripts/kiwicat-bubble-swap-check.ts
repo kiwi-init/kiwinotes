@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { webkit, type Page } from "playwright-core";
 import { connect, request } from "./cli";
-import { openWindow, type UiContext } from "./ui-page";
+import { escapeBubble, openWindow, type UiContext } from "./ui-page";
 import { fakeRegistry } from "../src/agent/fake/registry";
 
 const argv = process.argv.slice(2);
@@ -189,7 +189,7 @@ async function sequence(p: Page) {
   await live(p, ".kn-bubble:not(.kn-proposal-bubble):not(.kn-memory-bubble)");
   await Bun.sleep(600);
   await p.locator(".kn-bubble-slot:not([data-phase='exit']) .kn-bubble:not(.kn-proposal-bubble):not(.kn-memory-bubble)").hover();
-  await p.keyboard.press("Escape");
+  await escapeBubble(p);
   await live(p, ".kn-proposal-bubble");
   await Bun.sleep(1500);
   await p.locator(".kn-kiwicat-hit").click();

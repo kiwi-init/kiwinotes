@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { webkit } from "playwright-core";
 import { connect, request } from "./cli";
-import { openWindow, peekKiwi, type UiContext } from "./ui-page";
+import { escapeBubble, openWindow, peekKiwi, type UiContext } from "./ui-page";
 import { fakeRegistry } from "../src/agent/fake/registry";
 
 const app = resolve(import.meta.dir, "..");
@@ -251,7 +251,7 @@ async function hub(theme: "light" | "dark") {
     // 3. O Esc durante o pedido (decisão #33542): faz o mesmo que o [Parar], como no overlay. O × saiu (harry #4415, T4429).
     const cancels = () => w.report.invokes["agent.cancel"] ?? 0;
     for (const [how, act] of [
-      ["Esc", () => p.keyboard.press("Escape")],
+      ["Esc", () => escapeBubble(p)],
     ] as const) {
       const before = cancels();
       const r = await voiceAsk(PERGUNTA);
@@ -269,7 +269,7 @@ async function hub(theme: "light" | "dark") {
     await p.waitForFunction((sel) => !!document.querySelector(`${sel} .kn-bubble-typed`)?.textContent?.startsWith("Pela nota"), BUBBLE, { timeout: 10_000 });
     const before = cancels();
     assert.equal(await p.locator(`${BUBBLE} .kn-bubble-close`).count(), 0, "hub: a resposta sem ×");
-    await p.keyboard.press("Escape");
+    await escapeBubble(p);
     await p.waitForSelector(BUBBLE, { state: "detached", timeout: 5_000 });
     assert.equal(cancels(), before, "hub: o Esc depois da resposta chamou o agent.cancel");
     checks.push(`hub (${theme}): no ×; during the request, Esc cancels it like Stop (agent.cancel, done cancelled); after the answer, Esc only closes`);

@@ -255,7 +255,13 @@ export function CatBubble({ reduced, hidden = false, onShown, drop, yieldTo = fa
       closeBubble();
     };
     window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    // O Esc já ouve com o mouse em cima (T4429, #4834): o `hovering` chega pela prop, um render depois do mouse. Os
+    // roteiros esperam esta marca antes do Esc, e não um tempo; ela sai junto com o ouvinte.
+    if (hovering) document.body.dataset.kiwiEsc = "hover";
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      delete document.body.dataset.kiwiEsc;
+    };
   }, [!!view, bigOpen, hidden, hovering]);
 
   const keepFocus = (e: React.MouseEvent | React.PointerEvent) => e.preventDefault();

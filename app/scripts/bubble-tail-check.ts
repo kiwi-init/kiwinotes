@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { webkit, type Page } from "playwright-core";
 import { connect, request } from "./cli";
-import { openWindow, type UiContext } from "./ui-page";
+import { escapeBubble, openWindow, type UiContext } from "./ui-page";
 import { fakeRegistry } from "../src/agent/fake/registry";
 import { CAT_BODY, type TailSide } from "../ui/kiwicat-v2/bubbleTail";
 import { overlayPlacement } from "../ui/catoverlay/placement";
@@ -200,7 +200,7 @@ try {
         await clipShot(p, m, `hub-${size.width}-${where}-resposta.png`, `Hub ${size.width}×${size.height}, ${lugar}: a resposta`);
         // O clique no balão não fecha (spec #32534, Cena 3), e o × saiu (harry #4415, T4429): o Esc com o mouse no balão.
         await p.locator(".kn-bubble-slot:not([data-phase='exit']) .kn-bubble").hover();
-        await p.keyboard.press("Escape");
+        await escapeBubble(p);
         await p.waitForSelector(".kn-bubble-slot .kn-bubble", { state: "detached" });
       }
       assert.deepEqual(w.report.problems, [], "problemas na página");

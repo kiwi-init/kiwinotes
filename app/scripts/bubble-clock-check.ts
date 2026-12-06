@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { webkit, type Page } from "playwright-core";
 import { connect, request } from "./cli";
-import { openWindow, peekKiwi, type UiContext } from "./ui-page";
+import { escapeBubble, openWindow, peekKiwi, type UiContext } from "./ui-page";
 import { fakeRegistry } from "../src/agent/fake/registry";
 import { openPlacement, overlayPlacement, SHELL_W } from "../ui/catoverlay/placement";
 import { BUBBLE_ASK_LEAVE_MS, BUBBLE_IDLE_ASK_MS } from "../ui/hub/bubble-clock";
@@ -226,15 +226,13 @@ async function hub(theme: "light" | "dark") {
 
     // 6. Sem × (harry #4415, T4429): o Esc (com o mouse no Kiwi) fecha; ela ainda volta no próximo mouse no Kiwi.
     assert.equal(await p.locator(`${BUBBLE} .kn-bubble-close`).count(), 0, "hub: o balão sem ×");
-    await Bun.sleep(400);
-    await p.keyboard.press("Escape");
+    await escapeBubble(p);
     await p.waitForFunction((s) => !document.querySelector(s), BUBBLE, { timeout: 5_000 });
     await away(p);
     await peekKiwi(p);
     await p.waitForFunction((s) => document.querySelector(s), BUBBLE, { timeout: 5_000 });
     assert.equal(await bubbleText(p), CURTA, "hub: depois do Esc, ela volta com o mouse no Kiwi");
-    await Bun.sleep(400);
-    await p.keyboard.press("Escape");
+    await escapeBubble(p);
     await p.waitForFunction((s) => !document.querySelector(s), BUBBLE, { timeout: 5_000 });
     checks.push(`hub (${theme}): after it left, the mouse on Kiwi brings the last answer back; no ×, Esc closes it`);
 
@@ -244,8 +242,7 @@ async function hub(theme: "light" | "dark") {
     await p.waitForFunction((t) => [...document.querySelectorAll(".kn-visually-hidden[aria-live]")].some((e) => e.textContent?.includes(t)), OUTRA, { timeout: 15_000 });
     await peekKiwi(p);
     await p.waitForFunction(([s, t]) => document.querySelector(`${s} .kn-bubble-typed`)?.textContent === t, [BUBBLE, OUTRA] as const, { timeout: 5_000 });
-    await Bun.sleep(400);
-    await p.keyboard.press("Escape");
+    await escapeBubble(p);
     await p.waitForFunction((s) => !document.querySelector(s), BUBBLE, { timeout: 5_000 });
     await away(p);
     await Bun.sleep(PEEK_LEAVE_MS + 150);
