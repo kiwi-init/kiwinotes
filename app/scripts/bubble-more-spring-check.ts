@@ -157,10 +157,32 @@ function webkitCpu(): Map<number, number> {
 }
 const CPU_LOOP_MS = 8000;
 const SPRING_CAP = 25;
-const cpu: Record<string, number> = {};
+/** As rodadas da CPU, alternando com e sem mola, para a deriva da máquina cair nas duas; julga a mediana. */
+const CPU_RUNS = Number(process.env.CPU_RUNS ?? 3);
+const cpu: Record<"mola" | "reduzir", number[]> = { mola: [], reduzir: [] };
+const median = (v: number[]) => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)]!;
 
 const others = new Set(webkitCpu().keys());
 const browser = await webkit.launch({ headless: true });
+/** Uma janela do Hub nas Notas, com o vidro e a resposta longa no balão pequeno. */
+async function hubWithAnswer(motion: boolean, video?: string) {
+  const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme: "dark", width: 1000, height: 740, motion, browser: "webkit", query: {}, video });
+  const p = w.page;
+  await p.waitForSelector('.kn-kiwicat[data-ready="true"]');
+  // Nas Notas, com o gato no canto (como o `bubble-wide-check`).
+  await p.locator('[role="tab"][data-section="notes"]').click();
+  await p.waitForFunction(() => !document.querySelector<HTMLElement>(".kn-hub")?.dataset.catAt);
+  await p.keyboard.press("Escape");
+  // O vidro de CSS do Hub, como o app liga quando o helper diz que o vidro vale (`app.glass`).
+  await p.evaluate(() => document.querySelector<HTMLElement>(".kn-hub")!.setAttribute("data-glass", "true"));
+  await peekKiwi(p);
+  await invoke("agent.ask", { text: `/diga ${LONGA}` });
+  await p.waitForSelector(`${SMALL} .kn-bubble-more`, { timeout: 30_000 });
+  await p.waitForTimeout(700);
+  await settle(p);
+  return w;
+}
+
 /** A CPU (% de um núcleo) dos processos do WebKit deste roteiro enquanto `work` roda. */
 async function cpuDuring(work: () => Promise<void>): Promise<number> {
   const mine = (m: Map<number, number>) => [...m].filter(([pid]) => !others.has(pid)).reduce((a, [, s]) => a + s, 0);
@@ -182,21 +204,9 @@ try {
   for (const motion of [true, false]) {
     const tag = motion ? "mola" : "reduzir";
     const video = motion ? join(out, "video") : undefined;
-    const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme: "dark", width: 1000, height: 740, motion, browser: "webkit", query: {}, video });
+    const w = await hubWithAnswer(motion, video);
     const p = w.page;
     try {
-      await p.waitForSelector('.kn-kiwicat[data-ready="true"]');
-      // Nas Notas, com o gato no canto (como o `bubble-wide-check`).
-      await p.locator('[role="tab"][data-section="notes"]').click();
-      await p.waitForFunction(() => !document.querySelector<HTMLElement>(".kn-hub")?.dataset.catAt);
-      await p.keyboard.press("Escape");
-      // O vidro de CSS do Hub, como o app liga quando o helper diz que o vidro vale (`app.glass`).
-      await p.evaluate(() => document.querySelector<HTMLElement>(".kn-hub")!.setAttribute("data-glass", "true"));
-      await peekKiwi(p);
-      await invoke("agent.ask", { text: `/diga ${LONGA}` });
-      await p.waitForSelector(`${SMALL} .kn-bubble-more`, { timeout: 30_000 });
-      await p.waitForTimeout(700);
-      await settle(p);
       await p.screenshot({ path: join(out, `${tag}-1-fechado.png`) });
 
       // O vidro sem a cor do Kiwi no contorno (como o overlay, T3020).
@@ -288,18 +298,6 @@ try {
       await settle(p);
       await p.screenshot({ path: join(out, `${tag}-3-de-volta.png`) });
 
-      // A CPU: o [Ver mais] abrindo e fechando sem parar (a mesma conta nas duas janelas; só a mola muda).
-      cpu[tag] = await cpuDuring(async () => {
-        const t0 = performance.now();
-        while (performance.now() - t0 < CPU_LOOP_MS) {
-          await peekKiwi(p);
-          await p.locator(`${SMALL} .kn-bubble-more`).click();
-          await p.waitForTimeout(500);
-          await p.keyboard.press("Escape");
-          await p.waitForTimeout(500);
-        }
-      });
-
       if (motion) {
         // Para o vídeo: abre e fecha mais uma vez, devagar o bastante para ver.
         await p.waitForTimeout(500);
@@ -318,10 +316,33 @@ try {
       if (webm) renameSync(join(video, webm), join(out, "mola.webm"));
     }
   }
+  // A CPU: o [Ver mais] abrindo e fechando sem parar, a mesma conta com a mola e sem ela (o Reduzir movimento da página,
+  // que também para as outras animações: a diferença é um teto do custo da mola), em rodadas alternadas.
+  for (let run = 0; run < CPU_RUNS; run++) {
+    for (const motion of [true, false]) {
+      const w = await hubWithAnswer(motion);
+      const p = w.page;
+      try {
+        cpu[motion ? "mola" : "reduzir"].push(await cpuDuring(async () => {
+          const t0 = performance.now();
+          while (performance.now() - t0 < CPU_LOOP_MS) {
+            await peekKiwi(p);
+            await p.locator(`${SMALL} .kn-bubble-more`).click();
+            await p.waitForTimeout(500);
+            await p.keyboard.press("Escape");
+            await p.waitForTimeout(500);
+          }
+        }));
+      } finally {
+        await w.close();
+      }
+    }
+  }
   writeFileSync(join(out, "quadros.json"), JSON.stringify({ ...all, cpu }, null, 1));
-  const cost = cpu.mola! - cpu.reduzir!;
-  assert.ok(cost <= SPRING_CAP, `a mola custa ${cost.toFixed(1)} pontos de CPU do WebKit (teto ${SPRING_CAP})`);
-  checks.push(`CPU do WebKit abrindo e fechando por ${CPU_LOOP_MS / 1000} s: com a mola ${cpu.mola!.toFixed(1)} %, sem ela ${cpu.reduzir!.toFixed(1)} %: a mola custa ${cost >= 0 ? "+" : ""}${cost.toFixed(1)} (teto +${SPRING_CAP})`);
+  const cost = median(cpu.mola) - median(cpu.reduzir);
+  const list = (v: number[]) => v.map((x) => x.toFixed(1)).join(" / ");
+  assert.ok(cost <= SPRING_CAP, `a mola custa ${cost.toFixed(1)} pontos de CPU do WebKit (teto ${SPRING_CAP}): com ${list(cpu.mola)}, sem ${list(cpu.reduzir)}`);
+  checks.push(`CPU do WebKit abrindo e fechando por ${CPU_LOOP_MS / 1000} s, ${CPU_RUNS} rodadas alternadas: com a mola ${list(cpu.mola)} %, sem ela ${list(cpu.reduzir)} %: a mola custa ${cost >= 0 ? "+" : ""}${cost.toFixed(1)} na mediana (teto +${SPRING_CAP})`);
   for (const c of checks) console.log(`ok  ${c}`);
   console.log(`o vídeo em ${join(out, "mola.webm")}`);
 } finally {
