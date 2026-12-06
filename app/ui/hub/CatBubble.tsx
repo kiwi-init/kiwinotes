@@ -7,7 +7,9 @@
 //   (o `recall`), até o próximo pedido. O resto do canto continua deixando o clique passar.
 // - Nunca tira o foco: o mousedown não move o foco, e nada recebe `focus()`. Quem digita numa nota continua digitando.
 // - [Ver mais] abre o balão grande, com a resposta inteira e rolagem; fecha com um clique fora ou com Esc. O Esc só é
-//   ouvido enquanto o balão grande está aberto.
+//   ouvido enquanto o balão grande está aberto. O grande nasce do pequeno e volta a ele pela mola do overlay
+//   (`bigSpring.ts`, spec #4418 parte 5); o pequeno espera escondido embaixo, no lugar, e é o tamanho para onde o grande
+//   volta.
 // - Leitor de tela: a resposta é anunciada uma vez, no fim, inteira.
 // - Enquanto o agente trabalha (spec #32534, Cena 2, T33177): o passo atual, com o [Parar], que cancela o pedido, e em
 //   cima, pequeno e apagado, o que a pessoa falou.
@@ -25,6 +27,7 @@ import { BUBBLE_LINES, BubbleFeed, type BubbleView, type ChunkLink, readingMs } 
 import { BubbleClock } from "./bubble-clock";
 import { BubblePresence } from "./BubblePresence";
 import { BubbleTail } from "./BubbleTail";
+import { reducedNow, type Size, springSize } from "./bigSpring";
 import { MdView, openMdLink } from "./bubbleMd";
 import { useT } from "../src/i18n.ts";
 
@@ -105,6 +108,13 @@ export function CatBubble({ reduced, hidden = false, onShown, drop, yieldTo = fa
   const feed = useRef<BubbleFeed | null>(null);
   const tick = useRef<() => void>(() => {});
   const big = useRef<HTMLDivElement>(null);
+  const bigText = useRef<HTMLDivElement>(null);
+  /** O grande encolhendo até o pequeno (spec #4418): fechado para a lógica, ainda na tela até a mola acabar. */
+  const [bigClosing, setBigClosing] = useState(false);
+  /** O pequeno do [Ver mais] clicado: o grande nasce do tamanho dele. */
+  const bigFrom = useRef<Size | null>(null);
+  /** A mola em andamento: um clique no meio dela a solta. */
+  const spring = useRef<() => void>(() => {});
   /** A pergunta "Precisa de mais alguma coisa?" no balão (o relógio, spec #32534). */
   const [asking, setAsking] = useState(false);
   /** O balão na tela é o do fim do pedido: o relógio corre. */
@@ -145,7 +155,9 @@ export function CatBubble({ reduced, hidden = false, onShown, drop, yieldTo = fa
       // O pedido da barra do Calendário mostra a resposta só nela (T35285).
       if (!turnInCorner(e)) return;
       if (e.type === "started") {
+        spring.current();
         setBigOpen(false);
+        setBigClosing(false);
         setAnnounce("");
       }
       f.event(e, performance.now());
@@ -196,10 +208,10 @@ export function CatBubble({ reduced, hidden = false, onShown, drop, yieldTo = fa
       if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopPropagation();
-      setBigOpen(false);
+      closeBig();
     };
     const onDown = (e: PointerEvent) => {
-      if (big.current && !big.current.contains(e.target as Node)) setBigOpen(false);
+      if (big.current && !big.current.contains(e.target as Node)) closeBig();
     };
     window.addEventListener("keydown", onKey, true);
     document.addEventListener("pointerdown", onDown, true);
@@ -247,6 +259,38 @@ export function CatBubble({ reduced, hidden = false, onShown, drop, yieldTo = fa
   }, [!!view, bigOpen, hidden, hovering]);
 
   const keepFocus = (e: React.MouseEvent | React.PointerEvent) => e.preventDefault();
+
+  /** O pequeno da resposta na tela (escondido embaixo do grande, mas no lugar): o tamanho para onde o grande volta. */
+  const smallShell = () => big.current?.parentElement?.querySelector<HTMLElement>('.kn-bubble-slot:not([data-phase="exit"]) > .kn-bubble[data-answer]') ?? null;
+  const sizeOf = (el: Element): Size => {
+    const r = el.getBoundingClientRect();
+    return { w: r.width, h: r.height };
+  };
+  /** O grande abriu: nasce do tamanho do pequeno e cresce até o dele, antes da 1ª pintura. */
+  useLayoutEffect(() => {
+    const el = big.current;
+    const from = bigFrom.current;
+    bigFrom.current = null;
+    if (!bigOpen || !el || !from) return;
+    spring.current();
+    spring.current = springSize(el, bigText.current, from, sizeOf(el), { reduced: reducedNow(reduced), done: () => {} });
+  }, [bigOpen]);
+  useEffect(() => () => spring.current(), []);
+  /** O Esc e o clique fora: o grande encolhe até o pequeno e sai no fim; sem o pequeno, ou sem mola, sai na hora. */
+  const closeBig = () => {
+    const el = big.current;
+    const small = smallShell();
+    spring.current();
+    setBigOpen(false);
+    if (!el || !small) return;
+    setBigClosing(true);
+    spring.current = springSize(el, bigText.current, sizeOf(el), sizeOf(small), {
+      reduced: reducedNow(reduced),
+      hold: true,
+      done: () => setBigClosing(false),
+    });
+  };
+  const bigShown = bigOpen || bigClosing;
   // Quem mais usa o canto (a proposta da reunião, spec #8360) espera o balão da resposta sair.
   const showing = !!view || bigOpen;
   // No layout effect, e não no `useEffect` (T16835): o `setState` do dono entra antes da pintura, então a proposta monta
@@ -269,10 +313,13 @@ export function CatBubble({ reduced, hidden = false, onShown, drop, yieldTo = fa
     <>
       {/* Com o balão grande aberto, o pequeno espera embaixo dele (não é fechado) e volta quando o grande fecha. */}
       {/* A troca entre os balões (spec #11652): a linha de estado, a resposta e o erro têm cada um a sua `view.key`. */}
-      <BubblePresence itemKey={view && !bigOpen && !hidden ? `resposta-${view.key}` : null} reduced={reduced}>
+      {/* O pequeno fica montado embaixo do grande, escondido (`data-under-big`): sem a saída dele, e o grande volta ao tamanho dele. */}
+      <BubblePresence itemKey={view && !hidden ? `resposta-${view.key}` : null} reduced={reduced}>
         {view ? (
           <div
             className="kn-bubble-shell kn-bubble"
+            data-answer=""
+            data-under-big={bigShown || undefined}
             data-error={view.error || undefined}
             title={view.error ? view.full : undefined}
             data-reduced={reduced || undefined}
@@ -301,6 +348,8 @@ export function CatBubble({ reduced, hidden = false, onShown, drop, yieldTo = fa
                 onMouseDown={keepFocus}
                 onClick={(e) => {
                   e.stopPropagation();
+                  const shell = e.currentTarget.closest(".kn-bubble");
+                  bigFrom.current = shell ? sizeOf(shell) : null;
                   setBigOpen(true);
                 }}
               >
@@ -351,14 +400,21 @@ export function CatBubble({ reduced, hidden = false, onShown, drop, yieldTo = fa
           </div>
         ) : null}
       </BubblePresence>
-      {bigOpen && !hidden ? (
-        <div className="kn-bubble-big kn-bubble-wide" ref={big} onMouseDown={keepFocus} onClick={(e) => openMdLink(e.target)}
+      {bigShown && !hidden ? (
+        // A moldura (o vidro, o contorno e o rabo em seta) e, dentro dela, o texto que rola (spec #4418, parte 5).
+        <div className="kn-bubble-big kn-bubble-wide kn-bubble-answer" ref={big} data-closing={bigClosing || undefined}
+          onMouseDown={keepFocus} onClick={(e) => openMdLink(e.target)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && openMdLink(e.target)) e.preventDefault();
           }}
           aria-label={t("hub.bubble.answer")}
         >
-          <MdView className="kn-bubble-big-text" text={said} links={saidLinks} />
+          <div className="kn-bubble-big-scroll">
+            <div ref={bigText}>
+              <MdView className="kn-bubble-big-text" text={said} links={saidLinks} />
+            </div>
+          </div>
+          <BubbleTail />
         </div>
       ) : null}
       <div className="kn-visually-hidden" aria-live="polite">
