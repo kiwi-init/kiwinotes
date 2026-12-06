@@ -38,9 +38,16 @@ enum IslandDictationScene {
     static func make(_ d: IslandDictationViewState, island: IslandViewState, version: Int) -> (IslandScene, IslandDictationLayout) {
         let l = d.layout(notch: island.screen.notch)
         var scene = IslandScene(id: id, size: l.size)
-        if !l.left.isEmpty { scene.left = AnyView(IslandMarks(marks: l.left, dictation: d, island: island).frame(maxWidth: .infinity)) }
-        if !l.right.isEmpty { scene.right = AnyView(IslandMarks(marks: l.right, dictation: d, island: island).frame(maxWidth: .infinity)) }
-        if let below = l.below { scene.below = AnyView(IslandBelow(below: below)) }
+        // The island puts its inner margin on the outer side of each wing (spec #4418); here, only the room to the camera.
+        let gap = island.screen.hasNotch ? IslandLayout.cameraGap : 0
+        let notch = island.screen.hasNotch
+        if !l.left.isEmpty {
+            scene.left = AnyView(IslandMarks(marks: l.left, dictation: d, island: island, trailing: gap).frame(maxWidth: .infinity))
+        }
+        if !l.right.isEmpty {
+            scene.right = AnyView(IslandMarks(marks: l.right, dictation: d, island: island, leading: gap).frame(maxWidth: .infinity))
+        }
+        if let below = l.below { scene.below = AnyView(IslandBelow(below: below, notch: notch)) }
         if l.controls {
             scene.hover = AnyView(
                 HStack(spacing: 28) {
@@ -53,7 +60,7 @@ enum IslandDictationScene {
             )
         } else if let below = l.below {
             // Outside listening the hover keeps the island as it is: the same text under the camera, no shortcuts.
-            scene.hover = AnyView(IslandBelow(below: below))
+            scene.hover = AnyView(IslandBelow(below: below, notch: notch))
         }
         if let drop = l.drop {
             let rest = IslandLayout.shape(island.screen, stage: .rest, activity: l.size)
@@ -73,6 +80,9 @@ struct IslandMarks: View {
     @ObservedObject var island: IslandViewState
     /// How many bars the waves get here (a wing is narrow).
     var bars = IslandDictation.wingBars
+    /// The room on each side: toward the camera in a wing, the drop's inner margin in the drop.
+    var leading: CGFloat = 0
+    var trailing: CGFloat = 0
 
     var body: some View {
         HStack(spacing: 8) {
@@ -80,7 +90,8 @@ struct IslandMarks: View {
                 view(mark)
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.leading, leading)
+        .padding(.trailing, trailing)
         .foregroundStyle(.white)
     }
 
@@ -109,8 +120,6 @@ struct IslandMarks: View {
                 .lineLimit(1)
                 .truncationMode(.head)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                // Clear of the round corner of the open island (T2439's shoulders grow when it opens).
-                .padding(.trailing, 12)
                 .animation(nil, value: text)
                 .accessibilityAddTraits(.updatesFrequently)
         case .doneLabel:
@@ -122,6 +131,7 @@ struct IslandMarks: View {
 /// Under the camera, in the wide island: the live text (the last two lines) or the message.
 struct IslandBelow: View {
     let below: IslandDictationBelow
+    let notch: Bool
 
     var body: some View {
         Group {
@@ -142,7 +152,8 @@ struct IslandBelow: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(.horizontal, 26)
+        // The island's inner margin (spec #4418), from the real edge and at the height of the last line.
+        .padding(.horizontal, IslandLayout.wideSide(notch: notch, bottomGap: IslandDictation.belowBottomGap))
         .padding(.top, 4)
     }
 }
@@ -163,7 +174,8 @@ struct IslandDrop: View {
             // The shadow is a still layer of its own: a `.shadow` on the pill would be drawn again at each frame of the
             // waves (the CPU of form B doubled with it).
             Capsule(style: .continuous).fill(.black.opacity(0.3)).blur(radius: 10).offset(y: 4)
-            IslandMarks(marks: drop.marks, dictation: dictation, island: island, bars: IslandDictation.wideBars)
+            IslandMarks(marks: drop.marks, dictation: dictation, island: island, bars: IslandDictation.wideBars,
+                        leading: IslandDictationDrop.side, trailing: IslandDictationDrop.side)
                 .frame(width: drop.width, height: IslandDictationDrop.height)
                 .background { if !glass { Capsule(style: .continuous).fill(.black) } }
                 .modifier(IslandDropGlass(on: glass))

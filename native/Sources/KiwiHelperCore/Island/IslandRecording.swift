@@ -22,7 +22,7 @@ public struct IslandRecording: Equatable {
 
     public static let savedFor: TimeInterval = 1.2
     /// As asas: o ponto à esquerda da câmera, o tempo à direita.
-    public static let wing: CGFloat = 52
+    public static let wing: CGFloat = IslandLayout.wing(40)
     /// O hover: a altura abaixo da câmera e a largura mínima.
     public static let hover = CGSize(width: 340, height: 64)
 

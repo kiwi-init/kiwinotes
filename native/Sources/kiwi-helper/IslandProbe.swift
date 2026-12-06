@@ -17,6 +17,8 @@ import SwiftUI
 /// - `--checks`: os tempos do hover, o clique que passa fora da forma, o interruptor, o "Reduzir movimento" e o "Reduzir
 ///   transparência" (injetado, sem mexer no ajuste do Mac).
 /// - `--cpu <s>`: a CPU do processo inteiro em cada cena parada, por `s` segundos.
+/// - `--margins`: no lugar dos quadros, a margem interna de cada estado parado das cenas (spec #4418): a menor distância do
+///   texto e dos ícones até a borda da forma, e da gota.
 ///
 /// Uma linha JSON no fim; sai com 1 se algo falhar.
 @MainActor
@@ -32,6 +34,8 @@ enum IslandProbe {
         var cpu: Double = 0
         /// A página do gato (`dist/catoverlay`): a cena "kiwi-gato" e as conferências da forma B (T2441).
         var catPage: String?
+        /// Mede as margens no lugar de gravar os quadros (spec #4418).
+        var margins = false
     }
 
     static func run(_ o: Options) async -> Int32 {
@@ -42,6 +46,7 @@ enum IslandProbe {
         var ok = true
         if o.reduceMotion { setenv("KIWI_REDUCE_MOTION", "1", 1) }
         var recorded: [[String: Any]] = []
+        var margins: [[String: Any]] = []
         for scene in o.scenes {
             for screenName in o.screens {
                 for appearance in o.appearances {
@@ -65,6 +70,13 @@ enum IslandProbe {
                         }
                         var name = "\(scene)-\(screenName)-\(backdrop)-\(appearance)"
                         if o.reduceMotion { name += "-reduce" }
+                        if o.margins {
+                            let m = await rig.margins(steps)
+                            margins.append(["name": name] .merging(m.summary) { a, _ in a })
+                            ok = ok && m.ok
+                            rig.close()
+                            continue
+                        }
                         let frames = await rig.record(steps, to: out.appendingPathComponent(name, isDirectory: true))
                         recorded.append(["name": name, "frames": frames])
                         ok = ok && frames > 0
@@ -74,6 +86,7 @@ enum IslandProbe {
             }
         }
         if !recorded.isEmpty { result["scenes"] = recorded }
+        if !margins.isEmpty { result["margins"] = margins }
         if o.checks {
             let checks = await self.checks()
             let kiwi = await kiwiChecks(catPage: o.catPage)
@@ -816,6 +829,73 @@ final class IslandProbeRig {
     }
 
     func stopRecording() { island.meetingRecording(nil) }
+
+    /**
+     As margens da cena (spec #4418, harry #4409): roda os passos e, em cada estado parado (a forma igual há 0,6 s e nenhum
+     passo há 0,3 s), captura a ilha sozinha e mede a menor distância do conteúdo claro até a borda da forma, linha por
+     linha (`IslandMargin`); com a gota do ditado, a dela também. Sozinho, o vidro sai cinza e sem fundo (#3651), o que aqui
+     ajuda: a forma fica opaca e escura, e o texto, claro. O brilho da borda do vidro (1,5 pt) não conta como conteúdo.
+     */
+    func margins(_ steps: (Double, [IslandProbe.Step])) async -> (ok: Bool, summary: [String: Any]) {
+        let (duration, list) = steps
+        var pending = list.sorted { $0.at < $1.at }
+        let start = ProcessInfo.processInfo.systemUptime
+        var shape = island.state.shape
+        var shapeAt = 0.0, stepAt = 0.0
+        var seen = Set<String>()
+        var samples: [[String: Any]] = []
+        var minLeft = CGFloat.infinity, minRight = CGFloat.infinity
+        let floor = IslandLayout.inset - 1
+        while true {
+            let t = ProcessInfo.processInfo.systemUptime - start
+            // Depois do último passo, mais um pouco: o estado final também se mede.
+            if t > duration + 0.7 { break }
+            while let first = pending.first, first.at <= t {
+                pending.removeFirst()
+                first.run(self)
+                stepAt = t
+            }
+            if island.state.shape != shape { shape = island.state.shape; shapeAt = t }
+            let scene = island.state.scene
+            let key = "\(island.stage.rawValue) \(Int(shape.width))×\(Int(shape.height)) \(scene?.id ?? "-") \(scene?.version ?? 0) \(island.state.contentShown)"
+            if shape.visible, t - shapeAt >= 0.6, t - stepAt >= 0.3, !seen.contains(key) {
+                seen.insert(key)
+                for (part, m) in margin() {
+                    minLeft = min(minLeft, m.left)
+                    minRight = min(minRight, m.right)
+                    samples.append(["state": key, "part": part, "left": Double(m.left), "right": Double(m.right)])
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(40))
+        }
+        let ok = !samples.isEmpty && minLeft >= floor && minRight >= floor
+        var summary: [String: Any] = ["ok": ok, "samples": samples.count]
+        if !samples.isEmpty { summary["left"] = Double(minLeft); summary["right"] = Double(minRight) }
+        // Só os estados abaixo do piso, para achar onde.
+        let low = samples.filter { ($0["left"] as? Double ?? 99) < floor || ($0["right"] as? Double ?? 99) < floor }
+        if !low.isEmpty { summary["low"] = low }
+        return (ok, summary)
+    }
+
+    /// As margens, em pt, da forma de agora e, com a gota do ditado, da gota.
+    func margin() -> [(String, (left: CGFloat, right: CGFloat))] {
+        guard let panel, let image = ProbeCapture.composite([panel]) else { return [] }
+        let px = Pixels(image)
+        let scale = CGFloat(px.w) / IslandLayout.window.width
+        let rim = island.state.appearance == .glass ? Int((1.5 * scale).rounded()) : 0
+        var parts: [(String, CGRect)] = [("ilha", IslandLayout.shapeRect(island.state.shape, screen: screen))]
+        if let scene = island.state.scene, scene.id == IslandDictationScene.id, let drop = scene.outsideFrame {
+            parts.append(("gota", drop))
+        }
+        return parts.compactMap { part, r in
+            guard let m = IslandMargin.measure(px.data, width: px.w, height: px.h,
+                                               x0: Int((r.minX * scale).rounded(.down)), y0: Int((r.minY * scale).rounded(.down)),
+                                               x1: Int((r.maxX * scale).rounded(.up)), y1: Int((r.maxY * scale).rounded(.up)),
+                                               rim: rim) else { return nil }
+            let round = { (v: Int) in (CGFloat(v) / scale * 2).rounded(.down) / 2 }
+            return (part, (round(m.left), round(m.right)))
+        }
+    }
 
     /// Grava a cena a 30 quadros por segundo, em PNG.
     func record(_ steps: (Double, [IslandProbe.Step]), to dir: URL) async -> Int {

@@ -26,18 +26,18 @@ enum IslandKiwiScene {
     static let id = "kiwi"
 
     /// A altura do texto da resposta, como a view o desenha (13 pt, na largura da conversa), sem o teto.
-    static func answerHeight(_ bubble: IslandKiwi.Bubble?) -> CGFloat {
+    static func answerHeight(_ bubble: IslandKiwi.Bubble?, notch: Bool) -> CGFloat {
         guard let bubble else { return 0 }
         if bubble.progress { return IslandKiwiLayout.line }
         let text = IslandKiwiText.plain(bubble.text).replacingOccurrences(of: "**", with: "")
         let rect = NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium)])
-            .boundingRect(with: CGSize(width: IslandKiwiLayout.textWidth, height: .greatestFiniteMagnitude),
+            .boundingRect(with: CGSize(width: IslandKiwiLayout.textWidth(notch: notch), height: .greatestFiniteMagnitude),
                           options: [.usesLineFragmentOrigin, .usesFontLeading])
         return rect.height.rounded(.up) + 2
     }
 
     static func make(_ k: IslandKiwiState, notch: Bool, reduceMotion: Bool) -> IslandScene {
-        let answer = answerHeight(k.kiwi.bubble)
+        let answer = answerHeight(k.kiwi.bubble, notch: notch)
         var scene = IslandScene(id: id, size: IslandKiwiLayout.size(k.kiwi, form: k.form, answer: answer))
         let dot = IslandKiwiDot(mood: k.kiwi.mood, reduceMotion: reduceMotion)
         let progress = IslandKiwiProgress(mood: k.kiwi.mood, reduceMotion: reduceMotion)
@@ -51,7 +51,8 @@ enum IslandKiwiScene {
         if scene.size.below > 0 {
             // A conversa desenha a foto desta cena, não o modelo vivo: na saída, a cena que sai fica como estava (o pedido e
             // a resposta), mesmo com o modelo já zerado para o próximo pedido.
-            let view = AnyView(IslandKiwiConversation(model: k, kiwi: k.kiwi, answer: min(answer, IslandKiwiLayout.answerMax)))
+            let view = AnyView(IslandKiwiConversation(model: k, kiwi: k.kiwi, answer: min(answer, IslandKiwiLayout.answerMax),
+                                                     notch: notch))
             scene.below = view
             scene.keepsBelowOnHover = true
         }
@@ -101,6 +102,7 @@ private struct IslandKiwiConversation: View {
     @ObservedObject var model: IslandKiwiState
     let kiwi: IslandKiwi
     let answer: CGFloat
+    let notch: Bool
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -144,7 +146,7 @@ private struct IslandKiwiConversation: View {
                     .foregroundStyle(.white.opacity(0.6)).frame(height: IslandKiwiLayout.line)
             }
         }
-        .padding(.horizontal, IslandKiwiLayout.padding)
+        .padding(.horizontal, IslandKiwiLayout.padding(notch: notch))
         .padding(.top, 8)
         .padding(.bottom, IslandKiwiLayout.bottom)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

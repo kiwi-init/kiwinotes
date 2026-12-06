@@ -102,13 +102,13 @@ public struct IslandKiwi: Equatable {
 
 /// As medidas do Kiwi na ilha.
 public enum IslandKiwiLayout {
-    /// As asas, dos lados da câmera: o ponto do Kiwi à esquerda, o andamento à direita.
-    public static let wings = IslandActivitySize(left: 30, right: 44)
+    /// As asas, dos lados da câmera: o ponto do Kiwi (8 pt) à esquerda, o andamento (os pontinhos, 18 pt) à direita, com a
+    /// margem interna (spec #4418).
+    public static let wings = IslandActivitySize(left: IslandLayout.wing(8), right: IslandLayout.wing(18))
     /// A largura da conversa (a da ilha aberta, para o campo não pular quando ela fecha).
     public static let width: CGFloat = IslandLayout.open.width
-    /// As margens da conversa, dos lados e embaixo, e o espaço entre as linhas.
-    public static let padding: CGFloat = 22
-    public static let bottom: CGFloat = 16
+    /// A margem de baixo da conversa e o espaço entre as linhas.
+    public static let bottom: CGFloat = IslandLayout.inset
     public static let spacing: CGFloat = 10
     /// O campo de texto.
     public static let field: CGFloat = 40
@@ -118,8 +118,11 @@ public enum IslandKiwiLayout {
     public static let actions: CGFloat = 24
     /// A resposta cresce até aqui, e o resto rola dentro dela.
     public static let answerMax: CGFloat = 168
+    /// A margem dos lados da conversa (spec #4418, harry #4409): a margem interna a partir da borda de verdade, depois do
+    /// ombro e no canto de baixo. Antes eram 22 pt do retângulo, e com notch o texto ficava a 3 pt da borda.
+    public static func padding(notch: Bool) -> CGFloat { IslandLayout.wideSide(notch: notch, bottomGap: bottom) }
     /// A largura do texto da resposta (para medir a altura).
-    public static var textWidth: CGFloat { width - 2 * padding }
+    public static func textWidth(notch: Bool) -> CGFloat { width - 2 * padding(notch: notch) }
 
     /// A altura abaixo da câmera (a forma A). `answer`: a altura medida do texto do balão, sem o teto.
     public static func below(_ k: IslandKiwi, answer: CGFloat) -> CGFloat {
