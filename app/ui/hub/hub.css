@@ -453,15 +453,6 @@
 /* A web desligada (spec #104, T235): o [Ligar a pesquisa na web] embaixo da resposta, como o [Parar]; ligada, a frase. */
 .kn-bubble-web { display: block; }
 .kn-bubble-web-on { margin-top: 4px; color: var(--text-2); font-weight: 600; }
-/* O × do balão (spec #32534, Cena 3): o clique no balão não fecha, o × sim. Um selo no canto de cima, fora do texto,
-   como o × da cabeça do Kiwi no overlay; o texto e a medida do balão não mudam. */
-.kn-bubble-close {
-  position: absolute; top: -9px; right: -9px; z-index: 1;
-  display: grid; place-items: center; width: 22px; height: 22px; padding: 0;
-  border: 2px solid var(--text); border-radius: 50%; background: var(--surface); box-shadow: 2px 2px 0 var(--text);
-  color: var(--text); font: 600 14px / 1 var(--ui, inherit); cursor: pointer;
-}
-.kn-bubble-close:hover { background: var(--accent-soft, var(--surface)); }
 /* A pergunta antes de sair (o relógio, spec #32534): uma linha embaixo da resposta, que fica onde estava. */
 .kn-bubble-ask { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); font-weight: 600; }
 
@@ -494,6 +485,29 @@
   min-width: min(320px, var(--kn-bub-room, 320px));
   max-width: min(480px, var(--kn-bub-room, 480px));
 }
+
+/* A resposta aberta (spec #4418, parte 5, T4430): a moldura leva o vidro, o contorno e o rabo em seta, como o balão do
+   overlay; o texto rola por dentro dela (`.kn-bubble-big-scroll`), então o rabo, fora da caixa, não é cortado. A moldura
+   nasce do pequeno e volta a ele pela mola (`bigSpring.ts`); durante a mola, o texto fica na largura do fim e a moldura o
+   corta (`data-sizing`), sem rolagem. O pequeno espera embaixo, escondido e no lugar (`data-under-big`). */
+.kn-bubble-big.kn-bubble-answer {
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+  padding: 0;
+}
+.kn-bubble-big-scroll {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 16px;
+  border-radius: inherit;
+}
+.kn-bubble-big.kn-bubble-answer[data-sizing] { min-width: 0; }
+.kn-bubble-big.kn-bubble-answer[data-sizing] > .kn-bubble-big-scroll { overflow: hidden; }
+.kn-bubble[data-under-big] { visibility: hidden; }
+/* Fechando, o grande não recebe clique: ele é só a passagem de volta ao pequeno. */
+.kn-bubble-big[data-closing] { pointer-events: none; }
 
 /* A régua do balão: o mesmo texto, fora da tela, para medir se um trecho cabe. */
 .kn-bubble-measure {
@@ -551,7 +565,10 @@
   --kn-bubble-ink: var(--text);
   --kn-glass-tint: color-mix(in srgb, var(--bg) 62%, transparent);
   color-scheme: inherit;
-  border: 1.5px solid color-mix(in srgb, var(--kn-bubble-accent) 85%, transparent);
+  /* A borda do vidro, como a do overlay (spec #1942, T3020; spec #4418, parte 5): um fio claro, sem a cor do Kiwi; só o
+     erro tem cor. */
+  --kn-glass-edge: color-mix(in srgb, var(--text) 16%, transparent);
+  border: 1.5px solid var(--kn-glass-edge);
   background: var(--kn-glass-tint);
   -webkit-backdrop-filter: blur(22px) saturate(1.8);
   backdrop-filter: blur(22px) saturate(1.8);
@@ -561,7 +578,9 @@
 /* O rabo no mesmo vidro: o tint, o traço do contorno e sem a sombra dura de 4 px. */
 .kn-hub[data-glass="true"] .kn-bubble-tail .kn-tail-shadow { display: none; }
 .kn-hub[data-glass="true"] .kn-bubble-tail .kn-tail-fill { fill: color-mix(in srgb, var(--bg) 78%, transparent); }
-.kn-hub[data-glass="true"] .kn-bubble-tail .kn-tail-line { stroke-width: 1.5; }
+.kn-hub[data-glass="true"] .kn-bubble-tail .kn-tail-line { stroke-width: 1.5; stroke: var(--kn-glass-edge); }
+/* O erro: o contorno e o rabo em vermelho, como no overlay (`CatBubbleGlass.strokesOutline`). */
+.kn-hub[data-glass="true"] .kn-bubble-shell[data-error]:not([data-error="false"]) { --kn-glass-edge: color-mix(in srgb, var(--danger) 85%, transparent); }
 .kn-memory-actions[data-warn="true"] .kn-button[data-role="dismiss"] { padding: 0 var(--space-1, 4px); border-color: transparent; background: none; box-shadow: none; color: var(--text-2); }
 .kn-memory-actions[data-warn="true"] .kn-button[data-role="dismiss"]:hover { color: var(--text); background: none; }
 

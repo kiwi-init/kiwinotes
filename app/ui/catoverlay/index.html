@@ -51,20 +51,14 @@
         -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--fade-top, 0px), #000 calc(100% - var(--fade-bottom, 0px)), transparent 100%);
         mask-image: linear-gradient(to bottom, transparent 0, #000 var(--fade-top, 0px), #000 calc(100% - var(--fade-bottom, 0px)), transparent 100%);
       }
-      /* As ações do balão: o "Ver mais" de hoje; o × e a pergunta da conversa contínua (#13380) entram aqui. */
-      /* As ações: o × à esquerda (spec #13380) e o Ver mais à direita, quando o texto não cabe. */
-      #bubble-actions { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 12px; margin-top: 4px; }
+      /* As ações, à direita, como ficavam: o Ver mais, quando o texto não cabe, o [Parar] e a pesquisa na web. O × que
+         ficava à esquerda saiu (harry #3014, #4415, T4429). */
+      #bubble-actions { display: flex; flex: 0 0 auto; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 4px; }
       #bubble-more { display: none; }
       #bubble[data-more="true"] #bubble-more, #bubble[data-open="true"] #bubble-more { display: inline; }
       /* A pergunta antes de sair (spec #13380): uma linha embaixo da resposta, que fica onde estava. */
       #bubble-ask { display: none; flex: 0 0 auto; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); font-weight: 600; }
       #bubble[data-ask="true"] #bubble-ask { display: block; }
-      .kn-x {
-        display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%;
-        background: none; color: var(--text); font: 600 16px / 1 var(--ui); cursor: pointer;
-      }
-      .kn-x:hover { background: var(--accent-soft); }
-      .kn-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
       /* O clique no gato o fecha (spec #1942, harry #3014, T3020): o × da cabeça saiu. Só com o mouse sobre ele o helper
          deixa o clique chegar aqui (`set({catHover})`). */
       body[data-cat-hover="true"] #cat { cursor: pointer; }
@@ -148,7 +142,6 @@
       <div id="bubble-text" aria-hidden="true"></div>
       <div id="bubble-ask" aria-hidden="true">Precisa de mais alguma coisa?</div>
       <div id="bubble-actions">
-        <button id="bubble-close" class="kn-x" type="button" aria-label="Fechar">×</button>
         <button id="bubble-more" type="button" aria-expanded="false" aria-controls="bubble-text">Ver mais</button>
         <button id="bubble-stop" type="button">Parar</button>
         <button id="bubble-web" type="button">Ligar a pesquisa na web</button>

@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { webkit, type Page } from "playwright-core";
 import { connect, request } from "./cli";
-import { openWindow, type UiContext } from "./ui-page";
+import { escapeBubble, openWindow, type UiContext } from "./ui-page";
 import { fakeRegistry } from "../src/agent/fake/registry";
 
 const argv = process.argv.slice(2);
@@ -184,11 +184,12 @@ async function settled(p: Page, leftover: boolean) {
 /** Proposta → pergunta → resposta → aviso. */
 async function sequence(p: Page) {
   await invoke("agent.ask", { text: "faz o resumo executivo do projeto Mudança" });
-  // A resposta fica no canto, e a proposta espera por ela: o × troca uma pela outra (o clique no balão não fecha, spec
-  // #32534, Cena 3).
+  // A resposta fica no canto, e a proposta espera por ela: o Esc com o mouse no balão troca uma pela outra (o clique no
+  // balão não fecha, spec #32534, Cena 3; o × saiu, harry #4415, T4429).
   await live(p, ".kn-bubble:not(.kn-proposal-bubble):not(.kn-memory-bubble)");
   await Bun.sleep(600);
-  await p.locator(".kn-bubble-slot:not([data-phase='exit']) .kn-bubble:not(.kn-proposal-bubble):not(.kn-memory-bubble) .kn-bubble-close").click();
+  await p.locator(".kn-bubble-slot:not([data-phase='exit']) .kn-bubble:not(.kn-proposal-bubble):not(.kn-memory-bubble)").hover();
+  await escapeBubble(p);
   await live(p, ".kn-proposal-bubble");
   await Bun.sleep(1500);
   await p.locator(".kn-kiwicat-hit").click();

@@ -398,6 +398,16 @@ export async function peekKiwi(page: Page): Promise<void> {
   await page.mouse.move(x, y);
 }
 
+/**
+ * O Esc do balão do hub com o mouse em cima (T4429, #4834): o mouse já está no Kiwi ou no balão. O `hovering` chega ao
+ * ouvinte do Esc um render depois do mouse, e um Esc antes dele não fecha nada: espera a marca do `CatBubble`
+ * (`body[data-kiwi-esc="hover"]`), que só existe com o ouvinte armado pelo mouse.
+ */
+export async function escapeBubble(page: Page): Promise<void> {
+  await page.waitForSelector('body[data-kiwi-esc="hover"]', { state: "attached", timeout: 5_000 });
+  await page.keyboard.press("Escape");
+}
+
 export async function settle(page: Page): Promise<void> {
   await page.evaluate(async () => {
     await document.fonts.ready;

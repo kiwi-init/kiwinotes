@@ -17,6 +17,8 @@ import SwiftUI
 /// - `--checks`: os tempos do hover, o clique que passa fora da forma, o interruptor, o "Reduzir movimento" e o "Reduzir
 ///   transparência" (injetado, sem mexer no ajuste do Mac).
 /// - `--cpu <s>`: a CPU do processo inteiro em cada cena parada, por `s` segundos.
+/// - `--margins`: no lugar dos quadros, a margem interna de cada estado parado das cenas (spec #4418): a menor distância do
+///   texto e dos ícones até a borda da forma, e da gota.
 ///
 /// Uma linha JSON no fim; sai com 1 se algo falhar.
 @MainActor
@@ -32,6 +34,8 @@ enum IslandProbe {
         var cpu: Double = 0
         /// A página do gato (`dist/catoverlay`): a cena "kiwi-gato" e as conferências da forma B (T2441).
         var catPage: String?
+        /// Mede as margens no lugar de gravar os quadros (spec #4418).
+        var margins = false
     }
 
     static func run(_ o: Options) async -> Int32 {
@@ -42,6 +46,7 @@ enum IslandProbe {
         var ok = true
         if o.reduceMotion { setenv("KIWI_REDUCE_MOTION", "1", 1) }
         var recorded: [[String: Any]] = []
+        var margins: [[String: Any]] = []
         for scene in o.scenes {
             for screenName in o.screens {
                 for appearance in o.appearances {
@@ -65,6 +70,13 @@ enum IslandProbe {
                         }
                         var name = "\(scene)-\(screenName)-\(backdrop)-\(appearance)"
                         if o.reduceMotion { name += "-reduce" }
+                        if o.margins {
+                            let m = await rig.margins(steps)
+                            margins.append(["name": name] .merging(m.summary) { a, _ in a })
+                            ok = ok && m.ok
+                            rig.close()
+                            continue
+                        }
                         let frames = await rig.record(steps, to: out.appendingPathComponent(name, isDirectory: true))
                         recorded.append(["name": name, "frames": frames])
                         ok = ok && frames > 0
@@ -74,6 +86,7 @@ enum IslandProbe {
             }
         }
         if !recorded.isEmpty { result["scenes"] = recorded }
+        if !margins.isEmpty { result["margins"] = margins }
         if o.checks {
             let checks = await self.checks()
             let kiwi = await kiwiChecks(catPage: o.catPage)
@@ -461,6 +474,8 @@ enum IslandProbe {
         var holds: [Bool] = []
         island.onKiwiAsk = { asked.append($0) }
         island.onKiwiHold = { holds.append($0) }
+        var closes = 0
+        island.onKiwiClose = { closes += 1 }
         check("kiwi-route-grow", island.kiwiRoute == .grow, island.kiwiRoute?.rawValue ?? "nil")
 
         // O teclado (revisão do T2441, #2850): o campo aberto aceita o teclado e liga o monitor do clique; cada saída
@@ -512,6 +527,16 @@ enum IslandProbe {
         try? await Task.sleep(for: .milliseconds(300))
         let thinking = island.state.shape.height
         check("kiwi-grow-routes-to-island", island.kiwiShown && rig.cat?.probePanel?.isVisible != true)
+        // Sem o ✕ (spec #4418, parte 4, harry #4943): a linha do pedido tem o texto à esquerda e nada no canto direito,
+        // onde o ✕ ficava (20 pt antes da margem).
+        if let below = island.state.scene?.below {
+            let pad = IslandKiwiLayout.padding(notch: true), row = CGRect(x: 0, y: 8, width: IslandKiwiLayout.width, height: IslandKiwiLayout.line)
+            let text = ink(below, in: CGRect(x: pad, y: row.minY, width: 80, height: row.height))
+            let corner = ink(below, in: CGRect(x: row.maxX - pad - 30, y: row.minY, width: 32, height: row.height))
+            check("kiwi-no-close-button", (text ?? 0) > 50 && corner == 0, "texto \(text ?? -1) px, canto \(corner ?? -1) px")
+        } else {
+            check("kiwi-no-close-button", false, "sem a conversa")
+        }
         rig.catState("pronto")
         rig.catBubble(kiwiAnswer + " " + kiwiAnswer + " " + kiwiAnswer)
         try? await Task.sleep(for: .milliseconds(500))
@@ -550,9 +575,53 @@ enum IslandProbe {
         // A pessoa com a resposta: o app segura a saída enquanto o ponteiro está na conversa.
         rig.pointer(inside: true)
         try? await Task.sleep(for: .milliseconds(100))
+        let escArmed = island.kiwiEscapeArmed
         rig.pointer(inside: false)
         try? await Task.sleep(for: .milliseconds(100))
         check("kiwi-hold-while-reading", holds == [true, false], holds)
+
+        // Fechar sem o ✕ (spec #4418, parte 4, harry #4943): cada jeito manda o `catOverlay.close` (o `onKiwiClose`), e
+        // a ilha não sai sozinha, porque quem a tira é o app. O mouse saindo, que acabou de acontecer, é o primeiro.
+        check("kiwi-close-mouse-leaves", closes == 1, closes)
+        closes = 0
+        check("kiwi-close-esc-only-on-island", escArmed && !island.kiwiEscapeArmed, "dentro \(escArmed), fora \(island.kiwiEscapeArmed)")
+        island.kiwiEscape()
+        check("kiwi-close-esc-off-island-nothing", closes == 0, closes)
+        rig.pointer(inside: true)
+        try? await Task.sleep(for: .milliseconds(100))
+        island.kiwiEscape()
+        check("kiwi-close-esc", closes == 1, closes)
+        // O clique fora: o monitor liga com a resposta; o clique o desliga (a resposta já pediu para sair).
+        rig.pointer(inside: false)
+        try? await Task.sleep(for: .milliseconds(100))
+        closes = 0
+        // Uma resposta nova (na sondagem não há app para tirar a de antes) liga o monitor de novo.
+        rig.catBubble(kiwiAnswer + " " + kiwiAnswer)
+        try? await Task.sleep(for: .milliseconds(200))
+        let watching = rig.clickOutside != nil
+        rig.clickOutside?()
+        check("kiwi-close-click-outside", watching && closes == 1 && rig.clickOutside == nil, "monitor \(watching), \(closes)")
+        // No andamento, sair da ilha ou clicar em outro app não cancela o pedido; o Esc com o ponteiro nela, sim (como o ✕).
+        closes = 0
+        rig.catState("agindo")
+        rig.catBubble(kiwiProgress, progress: true)
+        try? await Task.sleep(for: .milliseconds(200))
+        let progressWatch = rig.clickOutside != nil
+        rig.pointer(inside: true)
+        try? await Task.sleep(for: .milliseconds(100))
+        rig.pointer(inside: false)
+        try? await Task.sleep(for: .milliseconds(100))
+        check("kiwi-progress-not-closed", !progressWatch && closes == 0, "monitor \(progressWatch), \(closes)")
+        rig.pointer(inside: true)
+        try? await Task.sleep(for: .milliseconds(100))
+        island.kiwiEscape()
+        check("kiwi-progress-esc-cancels", closes == 1, closes)
+        rig.pointer(inside: false)
+        try? await Task.sleep(for: .milliseconds(100))
+        rig.catState("pronto")
+        rig.catBubble(kiwiAnswer)
+        try? await Task.sleep(for: .milliseconds(300))
+        closes = 0
 
         // A saída: a ilha volta ao ponto, e a resposta sai junto com a forma, sem virar o "Pensando…" no caminho (revisão
         // do T2441, #2850). A conversa que sai é a foto da cena: desenhada antes e depois de o modelo zerar, é a mesma.
@@ -574,6 +643,8 @@ enum IslandProbe {
         rig.catHide()
         try? await Task.sleep(for: .milliseconds(600))
         check("kiwi-hide-back-to-dot", island.state.scene == nil && !island.kiwiShown)
+        check("kiwi-hide-stops-closing", rig.clickOutside == nil && !island.kiwiEscapeArmed && closes == 0,
+              "monitor \(rig.clickOutside != nil), esc \(island.kiwiEscapeArmed), \(closes)")
 
         // Desligada nos Ajustes: o gato volta para a janela de hoje.
         island.apply(IslandSettings(on: false, appearance: .black, kiwi: .grow))
@@ -614,6 +685,28 @@ enum IslandProbe {
             unsetenv("KIWI_REDUCE_MOTION")
         }
         return (ok, rows)
+    }
+
+    /// Os pixels de tinta (alfa ≥ 100) num retângulo da conversa desenhada (em pt, origem em cima, à esquerda).
+    private static func ink(_ view: AnyView, in rect: CGRect) -> Int? {
+        let r = ImageRenderer(content: view.frame(width: IslandKiwiLayout.width, height: 220).environment(\.colorScheme, .dark))
+        r.scale = 2
+        guard let cg = r.cgImage else { return nil }
+        let w = cg.width, h = cg.height
+        var data = [UInt8](repeating: 0, count: w * h * 4)
+        let drawn = data.withUnsafeMutableBytes { buf -> Bool in
+            guard let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drawn else { return nil }
+        var n = 0
+        for y in max(0, Int(rect.minY * 2))..<min(h, Int(rect.maxY * 2)) {
+            for x in max(0, Int(rect.minX * 2))..<min(w, Int(rect.maxX * 2)) where data[(y * w + x) * 4 + 3] >= 100 { n += 1 }
+        }
+        return n
     }
 
     // MARK: - A CPU
@@ -816,6 +909,73 @@ final class IslandProbeRig {
     }
 
     func stopRecording() { island.meetingRecording(nil) }
+
+    /**
+     As margens da cena (spec #4418, harry #4409): roda os passos e, em cada estado parado (a forma igual há 0,6 s e nenhum
+     passo há 0,3 s), captura a ilha sozinha e mede a menor distância do conteúdo claro até a borda da forma, linha por
+     linha (`IslandMargin`); com a gota do ditado, a dela também. Sozinho, o vidro sai cinza e sem fundo (#3651), o que aqui
+     ajuda: a forma fica opaca e escura, e o texto, claro. O brilho da borda do vidro (1,5 pt) não conta como conteúdo.
+     */
+    func margins(_ steps: (Double, [IslandProbe.Step])) async -> (ok: Bool, summary: [String: Any]) {
+        let (duration, list) = steps
+        var pending = list.sorted { $0.at < $1.at }
+        let start = ProcessInfo.processInfo.systemUptime
+        var shape = island.state.shape
+        var shapeAt = 0.0, stepAt = 0.0
+        var seen = Set<String>()
+        var samples: [[String: Any]] = []
+        var minLeft = CGFloat.infinity, minRight = CGFloat.infinity
+        let floor = IslandLayout.inset - 1
+        while true {
+            let t = ProcessInfo.processInfo.systemUptime - start
+            // Depois do último passo, mais um pouco: o estado final também se mede.
+            if t > duration + 0.7 { break }
+            while let first = pending.first, first.at <= t {
+                pending.removeFirst()
+                first.run(self)
+                stepAt = t
+            }
+            if island.state.shape != shape { shape = island.state.shape; shapeAt = t }
+            let scene = island.state.scene
+            let key = "\(island.stage.rawValue) \(Int(shape.width))×\(Int(shape.height)) \(scene?.id ?? "-") \(scene?.version ?? 0) \(island.state.contentShown)"
+            if shape.visible, t - shapeAt >= 0.6, t - stepAt >= 0.3, !seen.contains(key) {
+                seen.insert(key)
+                for (part, m) in margin() {
+                    minLeft = min(minLeft, m.left)
+                    minRight = min(minRight, m.right)
+                    samples.append(["state": key, "part": part, "left": Double(m.left), "right": Double(m.right)])
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(40))
+        }
+        let ok = !samples.isEmpty && minLeft >= floor && minRight >= floor
+        var summary: [String: Any] = ["ok": ok, "samples": samples.count]
+        if !samples.isEmpty { summary["left"] = Double(minLeft); summary["right"] = Double(minRight) }
+        // Só os estados abaixo do piso, para achar onde.
+        let low = samples.filter { ($0["left"] as? Double ?? 99) < floor || ($0["right"] as? Double ?? 99) < floor }
+        if !low.isEmpty { summary["low"] = low }
+        return (ok, summary)
+    }
+
+    /// As margens, em pt, da forma de agora e, com a gota do ditado, da gota.
+    func margin() -> [(String, (left: CGFloat, right: CGFloat))] {
+        guard let panel, let image = ProbeCapture.composite([panel]) else { return [] }
+        let px = Pixels(image)
+        let scale = CGFloat(px.w) / IslandLayout.window.width
+        let rim = island.state.appearance == .glass ? Int((1.5 * scale).rounded()) : 0
+        var parts: [(String, CGRect)] = [("ilha", IslandLayout.shapeRect(island.state.shape, screen: screen))]
+        if let scene = island.state.scene, scene.id == IslandDictationScene.id, let drop = scene.outsideFrame {
+            parts.append(("gota", drop))
+        }
+        return parts.compactMap { part, r in
+            guard let m = IslandMargin.measure(px.data, width: px.w, height: px.h,
+                                               x0: Int((r.minX * scale).rounded(.down)), y0: Int((r.minY * scale).rounded(.down)),
+                                               x1: Int((r.maxX * scale).rounded(.up)), y1: Int((r.maxY * scale).rounded(.up)),
+                                               rim: rim) else { return nil }
+            let round = { (v: Int) in (CGFloat(v) / scale * 2).rounded(.down) / 2 }
+            return (part, (round(m.left), round(m.right)))
+        }
+    }
 
     /// Grava a cena a 30 quadros por segundo, em PNG.
     func record(_ steps: (Double, [IslandProbe.Step]), to dir: URL) async -> Int {

@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { webkit, type Page } from "playwright-core";
 import { connect, request } from "./cli";
-import { openWindow, type UiContext } from "./ui-page";
+import { escapeBubble, openWindow, type UiContext } from "./ui-page";
 import { fakeRegistry } from "../src/agent/fake/registry";
 import { CAT_BODY, type TailSide } from "../ui/kiwicat-v2/bubbleTail";
 import { overlayPlacement } from "../ui/catoverlay/placement";
@@ -185,6 +185,13 @@ try {
         await invoke("agent.ask", { text: "oi" });
         await p.waitForSelector(".kn-bubble-slot:not([data-phase='exit']) .kn-bubble");
         await p.waitForFunction(() => document.querySelector<HTMLElement>('.kn-kiwicat')?.dataset.state !== "agindo");
+        // O pedido acabou: o balão da resposta, sem o [Parar] do andamento (T4429, #4911). Com o pedido correndo, o balão
+        // à vista ainda é o andamento, e o Esc lá embaixo é o [Parar] (decisão #33542): se o turno acaba antes do cancel,
+        // a resposta entra num balão novo e o passo espera um balão que não sai.
+        await p.waitForFunction(() => {
+          const b = document.querySelector(".kn-bubble-slot:not([data-phase='exit']) .kn-bubble");
+          return !!b && !b.querySelector(".kn-bubble-stop");
+        }, undefined, { timeout: 15_000 });
         // O texto termina de "digitar" antes do print.
         for (let last = "", n = 0; ; n++) {
           const now = await p.locator(".kn-bubble-slot:not([data-phase='exit']) .kn-bubble").innerText();
@@ -198,8 +205,9 @@ try {
         what = `hub ${size.name} (${size.width}×${size.height}), ${lugar}, resposta`;
         checkTip(m, what);
         await clipShot(p, m, `hub-${size.width}-${where}-resposta.png`, `Hub ${size.width}×${size.height}, ${lugar}: a resposta`);
-        // O clique no balão não fecha mais; quem fecha é o × (spec #32534, Cena 3).
-        await p.locator(".kn-bubble-slot:not([data-phase='exit']) .kn-bubble-close").click();
+        // O clique no balão não fecha (spec #32534, Cena 3), e o × saiu (harry #4415, T4429): o Esc com o mouse no balão.
+        await p.locator(".kn-bubble-slot:not([data-phase='exit']) .kn-bubble").hover();
+        await escapeBubble(p);
         await p.waitForSelector(".kn-bubble-slot .kn-bubble", { state: "detached" });
       }
       assert.deepEqual(w.report.problems, [], "problemas na página");

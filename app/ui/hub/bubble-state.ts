@@ -12,7 +12,7 @@
 //   começo da resposta final, cortado no fim de uma frase que caiba (`summaryOf`). O [Ver mais] aparece quando a
 //   resposta inteira é maior que o resumo, e mostra tudo o que o agente disse no pedido.
 // - No erro, o balão mostra a mensagem. Um pedido novo fecha o balão do anterior. O clique no balão não fecha (spec
-//   #32534): quem fecha é o ×, o Esc e o relógio (`bubble-clock.ts`); a última resposta volta com o mouse no Kiwi.
+//   #32534): quem fecha é o Esc, o clique no Kiwi e o relógio (`bubble-clock.ts`); a última resposta volta com o mouse no Kiwi.
 // - O texto nunca é reescrito: só cortado. Nada aqui interpreta HTML (a tela mostra como texto).
 // - O markdown (spec #17679): o balão pequeno mostra o texto corrido, sem `**`, `#`, `|` nem a crase. O corte é feito
 //   nesse texto, e não no cru.
@@ -31,7 +31,7 @@ export const webLine = (): string => t("hub.step.web");
 /**
  * Quanto a resposta fica na tela antes de dar lugar a um balão com ação (a memória, a rotina, a proposta; T28350): o
  * tempo de leitura de antes do balão único, 1,5 s mais 60 ms por caractere, entre 2 e 8 s. Sem balão esperando, a
- * resposta fica até o × ou o Esc, ou até o relógio do balão a tirar (spec #32534, Cena 3).
+ * resposta fica até o Esc, ou até o relógio do balão a tirar (spec #32534, Cena 3).
  */
 export function readingMs(text: string): number {
   return Math.min(8000, Math.max(2000, 1500 + 60 * [...text].length));
@@ -238,7 +238,7 @@ export class BubbleFeed {
   private webOff = false;
   /**
    * A resposta do pedido anterior, parada no canto depois do `started` do novo (T15377): ela sai no mesmo quadro em que
-   * o primeiro balão do novo entra, e não antes, com o canto vazio entre elas. Sai também no fim do pedido, no × ou
+   * o primeiro balão do novo entra, e não antes, com o canto vazio entre elas. Sai também no fim do pedido, no Esc ou
    * no `ANSWER_HOLD_MS`.
    */
   private held: { view: BubbleView; until: number } | null = null;
@@ -264,7 +264,7 @@ export class BubbleFeed {
   setReduced(_on: boolean): void {}
 
   /**
-   * O pedido do balão ainda corre (spec #32534, decisão #33542): o × e o Esc fazem o mesmo que o [Parar], como no
+   * O pedido do balão ainda corre (spec #32534, decisão #33542): o Esc faz o mesmo que o [Parar], como no
    * overlay. Fora do pedido (acabou, ou o balão já foi fechado), os dois só fecham.
    */
   working(): boolean {
@@ -399,9 +399,9 @@ export class BubbleFeed {
   }
 
   /**
-   * O balão sai (o ×, o Esc, o relógio, a vez de um balão com ação): o resto deste pedido não aparece mais. A resposta
+   * O balão sai (o Esc, o relógio, a vez de um balão com ação): o resto deste pedido não aparece mais. A resposta
    * pronta fica guardada para voltar com o mouse no Kiwi (`recall`, spec #32534), até o próximo pedido; `keep: false`
-   * (o pedido novo mandado pelo campo) a esquece. O "Não ouvi" fechado pelo × ou pelo Esc guarda a resposta que ele
+   * (o pedido novo mandado pelo campo) a esquece. O "Não ouvi" fechado pelo Esc guarda a resposta que ele
    * cobria (#33986): ela também volta com o mouse.
    */
   close(keep = true): void {

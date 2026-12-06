@@ -6,7 +6,6 @@ export const enCatOverlay: { readonly [K in keyof typeof ptCatOverlay]: string }
   "catOverlay.more": "See more",
   "catOverlay.less": "See less",
   "catOverlay.ask": "Need anything else?",
-  "catOverlay.closeBubble": "Close",
   "catOverlay.closeCat": "Close Kiwi",
   "catOverlay.stop": "Stop",
   "catOverlay.heard": "What Kiwi heard",

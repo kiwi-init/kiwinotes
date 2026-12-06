@@ -1,5 +1,5 @@
 // O balão no mouse (spec #32534): todo balão do Kiwi, no Hub e no overlay, só aparece com o mouse em cima do Kiwi ou
-// do balão, e sai 250 ms depois que o mouse sai. Com o "Ver mais" aberto, fica (preso) até o ×, o Esc ou um clique fora.
+// do balão, e sai 250 ms depois que o mouse sai. Com o "Ver mais" aberto, fica (preso) até o Esc ou um clique fora.
 // A regra é só esta, sem a tela: o Hub (KiwiCat.tsx) e a página do overlay (catoverlay/main.ts) a usam igual.
 
 /** Quanto o balão espera depois que o mouse sai do Kiwi e do balão: o tempo de ir de um ao outro. */

@@ -38,6 +38,7 @@ import { TerminalMcpRows } from "./TerminalMcpRows.tsx";
 import "./agent.css";
 import { runAgent, setAgentChecking, setAgentStatus, useAgentStore } from "./agentStore.ts";
 import { CatColorRow, CatPlaceRow, CatRow, OverlayCatRow } from "./CatRow";
+import { KiwiReplyRow } from "./KiwiReplyRow";
 
 /** O pedido do "Testar" mais longo que a seção manda. */
 const TEST_MAX = 500;
@@ -233,6 +234,8 @@ export function AgentSection({ part }: { part: AgentPart }) {
           <CatColorRow agentEnabled={status.enabled} />
           <OverlayCatRow />
           <CatPlaceRow />
+          {/* "Quando você chama pela ilha" (spec #4418): logo abaixo da posição e do tamanho, que ela pode trocar por uma resposta. */}
+          <KiwiReplyRow />
 
 
           {/* A notificação quando o agente espera uma resposta (spec #9839): só com o agente ligado. */}

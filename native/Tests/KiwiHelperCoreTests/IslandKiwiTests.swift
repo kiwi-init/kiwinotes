@@ -109,4 +109,34 @@ final class IslandKiwiTests: XCTestCase {
         progress.bubble?.progress = true
         XCTAssertFalse(progress.bubble!.hasActions)
     }
+
+    /// Sem o ✕ (spec #4418, parte 4, harry #4943): o Esc com o ponteiro na conversa, o clique fora e o mouse saindo.
+    func testTheEscClosesTheConversationOnlyWithThePointerOnIt() {
+        let thinking = IslandKiwi(question: "Oi")
+        let answer = IslandKiwi(question: "Oi", mood: .done, bubble: .init(text: "Uns 40 minutos."))
+        XCTAssertTrue(IslandKiwiClose.escape(answer, form: .grow, shown: true, pointerInside: true))
+        // No meio do pedido também: o Esc cancela, como o ✕ fazia.
+        XCTAssertTrue(IslandKiwiClose.escape(thinking, form: .grow, shown: true, pointerInside: true))
+        // Fora da ilha, o Esc é dos outros apps; com o campo aberto, é do campo; nas asas (o gato), é do balão dele.
+        XCTAssertFalse(IslandKiwiClose.escape(answer, form: .grow, shown: true, pointerInside: false))
+        XCTAssertFalse(IslandKiwiClose.escape(IslandKiwi(field: true), form: .grow, shown: true, pointerInside: true))
+        XCTAssertFalse(IslandKiwiClose.escape(answer, form: .cat, shown: true, pointerInside: true))
+        XCTAssertFalse(IslandKiwiClose.escape(answer, form: .grow, shown: false, pointerInside: true))
+        XCTAssertFalse(IslandKiwiClose.escape(IslandKiwi(), form: .grow, shown: true, pointerInside: true))
+    }
+
+    func testTheClickOutsideAndTheMouseLeavingCloseOnlyTheAnswer() {
+        let answer = IslandKiwi(question: "Oi", mood: .done, bubble: .init(text: "Uns 40 minutos."))
+        XCTAssertTrue(IslandKiwiClose.answer(answer, form: .grow, shown: true))
+        var error = answer
+        error.bubble = .init(text: "Não deu.", error: true)
+        XCTAssertTrue(IslandKiwiClose.answer(error, form: .grow, shown: true))
+        // O pensando e o andamento não: passar pela ilha ou clicar em outro app no meio do pedido não o cancela.
+        XCTAssertFalse(IslandKiwiClose.answer(IslandKiwi(question: "Oi"), form: .grow, shown: true))
+        var progress = answer
+        progress.bubble = .init(text: "Lendo 3 notas", progress: true)
+        XCTAssertFalse(IslandKiwiClose.answer(progress, form: .grow, shown: true))
+        XCTAssertFalse(IslandKiwiClose.answer(answer, form: .cat, shown: true))
+        XCTAssertFalse(IslandKiwiClose.answer(answer, form: .grow, shown: false))
+    }
 }

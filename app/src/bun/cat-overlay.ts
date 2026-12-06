@@ -121,7 +121,7 @@ export interface CatOverlayHost {
   send(command: CatOverlayCommand): void;
   /** Avisa as janelas se o gato está no overlay (o hub esconde o do canto). */
   where(overlay: boolean): void;
-  /** Cancela o pedido em andamento (o `agent.cancel`): o [Parar] e o × durante o trabalho (spec #32534, T33177). */
+  /** Cancela o pedido em andamento (o `agent.cancel`): o [Parar] e o fechar durante o trabalho (spec #32534, T33177). */
   cancel?(): void;
   /** Liga o "Pesquisar na web" (o `agent.configure {webSearch: true}`): o botão do balão (spec #104, T235). */
   webOn?(): Promise<unknown>;
@@ -200,7 +200,7 @@ export class CatOverlay {
   private speechText = "";
   /** A web estava desligada neste pedido (spec #104, T235): o agente a pediu, ou ela foi recusada. */
   private webOff = false;
-  /** O pedido acabou (o `done` ou o `error` dele): o andamento não volta, e o × volta a fechar. */
+  /** O pedido acabou (o `done` ou o `error` dele): o andamento não volta, e o fechar volta a só fechar. */
   private turnEnded = true;
   /**
    * O andamento do pedido (spec #32534, Cena 2, T33177): o passo atual, como no Hub. Nunca o nome de uma nota: só a conta.
@@ -532,7 +532,7 @@ export class CatOverlay {
   /**
    * O balão (spec #12938, #13378, #13380): a resposta inteira, de uma vez, sem troca de frase por tempo. O gato fica: a
    * espera (`idleAsk`, a pergunta e `askLeave`) começa agora, e a pessoa com o balão (`hold`) a segura. Um pedido novo, o
-   * hub à vista, o × ou o overlay desligado tiram o balão.
+   * hub à vista, o fechar ou o overlay desligado tiram o balão.
    */
   private speak(text: string, error: boolean, stay: number, exit: number, links?: BubbleLink[], summary?: string, webOff = false): void {
     this.notice = null;
@@ -645,7 +645,7 @@ export class CatOverlay {
   }
 
   /**
-   * O × do balão ou da cabeça (spec #13380, o `catOverlay.close`): o gato sai na hora. Com o pedido em andamento
+   * O fechar (spec #13380, o `catOverlay.close`: o Esc, o clique fora, o clique no gato; o × saiu, T4429): o gato sai na hora. Com o pedido em andamento
    * (spec #32534, T33177), ele e o [Parar] cancelam o pedido: o `done` cancelado tira o gato pela saída de cancelamento.
    */
   close(): void {
@@ -839,7 +839,7 @@ export interface CatOverlayWiring {
     status(): Promise<AgentStatus>;
     onStatus(fn: (s: AgentStatus) => void): () => void;
     onTurn(fn: (e: AgentTurnEvent) => void): () => void;
-    /** O [Parar] e o × durante o pedido (T33177). */
+    /** O [Parar] e o fechar durante o pedido (T33177). */
     cancel?(): Promise<unknown>;
     /** O [Ligar a pesquisa na web] do balão (spec #104, T235). */
     configure?(o: { webSearch: boolean }): Promise<unknown>;
@@ -851,7 +851,7 @@ export interface CatOverlayWiring {
     onReady(fn: () => void): () => void;
     /** A pessoa pegou o balão ou soltou (spec #13378, o evento `catOverlay.hold`). */
     onHold?(fn: (held: boolean) => void): () => void;
-    /** Clicou ou rolou no balão, ou fechou no × (spec #13380: os eventos `catOverlay.touch` e `catOverlay.close`). */
+    /** Clicou ou rolou no balão, ou o fechou (spec #13380: os eventos `catOverlay.touch` e `catOverlay.close`). */
     onTouch?(fn: () => void): () => void;
     onClose?(fn: () => void): () => void;
     /** Clicou num caminho do balão (spec #17683, o evento `catOverlay.openPath`). */

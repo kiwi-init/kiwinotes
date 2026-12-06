@@ -1,0 +1,180 @@
+/* As prévias das escolhas visuais (spec #4418, T4428). Regra da casa: o CSS de base de cada peça é o QUADRO FINAL, e a
+   animação só existe com `data-state="playing"`, sempre do começo até ele (keyframes só com `from`, ou com o fim igual à
+   base). Parada, terminada ou com o Reduzir movimento, a prévia mostra o quadro final. Só transform, opacity e o tamanho
+   da ilha (uns poucos px) animam, e nada anima depois do fim. */
+
+.kn-row.kn-pv-row { flex-direction: column; align-items: stretch; gap: var(--space-2); padding-block: var(--space-3); }
+.kn-pv-body { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; }
+.kn-pv-control { display: flex; align-items: center; }
+.kn-pv { display: grid; gap: var(--space-1); justify-items: start; flex: none; }
+.kn-pv-again.kn-button { font-size: var(--text-sm); padding-block: 2px; }
+
+/* ------------------------------------------------------------ a tela pequena */
+
+.kn-pv-stage { position: relative; }
+.kn-pv-screen {
+  position: relative; width: 220px; height: 124px; overflow: hidden; border-radius: 8px; border: 1px solid var(--border);
+  background: linear-gradient(140deg, #5b7cf0 0%, #9a5fd0 48%, #e89a5c 100%);
+}
+.kn-pv-menubar { position: absolute; left: 0; right: 0; top: 0; height: 12px; background: rgb(255 255 255 / 0.28); }
+.kn-pv-notch { position: absolute; top: 0; left: 50%; width: 56px; height: 12px; margin-left: -28px; background: #000; border-radius: 0 0 6px 6px; z-index: 4; }
+.kn-pv-clock { position: absolute; width: 0; height: 0; animation-name: kn-pv-clock; animation-timing-function: linear; animation-fill-mode: forwards; }
+
+/* A ilha: preta, ou o vidro escuro que mostra o fundo. Ela nasce do tamanho do notch. */
+.kn-pv-island {
+  position: absolute; top: 0; left: 50%; transform: translateX(-50%); z-index: 3; overflow: hidden;
+  background: #000; border-radius: 0 0 12px 12px;
+}
+.kn-pv-screen[data-look="glass"] .kn-pv-island,
+.kn-pv-screen[data-look="glass"] .kn-pv-drop {
+  background: rgb(16 16 22 / 0.45);
+  -webkit-backdrop-filter: blur(5px) saturate(1.5);
+  backdrop-filter: blur(5px) saturate(1.5);
+  box-shadow: inset 0 -1px 0 rgb(255 255 255 / 0.28), inset 1px 0 0 rgb(255 255 255 / 0.1), inset -1px 0 0 rgb(255 255 255 / 0.1);
+}
+
+.kn-pv-line { display: block; height: 4px; border-radius: 2px; background: rgb(255 255 255 / 0.78); }
+.kn-pv-dot { position: absolute; width: 6px; height: 6px; border-radius: 50%; background: #34c759; top: 3px; }
+.kn-pv-waves { display: flex; align-items: center; gap: 2px; height: 10px; flex: none; }
+.kn-pv-bar { display: block; width: 2px; height: 6px; border-radius: 1px; background: rgb(255 255 255 / 0.9); transform-origin: center; }
+.kn-pv-bar:nth-child(5n + 1) { height: 5px; }
+.kn-pv-bar:nth-child(5n + 2) { height: 9px; }
+.kn-pv-bar:nth-child(5n + 3) { height: 6px; }
+.kn-pv-bar:nth-child(5n + 4) { height: 8px; }
+.kn-pv-bar:nth-child(5n + 5) { height: 4px; }
+.kn-pv-words { display: flex; align-items: center; gap: 3px; overflow: hidden; min-width: 0; }
+.kn-pv-word { display: block; flex: none; height: 4px; border-radius: 2px; background: rgb(255 255 255 / 0.82); }
+
+/* ------------------------------------------------------------ aparência da ilha */
+
+.kn-pv-island-open { width: 168px; height: 48px; border-radius: 0 0 20px 20px; }
+.kn-pv-island-top { position: absolute; top: 4px; left: 14px; right: 14px; display: flex; justify-content: space-between; align-items: center; }
+.kn-pv-battery {
+  width: 13px; height: 6px; border-radius: 2px; box-sizing: border-box; border: 1px solid rgb(255 255 255 / 0.8);
+  background: linear-gradient(90deg, #34c759 0 65%, transparent 65%);
+}
+.kn-pv-shortcuts { position: absolute; top: 20px; left: 0; right: 0; display: flex; justify-content: center; gap: 10px; }
+.kn-pv-key { width: 18px; height: 18px; border-radius: 6px; background: rgb(255 255 255 / 0.16); }
+
+/* ------------------------------------------------------------ o ditado na ilha */
+
+/* Asas: o mic e as ondas dos lados do notch, e o texto embaixo da câmera. */
+.kn-pv-wings { width: 108px; height: 30px; }
+.kn-pv-wing { position: absolute; top: 0; width: 26px; height: 12px; display: flex; align-items: center; justify-content: center; }
+.kn-pv-wing-left { left: 0; }
+.kn-pv-wing-right { right: 0; }
+.kn-pv-mic { width: 7px; height: 7px; border-radius: 50%; background: #34c759; }
+.kn-pv-below { position: absolute; top: 15px; left: 10px; right: 10px; height: 10px; display: flex; align-items: center; justify-content: center; }
+.kn-pv-wings .kn-pv-words { --start: 520ms; --step: 170ms; }
+
+/* Gota: a ilha só com o ponto, e uma pílula que sai dela, logo abaixo. */
+.kn-pv-dot-island { width: 84px; height: 12px; border-radius: 0 0 6px 6px; }
+.kn-pv-dot-island .kn-pv-dot { right: 8px; }
+.kn-pv-drop {
+  position: absolute; top: 20px; left: 50%; transform: translateX(-50%); z-index: 2; width: 100px; height: 20px; box-sizing: border-box;
+  display: flex; align-items: center; gap: 6px; padding: 0 9px; border-radius: 10px; background: #000;
+}
+.kn-pv-drop .kn-pv-words { --start: 700ms; --step: 200ms; }
+
+/* Centro: o meio se alarga, as ondas de um lado da câmera e as últimas palavras do outro. */
+.kn-pv-center { width: 164px; height: 16px; border-radius: 0 0 8px 8px; }
+.kn-pv-center-side { position: absolute; top: 0; height: 14px; width: 54px; display: flex; align-items: center; justify-content: center; }
+.kn-pv-center-left { left: 0; }
+.kn-pv-center-right { right: 0; justify-content: flex-start; padding-left: 4px; box-sizing: border-box; }
+.kn-pv-center .kn-pv-words { --start: 560ms; --step: 220ms; }
+
+/* ------------------------------------------------------------ onde o Kiwi responde */
+
+/* Na ilha: o campo, e a resposta cresce para baixo dentro dela. */
+.kn-pv-grow { width: 168px; height: 72px; border-radius: 0 0 18px 18px; }
+.kn-pv-field { position: absolute; top: 16px; left: 14px; right: 14px; height: 14px; border-radius: 7px; box-sizing: border-box; border: 1px solid rgb(255 255 255 / 0.32); }
+.kn-pv-answer { position: absolute; top: 38px; left: 18px; display: grid; gap: 5px; }
+
+/* Saindo dela: a ilha nas asas (o ponto e o andamento), e o Kiwi desce de trás dela com o balão. */
+.kn-pv-asas { width: 104px; height: 12px; border-radius: 0 0 6px 6px; }
+.kn-pv-asas .kn-pv-dot { left: 9px; }
+.kn-pv-dots { position: absolute; right: 8px; top: 4px; display: flex; gap: 2px; }
+.kn-pv-dots > span { width: 3px; height: 3px; border-radius: 50%; background: rgb(255 255 255 / 0.85); }
+.kn-pv-cat {
+  position: absolute; top: 18px; left: calc(50% - 50px); width: 34px; z-index: 2; user-select: none; pointer-events: none;
+  filter: drop-shadow(0 0 3px rgb(255 255 255 / 0.55));
+}
+.kn-pv-bubble {
+  position: absolute; top: 24px; left: calc(50% - 10px); width: 78px; box-sizing: border-box; padding: 7px 8px; display: grid; gap: 4px;
+  border-radius: 9px; background: rgb(255 255 255 / 0.93); box-shadow: 0 2px 6px rgb(0 0 0 / 0.18); transform-origin: 0 40%;
+}
+/* O bico em seta, para o Kiwi, como o balão do overlay (#1942). */
+.kn-pv-bubble::before {
+  content: ""; position: absolute; left: -4px; top: 11px; width: 8px; height: 8px; border-radius: 1px;
+  background: inherit; transform: rotate(45deg);
+}
+.kn-pv-bubble .kn-pv-line { position: relative; background: rgb(0 0 0 / 0.5); }
+
+/* ------------------------------------------------------------ o texto ao vivo */
+
+.kn-pv-pill {
+  position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); height: 22px; width: 50px; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 10px; border-radius: 11px; overflow: hidden;
+  background: rgb(18 18 24 / 0.82); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16);
+}
+.kn-pv-desk[data-live="on"] .kn-pv-pill { width: 140px; justify-content: flex-start; }
+.kn-pv-desk .kn-pv-words { --start: 460ms; --step: 220ms; }
+
+/* ------------------------------------------------------------ o movimento (só tocando) */
+
+@keyframes kn-pv-clock { from { opacity: 0; } to { opacity: 0; } }
+@keyframes kn-pv-in { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes kn-pv-word-in { from { opacity: 0; transform: translateX(-3px); } }
+@keyframes kn-pv-wave { 50% { transform: scaleY(0.35); } }
+@keyframes kn-pv-breathe { 50% { transform: scale(0.6); opacity: 0.6; } }
+@keyframes kn-pv-blink { 50% { opacity: 0.25; } }
+@keyframes kn-pv-island-open { from { width: 56px; height: 12px; border-radius: 0 0 6px 6px; } }
+@keyframes kn-pv-wings-open { 0% { width: 56px; height: 12px; } 45% { width: 108px; height: 12px; } }
+@keyframes kn-pv-dot-open { from { width: 56px; } }
+@keyframes kn-pv-drop-out { from { opacity: 0; transform: translate(-50%, -18px) scale(0.5); } }
+@keyframes kn-pv-center-open { from { width: 56px; height: 12px; border-radius: 0 0 6px 6px; } }
+@keyframes kn-pv-grow-open { 0% { width: 56px; height: 12px; } 35% { width: 168px; height: 36px; } 60% { width: 168px; height: 36px; } }
+@keyframes kn-pv-asas-open { from { width: 56px; } }
+@keyframes kn-pv-cat-down { from { opacity: 0; transform: translateY(-28px) scale(0.7); } }
+@keyframes kn-pv-bubble-open { from { opacity: 0; transform: scale(0.2); } }
+@keyframes kn-pv-pill-in { from { opacity: 0; transform: translateX(-50%) scale(0.8); } }
+@keyframes kn-pv-pill-grow { 0%, 30% { width: 50px; } }
+
+/* A mola do vidro: passa um pouco e volta. */
+.kn-pv { --kn-pv-spring: cubic-bezier(0.3, 1.32, 0.5, 1); }
+
+.kn-pv[data-state="playing"] .kn-pv-island-open { animation: kn-pv-island-open 600ms var(--kn-pv-spring) both; }
+.kn-pv[data-state="playing"] .kn-pv-island-top,
+.kn-pv[data-state="playing"] .kn-pv-shortcuts { animation: kn-pv-in 280ms ease-out 320ms both; }
+
+.kn-pv[data-state="playing"] .kn-pv-wings { animation: kn-pv-wings-open 900ms var(--kn-pv-spring) both; }
+.kn-pv[data-state="playing"] .kn-pv-wing { animation: kn-pv-in 220ms ease-out 260ms both; }
+.kn-pv[data-state="playing"] .kn-pv-dot-island { animation: kn-pv-dot-open 400ms var(--kn-pv-spring) both; }
+.kn-pv[data-state="playing"] .kn-pv-dot-island .kn-pv-dot { animation: kn-pv-breathe 600ms ease-in-out 300ms 2 both; }
+.kn-pv[data-state="playing"] .kn-pv-drop { animation: kn-pv-drop-out 500ms var(--kn-pv-spring) 150ms both; }
+.kn-pv[data-state="playing"] .kn-pv-center { animation: kn-pv-center-open 500ms var(--kn-pv-spring) both; }
+.kn-pv[data-state="playing"] .kn-pv-center-side { animation: kn-pv-in 220ms ease-out 300ms both; }
+
+.kn-pv[data-state="playing"] .kn-pv-grow { animation: kn-pv-grow-open 1300ms var(--kn-pv-spring) both; }
+.kn-pv[data-state="playing"] .kn-pv-field { animation: kn-pv-in 250ms ease-out 260ms both; }
+.kn-pv[data-state="playing"] .kn-pv-answer .kn-pv-line { animation: kn-pv-word-in 250ms ease-out both; }
+.kn-pv[data-state="playing"] .kn-pv-answer .kn-pv-line:nth-child(1) { animation-delay: 900ms; }
+.kn-pv[data-state="playing"] .kn-pv-answer .kn-pv-line:nth-child(2) { animation-delay: 1100ms; }
+.kn-pv[data-state="playing"] .kn-pv-answer .kn-pv-line:nth-child(3) { animation-delay: 1300ms; }
+.kn-pv[data-state="playing"] .kn-pv-asas { animation: kn-pv-asas-open 400ms var(--kn-pv-spring) both; }
+.kn-pv[data-state="playing"] .kn-pv-dots > span { animation: kn-pv-blink 300ms ease-in-out 3 both; }
+.kn-pv[data-state="playing"] .kn-pv-dots > span:nth-child(2) { animation-delay: 100ms; }
+.kn-pv[data-state="playing"] .kn-pv-dots > span:nth-child(3) { animation-delay: 200ms; }
+.kn-pv[data-state="playing"] .kn-pv-cat { animation: kn-pv-cat-down 500ms var(--kn-pv-spring) 250ms both; }
+.kn-pv[data-state="playing"] .kn-pv-bubble { animation: kn-pv-bubble-open 400ms var(--kn-pv-spring) 750ms both; }
+.kn-pv[data-state="playing"] .kn-pv-bubble .kn-pv-line { animation: kn-pv-word-in 200ms ease-out both; }
+.kn-pv[data-state="playing"] .kn-pv-bubble .kn-pv-line:nth-child(1) { animation-delay: 1150ms; }
+.kn-pv[data-state="playing"] .kn-pv-bubble .kn-pv-line:nth-child(2) { animation-delay: 1300ms; }
+.kn-pv[data-state="playing"] .kn-pv-bubble .kn-pv-line:nth-child(3) { animation-delay: 1450ms; }
+
+.kn-pv[data-state="playing"] .kn-pv-pill { animation: kn-pv-pill-in 300ms var(--kn-pv-spring) both; }
+.kn-pv[data-state="playing"] .kn-pv-desk[data-live="on"] .kn-pv-pill { animation: kn-pv-pill-in 300ms var(--kn-pv-spring) both, kn-pv-pill-grow 1300ms var(--kn-pv-spring) both; }
+
+/* As ondas mexem quatro vezes e param na altura de cada barra; as palavras entram uma depois da outra. */
+.kn-pv[data-state="playing"] .kn-pv-bar { animation: kn-pv-wave 300ms ease-in-out 4 both; animation-delay: calc(var(--i) * 60ms); }
+.kn-pv[data-state="playing"] .kn-pv-word { animation: kn-pv-word-in 200ms ease-out both; animation-delay: calc(var(--start, 0ms) + var(--i) * var(--step, 180ms)); }

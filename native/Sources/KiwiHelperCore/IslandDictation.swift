@@ -79,6 +79,12 @@ public struct IslandDictationDrop: Equatable, Sendable {
     public static let height: CGFloat = 38
     /// The gap between the island and the drop.
     public static let gap: CGFloat = 8
+    /// The margin inside the drop (spec #4418): the island's inner margin, from where the round end is at the height of a
+    /// mark.
+    public static var side: CGFloat {
+        let r = height / 2, dy = IslandLayout.glyph / 2
+        return (r - (r * r - dy * dy).squareRoot() + IslandLayout.inset).rounded(.up)
+    }
 
     /// Where the drop goes in the island's window (origin top-left): centered on the camera, `gap` under the shape at
     /// rest. It is also where the island takes the hover and the click (`IslandScene.outsideFrame`).
@@ -145,11 +151,14 @@ public struct IslandDictationState: Equatable, Sendable {
 }
 
 public enum IslandDictation {
-    /// The width of a wing beside the camera (T1968 §4: the notch height minus 12, plus room for a mark).
-    public static let wing: CGFloat = 44
+    /// The width of a wing beside the camera: the widest mark (the thinking dots, 28 pt) with the island's inner margin
+    /// (spec #4418).
+    public static let wing: CGFloat = IslandLayout.wing(28)
     /// The wide island: at least this wide, and this much under the camera for the text.
     public static let wideWidth: CGFloat = 440
-    public static let belowHeight: CGFloat = 40
+    public static let belowHeight: CGFloat = 48
+    /// The live text's two lines (13 pt) start 4 pt under the camera; under them, at least this much to the bottom.
+    public static let belowBottomGap: CGFloat = belowHeight - 4 - 32
     /// ✕ and ✓ under the camera, in the hover.
     public static let controls = CGSize(width: 300, height: 64)
     /// Without a notch: the floating pill's width in each form (the island's `pillActive` is its height).

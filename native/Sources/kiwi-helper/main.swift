@@ -37,10 +37,11 @@ usage: kiwi-helper --socket <path> [--dump-wav <dir>]
                     backdrops (T3021, T3020); exits 1 if a window ever reaches a screen
   --island-probe <dir> [--scenes abrir,clique,gravacao,audio-do-mac,kiwi-cresce,kiwi-gato] [--screens notch,no-notch] [--backdrops foto,claro,escuro]
                     [--cat-page <dist/catoverlay>] (the cat page, for the kiwi-gato scene and the cat-form checks)
-                    [--appearances black,glass] [--reduce-motion] [--checks] [--island-cpu <s>]  the island in the notch
+                    [--appearances black,glass] [--reduce-motion] [--checks] [--margins] [--island-cpu <s>]  the island in the notch
                     (spec #1957, T2439) in a window outside every screen, with an invented screen and a simulated pointer:
                     each scene as 30 fps PNGs; --checks: the hover timings, the click-through, the switch and the
-                    accessibility rules; --island-cpu: the CPU of each still scene. One JSON line; exits 1 if a check fails
+                    accessibility rules; --margins: the inner margin of each still state of the scenes, instead of the
+                    frames (spec #4418); --island-cpu: the CPU of each still scene. One JSON line; exits 1 if a check fails
   --transcribe      transcribe 16 kHz mono WAV files the way a dictation is, one JSON line each, and exit
                     (--dictionary: one term per line; --ctc: also the CTC rescoring, on in the app since
                     T1973; downloads the model the first time and waits for it)
@@ -194,6 +195,10 @@ while let arg = args.next() {
     case "--checks":
         guard islandProbe != nil else { fail("--checks, after --island-probe") }
         islandProbe?.checks = true
+    case "--margins":
+        // A margem interna de cada estado parado das cenas, no lugar dos quadros (spec #4418).
+        guard islandProbe != nil else { fail("--margins, after --island-probe") }
+        islandProbe?.margins = true
     case "--cat-page":
         // A página do gato (o `dist/catoverlay` do app): a cena "kiwi-gato" e as conferências da forma B (T2441).
         guard let v = args.next(), islandProbe != nil else { fail("--cat-page <dist/catoverlay>, after --island-probe") }

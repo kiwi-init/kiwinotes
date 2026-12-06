@@ -194,6 +194,8 @@ private struct IslandContent: View {
     var body: some View {
         let camera = IslandLayout.camera(shape, screen: state.screen)
         let strip = state.screen.notch?.height ?? min(shape.height, IslandLayout.pillActive)
+        // A margem interna do lado de fora das asas (spec #4418): da borda de verdade, na altura do conteúdo.
+        let side = IslandLayout.stripSide(shape, screen: state.screen)
         VStack(spacing: 0) {
             Group {
                 if !state.screen.hasNotch, !twoZones {
@@ -202,13 +204,15 @@ private struct IslandContent: View {
                         wing(left: true)
                         wing(left: false)
                     }
+                    .padding(.horizontal, side)
                     .frame(maxWidth: .infinity)
                 } else {
                     // Cada zona tem a sua largura mesmo vazia: senão a faixa encolhe e o que sobra sai do lugar.
                     HStack(spacing: 0) {
-                        Color.clear.frame(width: max(0, camera.left)).overlay { wing(left: true) }
+                        Color.clear.frame(width: max(0, camera.left)).overlay { wing(left: true).padding(.leading, side) }
                         Color.clear.frame(width: camera.width)
-                        Color.clear.frame(width: max(0, shape.width - camera.left - camera.width)).overlay { wing(left: false) }
+                        Color.clear.frame(width: max(0, shape.width - camera.left - camera.width))
+                            .overlay { wing(left: false).padding(.trailing, side) }
                     }
                 }
             }
@@ -236,7 +240,7 @@ private struct IslandContent: View {
             Group {
                 if left {
                     Text(state.date).font(.system(size: 12, weight: .semibold))
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 30)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 } else if let b = state.battery {
                     HStack(spacing: 5) {
                         Text("\(b.percent)%").font(.system(size: 12, weight: .semibold)).monospacedDigit()
@@ -244,7 +248,7 @@ private struct IslandContent: View {
                     }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(HelperLocale.text("island.battery", b.percent))
-                    .frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 30)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
             .transition(.blurReplace)

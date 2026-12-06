@@ -110,8 +110,8 @@ public enum IslandLayout {
     public static let spill: CGFloat = 4
     /// O espiar: o repouso cresce 8 pt na largura e na altura.
     public static let peek: CGFloat = 8
-    /// A asa só do ponto, à direita do notch (o ditado na forma da gota; em repouso, nada aparece).
-    public static let dotWing: CGFloat = 26
+    /// A asa só do ponto (8 pt), à direita do notch (o ditado na forma da gota; em repouso, nada aparece).
+    public static var dotWing: CGFloat { wing(8) }
     /// A pílula do Mac sem notch: o tamanho da faixa do hover em repouso, e o do espiar.
     public static let pill = CGSize(width: 44, height: 22)
     /// A altura da pílula com uma atividade, no Mac sem notch.
@@ -122,6 +122,91 @@ public enum IslandLayout {
     public static let open = CGSize(width: 600, height: 150)
     /// A margem mínima entre a ilha e os lados da tela.
     public static let screenMargin: CGFloat = 30
+    /// Os ombros côncavos e os cantos de baixo da forma com notch: a estreita (as asas) e a larga (aberta, ou com conteúdo
+    /// embaixo). A larga, sem notch, arredonda os quatro cantos com `cornerWide`.
+    public static let shoulderNarrow: CGFloat = 6
+    public static let shoulderWide: CGFloat = 19
+    public static let cornerNarrow: CGFloat = 14
+    public static let cornerWide: CGFloat = 24
+
+    // MARK: A margem interna (spec #4418, harry #4409)
+
+    /// A margem interna, uma só: o texto, os ícones e os botões ficam pelo menos isso longe da borda da forma, medida na
+    /// mesma altura. No ombro e nos cantos redondos a borda entra, e o conteúdo entra junto.
+    public static let inset: CGFloat = 16
+    /// A altura de uma linha de conteúdo na faixa da câmera, para a conta do canto: o maior ícone das asas (15 pt), com folga.
+    public static let glyph: CGFloat = 16
+    /// O espaço entre o que vai numa asa e a câmera.
+    public static let cameraGap: CGFloat = 8
+
+    /// Quanto a borda da forma entra, a partir do lado do retângulo dela (`width` × `height`, o `shapeRect`), na altura `y`
+    /// (de cima). A mesma conta do contorno da view: o ombro côncavo de cima (ou o canto convexo da pílula), a lateral reta
+    /// e o canto de baixo.
+    public static func edge(_ s: IslandShape, width: CGFloat, height: CGFloat, y: CGFloat) -> CGFloat {
+        let o = max(0, min(s.shoulder, width / 4, height / 2))
+        let c = max(0, min(s.corner, (width - 2 * o) / 2, height / 2))
+        let t = o > 0 ? 0 : max(0, min(s.topCorner, (width - 2 * o) / 2, height - c))
+        let y = min(max(y, 0), height)
+        if y > height - c {
+            let dy = y - (height - c)
+            return o + c - (c * c - dy * dy).squareRoot()
+        }
+        if o > 0, y < o {
+            // A curva do ombro vai de (0, 0) a (o, o), com o controle em (o, 0): y = o·u², x = o·(2u − u²).
+            let u = (y / o).squareRoot()
+            return o * (2 * u - u * u)
+        }
+        if t > 0, y < t {
+            let dy = t - y
+            return t - (t * t - dy * dy).squareRoot()
+        }
+        return o
+    }
+
+    /// A margem dos lados para um conteúdo entre `top` e `bottom` (de cima, no `shapeRect`): onde a borda entra mais nessa
+    /// faixa, mais `inset`. A borda só entra mais nas pontas (o ombro ou o canto de cima, o canto de baixo), então bastam
+    /// as duas.
+    public static func side(_ s: IslandShape, screen: IslandScreen, top: CGFloat, bottom: CGFloat) -> CGFloat {
+        let r = shapeRect(s, screen: screen)
+        let e = max(edge(s, width: r.width, height: r.height, y: top), edge(s, width: r.width, height: r.height, y: bottom))
+        return (e + inset).rounded(.up)
+    }
+
+    /// A faixa da câmera, de cima no `shapeRect`: o conteúdo das asas vai centrado nela, com `glyph` de altura.
+    public static func stripBand(_ s: IslandShape, screen: IslandScreen) -> (top: CGFloat, bottom: CGFloat) {
+        let strip = screen.notch?.height ?? min(s.height, pillActive)
+        let mid = (screen.hasNotch ? spill : 0) + strip / 2
+        return (mid - glyph / 2, mid + glyph / 2)
+    }
+
+    /// A margem dos lados na faixa da câmera (as asas, a data e a bateria).
+    public static func stripSide(_ s: IslandShape, screen: IslandScreen) -> CGFloat {
+        let band = stripBand(s, screen: screen)
+        return side(s, screen: screen, top: band.top, bottom: band.bottom)
+    }
+
+    /// A margem dos lados do conteúdo abaixo da câmera, na forma larga (a conversa do Kiwi, o texto ao vivo), com o fundo
+    /// do conteúdo `bottomGap` acima do fundo da forma. Não depende da altura: o canto de baixo é sempre o mesmo.
+    public static func wideSide(notch: Bool, bottomGap: CGFloat) -> CGFloat {
+        let h: CGFloat = 200
+        let s = IslandShape(width: open.width, height: h, shoulder: notch ? shoulderWide : 0, corner: cornerWide,
+                            topCorner: notch ? 0 : cornerWide)
+        let top = notch ? shoulderWide : cornerWide
+        let e = max(edge(s, width: s.width, height: h, y: top), edge(s, width: s.width, height: h, y: h - bottomGap))
+        return (e + inset).rounded(.up)
+    }
+
+    /// A margem do lado de fora de uma asa, para o tamanho dela: a da forma estreita em repouso, com um notch baixo (30
+    /// pt), o pior caso. A view mede a forma de verdade, que nunca pede mais; a pílula sem notch pede menos.
+    public static let wingSide: CGFloat = {
+        let notch: CGFloat = 30
+        let s = IslandShape(width: 300, height: notch, shoulder: shoulderNarrow, corner: cornerNarrow, topCorner: 0)
+        let mid = spill + notch / 2
+        return (edge(s, width: s.width, height: notch + spill, y: mid + glyph / 2) + inset).rounded(.up)
+    }()
+
+    /// A largura de uma asa com `content` de largura: a margem de fora, o conteúdo e o espaço até a câmera.
+    public static func wing(_ content: CGFloat) -> CGFloat { wingSide + content + cameraGap }
 
     /// A janela, centrada no alto da tela e passando 4 pt da borda de cima (coordenadas globais do AppKit).
     public static func windowFrame(on screen: IslandScreen) -> CGRect {
@@ -178,10 +263,11 @@ public enum IslandLayout {
 
         let shadow = stage != .rest || wide
         if notch != nil {
-            return IslandShape(width: width, height: height, shoulder: wide ? 19 : 6, corner: wide ? 24 : 14, topCorner: 0,
+            return IslandShape(width: width, height: height, shoulder: wide ? shoulderWide : shoulderNarrow,
+                               corner: wide ? cornerWide : cornerNarrow, topCorner: 0,
                                offsetX: offset, drop: 0, shadow: shadow, wide: wide, visible: visible)
         }
-        let radius = wide ? 24 : height / 2
+        let radius = wide ? cornerWide : height / 2
         return IslandShape(width: width, height: height, shoulder: 0, corner: radius, topCorner: radius,
                            offsetX: 0, drop: pillDrop, shadow: shadow, wide: wide, visible: visible)
     }

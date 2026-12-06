@@ -51,7 +51,7 @@ interface OverlayStats {
   largura: number;
   /** A pergunta "Precisa de mais alguma coisa?" no balão (spec #13380). */
   bubbleAsk: boolean;
-  /** O mouse sobre o gato: o × da cabeça aparece (o helper manda: `set({catHover})`). */
+  /** O mouse sobre o gato: o clique e o Esc o fecham (o helper manda: `set({catHover})`). */
   catHover: boolean;
   /** O mouse sobre o balão (o helper manda: `set({bubbleHover})`, spec #32534). */
   bubbleHover: boolean;
@@ -92,18 +92,16 @@ const moreButton = document.getElementById("bubble-more") as HTMLButtonElement;
 const bubbleSr = document.getElementById("bubble-sr")!;
 const catEl = document.getElementById("cat")!;
 const bubbleAskEl = document.getElementById("bubble-ask")!;
-const bubbleClose = document.getElementById("bubble-close")!;
 const bubbleHeard = document.getElementById("bubble-heard")!;
 const stopButton = document.getElementById("bubble-stop") as HTMLButtonElement;
 const webButton = document.getElementById("bubble-web") as HTMLButtonElement;
 const webOnEl = document.getElementById("bubble-web-on")!;
 
-/** Os textos fixos na língua de agora: o "Ver mais"/"Ver menos", a pergunta, o ×, o gato e o `lang` do documento. */
+/** Os textos fixos na língua de agora: o "Ver mais"/"Ver menos", a pergunta, o gato e o `lang` do documento. */
 function paintTexts() {
   document.documentElement.lang = stats.lang === "en" ? "en" : "pt-BR";
   moreButton.textContent = t(stats.bubbleOpen ? "catOverlay.less" : "catOverlay.more");
   bubbleAskEl.textContent = t("catOverlay.ask");
-  bubbleClose.setAttribute("aria-label", t("catOverlay.closeBubble"));
   catEl.setAttribute("aria-label", t("catOverlay.closeCat"));
   stopButton.textContent = t("catOverlay.stop");
   webButton.textContent = t("catOverlay.webOn");
@@ -189,15 +187,13 @@ bubbleText.addEventListener("click", (e) => {
   post({ link: a.dataset.href });
 });
 /**
- * O × do balão: o gato sai na hora. Com o pedido em andamento, ele e o [Parar] (T33177) cancelam: quem decide é o main
- * (o `catOverlay.close`).
+ * O [Parar] (T33177): cancela o pedido em andamento, e o gato sai; quem decide é o main (o `catOverlay.close`). O × do
+ * balão saiu (harry #3014, #4415, T4429): fecham o Esc, o clique fora, o clique no gato e o [Parar].
  */
-for (const x of [bubbleClose, stopButton]) {
-  x.addEventListener("click", (e) => {
-    e.stopPropagation();
-    post({ closed: true });
-  });
-}
+stopButton.addEventListener("click", (e) => {
+  e.stopPropagation();
+  post({ closed: true });
+});
 /**
  * O clique no gato o fecha, com balão ou sem (T3020, harry #3014, lead #3126), no lugar do × da cabeça. O helper só
  * deixa o clique chegar com o mouse sobre o gato; fora dele, o clique passa ao app de trás.
@@ -274,7 +270,7 @@ function setOpen(open: boolean, animate = false) {
   const from = animate && open !== stats.bubbleOpen && canResize() ? bubbleEl.getBoundingClientRect() : null;
   endResize();
   stats.bubbleOpen = open;
-  // O "Ver mais" aberto fica até o ×, o Esc ou um clique fora (spec #32534).
+  // O "Ver mais" aberto fica até o Esc ou um clique fora (spec #32534).
   peek.pin(open);
   if (from && !open) {
     // O tamanho do resumo, medido sem pintar; o aberto volta onde a pessoa estava, e encolhe até lá.
@@ -593,7 +589,7 @@ const api = {
     if (stats.bubbleOpen) setOpen(false, true);
   },
   /**
-   * O Esc com o mouse no gato ou no balão (spec #32534, #32777): fecha o "Ver mais"; fechado, o balão, como o × dele.
+   * O Esc com o mouse no gato ou no balão (spec #32534, #32777): fecha o "Ver mais"; fechado, o balão.
    * Sem balão, com o mouse no gato, o gato sai (T3020, lead #3124).
    */
   escape() {

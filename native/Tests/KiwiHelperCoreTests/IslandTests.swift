@@ -111,7 +111,8 @@ final class IslandTests: XCTestCase {
     func testActivityWingsAndItsOwnHoverInsteadOfTheShortcuts() {
         let rec = IslandRecording(kind: .meeting, since: 0)
         let s = IslandLayout.shape(notch, stage: .rest, activity: rec.size)
-        XCTAssertEqual(s.width, 193 + 52 * 2)
+        XCTAssertEqual(s.width, 193 + IslandRecording.wing * 2)
+        XCTAssertEqual(IslandRecording.wing, 72) // o tempo (40 pt) com a margem interna (spec #4418)
         XCTAssertEqual(s.height, 32)
         XCTAssertEqual(s.offsetX, 0)
         let hover = IslandLayout.shape(notch, stage: .open, activity: rec.size)
