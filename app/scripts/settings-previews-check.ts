@@ -176,6 +176,14 @@ const frame = (page: Page, kind: PreviewKind) =>
       .join(" | ");
   }, kind);
 
+/** Confere o quadro com a referência, e diz quais peças mudaram. */
+function sameFrame(what: string, got: string, want: string | undefined) {
+  if (got === want) return;
+  const a = got.split(" | "), b = (want ?? "").split(" | ");
+  const diff = a.map((x, i) => (x === b[i] ? null : `${x}  ≠  ${b[i]}`)).filter(Boolean);
+  throw new Error(`${what}: não é o quadro final: ${diff.join(" ; ")}`);
+}
+
 async function waitDone(page: Page, kind: PreviewKind) {
   await page.waitForFunction((k) => document.querySelector(`.kn-prefs-tabpanel:not([hidden]) .kn-pv[data-kind="${k}"]`)?.getAttribute("data-state") === "done", kind, {
     timeout: previewMs(kind) + 1500,
@@ -319,7 +327,7 @@ await step("Reduzir movimento do macOS: trocar a opção mostra o quadro final n
       await choose(r.page, kind, o.value);
       if ((await state(r.page, kind)) !== "done") throw new Error(`${kind}=${o.value}: ${await state(r.page, kind)}, devia ser done`);
       if (await running(r.page, kind)) throw new Error(`${kind}=${o.value}: anima`);
-      if ((await frame(r.page, kind)) !== rest[`${kind}=${o.value}`]) throw new Error(`${kind}=${o.value}: não é o quadro final`);
+      sameFrame(`${kind}=${o.value}`, await frame(r.page, kind), rest[`${kind}=${o.value}`]);
       await preview(r.page, kind).getByRole("button", { name: /^Ver de novo a prévia: / }).click();
       if (await running(r.page, kind)) throw new Error(`${kind}=${o.value}: o Ver de novo anima`);
     }
@@ -337,7 +345,7 @@ await step("Movimento Reduzido do app (Ajustes › Aparência): o mesmo, com o m
     await choose(r.page, kind, o.value);
     if ((await state(r.page, kind)) !== "done") throw new Error(`${kind}: ${await state(r.page, kind)}, devia ser done`);
     if (await running(r.page, kind)) throw new Error(`${kind}: anima`);
-    if ((await frame(r.page, kind)) !== rest[`${kind}=${o.value}`]) throw new Error(`${kind}: não é o quadro final`);
+    sameFrame(`${kind}=${o.value}`, await frame(r.page, kind), rest[`${kind}=${o.value}`]);
   }
   await r.close();
 });
