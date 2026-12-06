@@ -7,7 +7,9 @@ import { useEffect, useRef, useState } from "react";
 import type { IslandKiwiForm, IslandSettings } from "../../src/store/settings.ts";
 import { api } from "../src/api.ts";
 import { useT } from "../src/i18n.ts";
-import { Row, Segmented } from "../src/kit/index.tsx";
+import { Segmented } from "../src/kit/index.tsx";
+import { ChoicePreview, PreviewRow } from "./previews/ChoicePreview.tsx";
+import { IslandKiwiDrawing } from "./previews/drawings.tsx";
 
 export function KiwiReplyRow() {
   const { t } = useT();
@@ -60,7 +62,16 @@ export function KiwiReplyRow() {
 
   const hint = failed ? t("common.saveFailed") : island.on ? t("island.kiwi.hint") : t("island.kiwi.offHint");
   return (
-    <Row label={t("island.kiwi.label")} hint={hint}>
+    <PreviewRow
+      label={t("island.kiwi.label")}
+      hint={hint}
+      preview={
+        // A prévia (spec #4418, T4428): a resposta crescendo na ilha, ou o Kiwi descendo dela com o balão.
+        <ChoicePreview kind="island-kiwi" value={island.kiwi} name={t(`island.kiwi.${island.kiwi}`)}>
+          <IslandKiwiDrawing form={island.kiwi} look={island.appearance} />
+        </ChoicePreview>
+      }
+    >
       <Segmented<IslandKiwiForm>
         label={t("island.kiwi.label")}
         value={island.kiwi}
@@ -71,6 +82,6 @@ export function KiwiReplyRow() {
           { value: "cat", label: t("island.kiwi.cat") },
         ]}
       />
-    </Row>
+    </PreviewRow>
   );
 }

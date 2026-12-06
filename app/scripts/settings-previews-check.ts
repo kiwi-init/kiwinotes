@@ -22,6 +22,10 @@ import { join, resolve } from "node:path";
 import { webkit, type Page } from "playwright-core";
 
 import { VIEWS_CSP } from "../src/bun/window-security.ts";
+import { DEFAULT_SUMMARY_SETTINGS } from "../src/shared/summary-settings.ts";
+import type { AgentStatus } from "../src/shared/ui-contract.ts";
+import { DEFAULT_AGENT_ROUTINES } from "../src/shared/agent-routines.ts";
+import { DEFAULT_AGENT_MEETING_SETTINGS } from "../src/store/settings.ts";
 import { PREVIEW_KINDS, type PreviewKind, previewMs } from "../ui/settings/previews/previewModel.ts";
 
 const appDir = resolve(import.meta.dir, "..");
@@ -48,7 +52,19 @@ const server = Bun.serve({
   },
 });
 
-type Start = { appearance: string; dictation: string; kiwi: string; liveText: boolean; locale?: "pt" | "en" };
+type Start = { appearance: string; dictation: string; kiwi: string; liveText: boolean; locale?: "pt" | "en"; agent?: AgentStatus };
+/**
+ * O agente desligado, na forma do `agent.status` (a mesma base do `ui/settings/agent.test.ts`): basta para a aba Agente ›
+ * Kiwi, onde mora "Quando você chama pela ilha" (T4426). Nada liga o agente.
+ */
+const AGENT_OFF: AgentStatus = {
+  name: "Claude Code", kind: "claude", enabled: false, consented: false, economy: false,
+  meetings: DEFAULT_AGENT_MEETING_SETTINGS, routines: DEFAULT_AGENT_ROUTINES, summary: DEFAULT_SUMMARY_SETTINGS,
+  instructions: "", webSearch: true, terminalMcp: { source: "claude", servers: [] }, onboarding: { state: "pending", step: 1 },
+  claude: { installed: true, version: "2.1.322", loggedIn: true, method: "claude.ai", versionOk: true }, gemini: null,
+  adapter: { version: "0.106.0", phase: "missing" }, program: "closed", busy: false, controlShortcut: false, showSpokenText: false,
+  catSpeaks: false, model: "default", effort: "default", effortByModel: {}, session: null, models: [], efforts: {},
+};
 const START: Start = { appearance: "black", dictation: "wings", kiwi: "grow", liveText: false };
 
 /** O engine de mentira: as Configurações na memória, e cada capacidade chamada anotada (a prova de que nada vai além do `settings.set`). */
@@ -61,6 +77,7 @@ function fakeEngine(start: Start) {
   const invoked: string[] = [];
   const listeners: ((s: unknown) => void)[] = [];
   const caps: Record<string, (args: any) => unknown> = {
+    "agent.status": () => structuredClone(start.agent),
     "app.locale": () => ({ setting: start.locale ?? "pt", locale: start.locale ?? "pt", system: "pt" }),
     "settings.get": () => structuredClone(settings),
     "settings.set": (args) => {
@@ -110,7 +127,7 @@ async function open(opts: { start?: Partial<Start>; reduced?: boolean; locale?: 
   page.on("pageerror", (e) => problems.push(String(e)));
   page.on("console", (m) => /Content Security Policy|Refused to/i.test(m.text()) && problems.push(m.text()));
   await page.addInitScript(() => document.addEventListener("securitypolicyviolation", (e) => console.error(`Refused to load: CSP ${e.violatedDirective} ${e.blockedURI}`)));
-  await page.addInitScript(fakeEngine, { ...START, ...opts.start, locale: opts.locale });
+  await page.addInitScript(fakeEngine, { ...START, ...opts.start, locale: opts.locale, agent: AGENT_OFF });
   await page.goto(`http://127.0.0.1:${server.port}/index.html`);
   await page.waitForSelector(".kn-prefs-item");
   return { page, problems, close: () => context.close() };
@@ -120,7 +137,8 @@ async function open(opts: { start?: Partial<Start>; reduced?: boolean; locale?: 
 const WHERE: Record<PreviewKind, [string, string]> = {
   "island-look": ["appearance", "island"],
   "island-dictation": ["appearance", "island"],
-  "island-kiwi": ["appearance", "island"],
+  // "Quando você chama pela ilha" mora em Agente › Kiwi (spec #4418, T4426).
+  "island-kiwi": ["agent", "kiwi"],
   "live-text": ["dictation", "transcription"],
 };
 /** As opções de cada prévia, na ordem em que o roteiro as troca (a primeira é a do começo). */
