@@ -6,7 +6,8 @@
 // - abrir: o 1º quadro do grande tem o tamanho do pequeno (±2 px), e ele cresce até o dele sem salto isolado (um passo
 //   > 3 px e 3× os vizinhos, a régua dos filmes do #1942); nunca um quadro sem balão nem com os dois;
 // - o rabo em seta no grande, com a ponta no mesmo lugar da do pequeno (±1,5 px), em todos os quadros;
-// - o texto na mesma largura durante toda a mola (não se refaz nem pula de linha);
+// - o texto na mesma largura durante toda a mola (não se refaz nem pula de linha), esmaecendo para dentro no abrir e
+//   para fora no fechar (a borda da moldura não corta letras à vista);
 // - fechar (Esc): encolhe até o pequeno, sem salto, e o pequeno volta no mesmo quadro em que o grande sai;
 // - o vidro: o contorno do grande e do pequeno sem a cor do Kiwi (como o overlay, T3020);
 // - "Reduzir movimento": abre e fecha na hora, sem mola.
@@ -86,6 +87,7 @@ type Frame = {
   smallBox: { w: number; h: number } | null;
   smallTip: { x: number; y: number } | null;
   textW: number | null;
+  textOp: number | null;
 };
 
 /** O amostrador: um quadro por `requestAnimationFrame`, até o `stop`. */
@@ -116,6 +118,8 @@ const startFrames = (p: Page) =>
         smallBox: s ? { w: s.width, h: s.height } : null,
         smallTip: tip(small?.querySelector(".kn-bubble-tail")),
         textW: text ? text.getBoundingClientRect().width : null,
+        // O esmaecer é do invólucro do texto (`bigText` no CatBubble).
+        textOp: text?.parentElement ? Number(getComputedStyle(text.parentElement).opacity) : null,
       });
       if (!w.__stop) requestAnimationFrame(loop);
     };
@@ -243,6 +247,7 @@ try {
         assert.deepEqual([...jw, ...jh], [], `abrir: salto isolado (largura ${JSON.stringify(jw)}, altura ${JSON.stringify(jh)})`);
         const widths = new Set(seq.filter((f) => f.textW !== null).map((f) => Math.round(f.textW!)));
         assert.equal(widths.size, 1, `abrir: o texto mudou de largura durante a mola (${[...widths].join(", ")})`);
+        assert.ok(seq[0]!.textOp! < 0.5 && seq.at(-1)!.textOp === 1, `abrir: o texto não esmaeceu para dentro (${seq[0]!.textOp} → ${seq.at(-1)!.textOp})`);
         checks.push(`(mola) abrir: ${Math.round(first.w)} × ${Math.round(first.h)} → ${Math.round(end.w)} × ${Math.round(end.h)} px em ${moving} quadros (${seq.at(-1)!.t - seq[0]!.t} ms), sem salto isolado; o texto em ${[...widths][0]} px o tempo todo; o rabo em seta com a ponta no lugar; nunca vazio nem dobrado`);
       } else {
         assert.ok(Math.abs(first.w - end.w) < 1 && Math.abs(first.h - end.h) < 1, `reduzir: o grande abriu com mola (${first.w} → ${end.w})`);
@@ -268,6 +273,7 @@ try {
         const last = shrink.at(-1)!.big!;
         assert.ok(Math.abs(last.w - after.smallBox!.w) <= 2 && Math.abs(last.h - after.smallBox!.h) <= 2,
           `fechar: o último quadro do grande (${Math.round(last.w)} × ${Math.round(last.h)}) não chegou ao pequeno (${Math.round(after.smallBox!.w)} × ${Math.round(after.smallBox!.h)})`);
+        assert.ok(shrink.at(-1)!.textOp! < 0.1, `fechar: o texto ainda à vista no fim da mola (${shrink.at(-1)!.textOp})`);
         const jw = jumps(shrink.map((f) => f.big!.w));
         const jh = jumps(shrink.map((f) => f.big!.h));
         assert.deepEqual([...jw, ...jh], [], `fechar: salto isolado (largura ${JSON.stringify(jw)}, altura ${JSON.stringify(jh)})`);

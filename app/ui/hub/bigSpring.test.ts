@@ -16,6 +16,16 @@ describe("a mola do [Ver mais] no Hub (spec #4418, parte 5)", () => {
     expect(plan!.timing.easing).toBe(GLASS_SPRING_EASE);
   });
 
+  test("o texto esmaece para dentro no abrir e para fora no fechar, sem passar da mola", () => {
+    const open = springPlan({ w: 280, h: 74 }, { w: 480, h: 300 }, false)!;
+    expect(open.text.frames).toEqual([{ opacity: 0 }, { opacity: 1 }]);
+    const close = springPlan({ w: 480, h: 300 }, { w: 280, h: 74 }, false)!;
+    expect(close.text.frames).toEqual([{ opacity: 1 }, { opacity: 0 }]);
+    // O fechar fica em 0 até o grande sair (o resumo do pequeno entra no fim).
+    expect(close.text.timing.fill).toBe("forwards");
+    for (const p of [open, close]) expect(Number(p.text.timing.duration)).toBeLessThan(GLASS_SPRING_MS);
+  });
+
   test("com o Reduzir movimento, sem mola", () => {
     expect(springPlan({ w: 280, h: 74 }, { w: 480, h: 300 }, true)).toBeNull();
   });
@@ -38,7 +48,8 @@ describe("a mola do [Ver mais] no Hub (spec #4418, parte 5)", () => {
     const anim = { finished: new Promise<void>((r) => (finish = r)), cancel: () => cancelled++ };
     const frames: unknown[] = [];
     const shell = { dataset: {} as Record<string, string>, animate: (f: unknown) => (frames.push(f), anim) };
-    const text = { style: { width: "" }, getBoundingClientRect: () => ({ width: 446 }) };
+    let faded = 0;
+    const text = { style: { width: "" }, getBoundingClientRect: () => ({ width: 446 }), animate: () => (faded++, { cancel: () => faded-- }) };
     let done = 0;
     springSize(shell as unknown as HTMLElement, text as unknown as HTMLElement, { w: 280, h: 74 }, { w: 480, h: 300 }, { reduced: false, done: () => done++ });
     expect(frames).toHaveLength(1);
@@ -52,6 +63,7 @@ describe("a mola do [Ver mais] no Hub (spec #4418, parte 5)", () => {
     expect(shell.dataset.sizing).toBeUndefined();
     expect(text.style.width).toBe("");
     expect(cancelled).toBe(1);
+    expect(faded).toBe(0); // o esmaecer do texto também sai no fim
   });
 
   test("o fechar (`hold`) fica no tamanho do pequeno até sair da tela", async () => {
