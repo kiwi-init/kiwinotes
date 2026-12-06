@@ -42,19 +42,42 @@ describe("a mola do [Ver mais] no Hub (spec #4418, parte 5)", () => {
     expect(done).toBe(1);
   });
 
-  test("com mola: marca a moldura, prende o texto na largura e solta no fim", async () => {
+  /** Os quadros na mão: `frame()` roda os callbacks do próximo quadro. */
+  const frames = () => {
+    let queue: (() => void)[] = [];
+    return {
+      raf: (cb: () => void) => void queue.push(cb),
+      frame: () => {
+        const run = queue;
+        queue = [];
+        for (const cb of run) cb();
+      },
+    };
+  };
+
+  test("com mola: parada em `from` até dois quadros depois, então anda; solta no fim", async () => {
     let finish!: () => void;
     let cancelled = 0;
     const anim = { finished: new Promise<void>((r) => (finish = r)), cancel: () => cancelled++ };
-    const frames: unknown[] = [];
-    const shell = { dataset: {} as Record<string, string>, animate: (f: unknown) => (frames.push(f), anim) };
+    const animated: unknown[] = [];
+    const shell = { dataset: {} as Record<string, string>, style: { width: "", height: "" }, animate: (f: unknown) => (animated.push(f), anim) };
     let faded = 0;
-    const text = { style: { width: "" }, getBoundingClientRect: () => ({ width: 446 }), animate: () => (faded++, { cancel: () => faded-- }) };
+    const text = { style: { width: "", opacity: "" }, getBoundingClientRect: () => ({ width: 446 }), animate: () => (faded++, { cancel: () => faded-- }) };
+    const f = frames();
     let done = 0;
-    springSize(shell as unknown as HTMLElement, text as unknown as HTMLElement, { w: 280, h: 74 }, { w: 480, h: 300 }, { reduced: false, done: () => done++ });
-    expect(frames).toHaveLength(1);
+    springSize(shell as unknown as HTMLElement, text as unknown as HTMLElement, { w: 280, h: 74 }, { w: 480, h: 300 }, { reduced: false, raf: f.raf, done: () => done++ });
+    // O quadro do clique: o trabalho pesado já feito, a moldura parada no tamanho do pequeno, o texto apagado, sem mola.
     expect(shell.dataset.sizing).toBe("true");
     expect(text.style.width).toBe("446px");
+    expect(shell.style).toEqual({ width: "280px", height: "74px" });
+    expect(text.style.opacity).toBe("0");
+    f.frame();
+    expect(animated).toHaveLength(0);
+    // Dois quadros depois, a mola parte, e o estilo parado sai.
+    f.frame();
+    expect(animated).toHaveLength(1);
+    expect(shell.style).toEqual({ width: "", height: "" });
+    expect(text.style.opacity).toBe("");
     expect(done).toBe(0);
     finish();
     await anim.finished;
@@ -66,13 +89,29 @@ describe("a mola do [Ver mais] no Hub (spec #4418, parte 5)", () => {
     expect(faded).toBe(0); // o esmaecer do texto também sai no fim
   });
 
+  test("cancelada antes de partir, a mola não parte e a moldura sai do estilo parado", () => {
+    const animated: unknown[] = [];
+    const shell = { dataset: {} as Record<string, string>, style: { width: "", height: "" }, animate: (f: unknown) => (animated.push(f), { finished: new Promise(() => {}), cancel() {} }) };
+    const f = frames();
+    const cancel = springSize(shell as unknown as HTMLElement, null, { w: 480, h: 300 }, { w: 280, h: 74 }, { reduced: false, raf: f.raf, done: () => {} });
+    cancel();
+    f.frame();
+    f.frame();
+    expect(animated).toHaveLength(0);
+    expect(shell.style).toEqual({ width: "", height: "" });
+    expect(shell.dataset.sizing).toBeUndefined();
+  });
+
   test("o fechar (`hold`) fica no tamanho do pequeno até sair da tela", async () => {
     let finish!: () => void;
     let cancelled = 0;
     const anim = { finished: new Promise<void>((r) => (finish = r)), cancel: () => cancelled++ };
-    const shell = { dataset: {} as Record<string, string>, animate: () => anim };
+    const shell = { dataset: {} as Record<string, string>, style: { width: "", height: "" }, animate: () => anim };
+    const f = frames();
     let done = 0;
-    springSize(shell as unknown as HTMLElement, null, { w: 480, h: 300 }, { w: 280, h: 74 }, { reduced: false, hold: true, done: () => done++ });
+    springSize(shell as unknown as HTMLElement, null, { w: 480, h: 300 }, { w: 280, h: 74 }, { reduced: false, hold: true, raf: f.raf, done: () => done++ });
+    f.frame();
+    f.frame();
     finish();
     await anim.finished;
     await Promise.resolve();

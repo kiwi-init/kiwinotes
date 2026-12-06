@@ -56,40 +56,64 @@ export function reducedNow(appReduced: boolean): boolean {
  * `data-sizing`). `done` vem no fim, ou na hora quando não há mola. `hold`: a moldura fica no tamanho do fim até quem
  * chamou tirá-la da tela (o fechar: soltar a mola antes de o React tirar o grande o mostraria cheio por um quadro).
  * Devolve o que cancela a mola no meio.
+ *
+ * A mola só começa a contar dois quadros depois (revisão do T4430, rodada 1): o quadro do Esc ou do clique leva o
+ * render do React e o layout do texto preso, e com a máquina ocupada ele demorava 55–60 ms. Com a mola já contando, o
+ * 1º quadro pintado saía com ~¼ dela andada (um salto de ~75 px). Agora o trabalho pesado vem antes (o texto preso e a
+ * moldura parada em `from`, no estilo), esse quadro pinta parado, e a mola parte do quadro seguinte.
  */
 export function springSize(
   shell: HTMLElement,
   text: HTMLElement | null,
   from: Size,
   to: Size,
-  o: { reduced: boolean; hold?: boolean; done: () => void },
+  o: { reduced: boolean; hold?: boolean; done: () => void; raf?: (cb: () => void) => void },
 ): () => void {
   const plan = springPlan(from, to, o.reduced);
   if (!plan || typeof shell.animate !== "function") {
     o.done();
     return () => {};
   }
+  const raf = o.raf ?? ((cb: () => void) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => cb()) : setTimeout(cb, 16)));
   shell.dataset.sizing = "true";
   // O texto na largura que ele tem agora: no abrir, a do grande já medido; no fechar, também.
   if (text) text.style.width = `${text.getBoundingClientRect().width}px`;
-  const a = shell.animate(plan.frames, plan.timing);
-  const fade = text && typeof text.animate === "function" ? text.animate(plan.text.frames, plan.text.timing) : null;
+  // Parada em `from` até a mola partir: no abrir, o grande pinta do tamanho do pequeno; no fechar, do tamanho em que está.
+  shell.style.width = `${from.w}px`;
+  shell.style.height = `${from.h}px`;
+  if (text) text.style.opacity = String(plan.text.frames[0]!.opacity);
+  let a: Animation | null = null;
+  let fade: Animation | null = null;
   let over = false;
+  const unpin = () => {
+    shell.style.width = shell.style.height = "";
+    if (text) text.style.opacity = "";
+  };
   const release = () => {
     if (over) return;
     over = true;
     delete shell.dataset.sizing;
     if (text) text.style.width = "";
-    a.cancel();
+    unpin();
+    a?.cancel();
     fade?.cancel();
   };
-  a.finished.then(
-    () => {
+  raf(() =>
+    raf(() => {
       if (over) return;
-      if (!o.hold) release();
-      o.done();
-    },
-    () => {},
+      a = shell.animate(plan.frames, plan.timing);
+      fade = text && typeof text.animate === "function" ? text.animate(plan.text.frames, plan.text.timing) : null;
+      // A animação já vale neste quadro (no tempo 0 dela): o estilo parado pode sair.
+      unpin();
+      a.finished.then(
+        () => {
+          if (over) return;
+          if (!o.hold) release();
+          o.done();
+        },
+        () => {},
+      );
+    }),
   );
   return release;
 }

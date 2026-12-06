@@ -28,7 +28,6 @@ import { webkit, type Page } from "playwright-core";
 import { connect, request } from "./cli";
 import { openWindow, peekKiwi, type UiContext } from "./ui-page";
 import { fakeRegistry } from "../src/agent/fake/registry";
-import { DEFAULT_CAT_COLOR, catPalette } from "../src/shared/kiwicat-colors";
 
 const app = resolve(import.meta.dir, "..");
 const out = resolve(process.argv[2] ?? join(tmpdir(), "kiwi-T4430-mola"));
@@ -167,7 +166,9 @@ const cpu: number[] = [];
 const others = new Set(webkitCpu().keys());
 const browser = await webkit.launch({ headless: true });
 /** Uma janela do Hub nas Notas, com o vidro e a resposta longa no balão pequeno. */
-async function hubWithAnswer(motion: boolean, video?: string) {
+async function hubWithAnswer(motion: boolean, video?: string, appReduced = false) {
+  // O Reduzir movimento do app (Ajustes › Aparência), separado do do macOS (`motion` do `openWindow`).
+  await invoke("settings.set", { appearance: { ...(await invoke("settings.get")).appearance, motion: appReduced ? "reduced" : "full" } });
   const w = await openWindow(browser, ctx, { window: "hub", scale: 2, theme: "dark", width: 1000, height: 740, motion, browser: "webkit", query: {}, video });
   const p = w.page;
   await p.waitForSelector('.kn-kiwicat[data-ready="true"]');
@@ -203,25 +204,40 @@ try {
   await invoke("settings.set", { kiwicat: { overlay: false, show: true } });
   for (let n = 0; (await invoke("agent.status")).adapter.phase !== "ready"; n++) { assert.ok(n < 200); await Bun.sleep(100); }
 
-  for (const motion of CPU_ONLY ? [] : [true, false]) {
-    const tag = motion ? "mola" : "reduzir";
-    const video = motion ? join(out, "video") : undefined;
-    const w = await hubWithAnswer(motion, video);
+  // A mola; o Reduzir do macOS; o Reduzir só do app (os Ajustes), com o macOS sem ele.
+  const passes = [
+    { tag: "mola", motion: true, page: true, app: false },
+    { tag: "reduzir", motion: false, page: false, app: false },
+    { tag: "reduzir-app", motion: false, page: true, app: true },
+  ] as const;
+  for (const pass of CPU_ONLY ? [] : passes) {
+    const { tag, motion } = pass;
+    const label = tag === "mola" ? "(mola)" : tag === "reduzir" ? "(Reduzir movimento do macOS)" : "(Reduzir movimento do app, o macOS sem ele)";
+    const video = tag === "mola" ? join(out, "video") : undefined;
+    const w = await hubWithAnswer(pass.page, video, pass.app);
     const p = w.page;
     try {
       await p.screenshot({ path: join(out, `${tag}-1-fechado.png`) });
 
-      // O vidro sem a cor do Kiwi no contorno (como o overlay, T3020).
-      const accent = catPalette(DEFAULT_CAT_COLOR).accentColor;
-      const edge = await p.evaluate(({ SMALL, accent }) => {
-        const probe = document.createElement("div");
-        probe.style.color = accent;
-        document.body.append(probe);
-        const kiwi = getComputedStyle(probe).color;
+      // O vidro sem a cor do Kiwi no contorno (como o overlay, T3020): o fio neutro (`--kn-glass-edge`), e não a borda
+      // de antes do T4430 (a cor do Kiwi a 85 %). As duas cores saem de uma sonda dentro do balão, com as variáveis dele.
+      const edgeOf = (sel: string) => p.evaluate((sel) => {
+        const el = document.querySelector<HTMLElement>(sel)!;
+        const probe = document.createElement("i");
+        el.append(probe);
+        probe.style.color = "color-mix(in srgb, var(--kn-bubble-accent) 85%, transparent)";
+        const old = getComputedStyle(probe).color;
+        probe.style.color = "color-mix(in srgb, var(--text) 16%, transparent)";
+        const neutral = getComputedStyle(probe).color;
         probe.remove();
-        return { kiwi, small: getComputedStyle(document.querySelector(SMALL)!).borderTopColor };
-      }, { SMALL, accent });
-      assert.notEqual(edge.small, edge.kiwi, `o contorno do pequeno no vidro ainda é a cor do Kiwi (${edge.small})`);
+        return { old, neutral, edge: getComputedStyle(el).borderTopColor };
+      }, sel);
+      const checkEdge = (e: { old: string; neutral: string; edge: string }, who: string) => {
+        assert.notEqual(e.old, e.neutral, "a sonda do contorno não separa as duas cores");
+        assert.notEqual(e.edge, e.old, `o contorno do ${who} no vidro ainda é a cor do Kiwi (${e.edge})`);
+        assert.equal(e.edge, e.neutral, `o contorno do ${who} no vidro não é o fio neutro (${e.edge} × ${e.neutral})`);
+      };
+      checkEdge(await edgeOf(SMALL), "pequeno");
 
       // Abrir.
       await startFrames(p);
@@ -232,8 +248,7 @@ try {
       const open = await stopFrames(p);
       all[`${tag}-abrir`] = open;
       await p.screenshot({ path: join(out, `${tag}-2-aberto.png`) });
-      const bigEdge = await p.evaluate(() => getComputedStyle(document.querySelector(".kn-bubble-big.kn-bubble-answer")!).borderTopColor);
-      assert.notEqual(bigEdge, edge.kiwi, `o contorno do grande no vidro ainda é a cor do Kiwi (${bigEdge})`);
+      checkEdge(await edgeOf(".kn-bubble-big.kn-bubble-answer"), "grande");
 
       const firstBig = open.findIndex((f) => f.big);
       assert.ok(firstBig > 0, "o grande abriu");
@@ -262,8 +277,8 @@ try {
         assert.ok(seq[0]!.textOp! < 0.5 && seq.at(-1)!.textOp === 1, `abrir: o texto não esmaeceu para dentro (${seq[0]!.textOp} → ${seq.at(-1)!.textOp})`);
         checks.push(`(mola) abrir: ${Math.round(first.w)} × ${Math.round(first.h)} → ${Math.round(end.w)} × ${Math.round(end.h)} px em ${moving} quadros (${seq.at(-1)!.t - seq[0]!.t} ms), sem salto isolado; o texto em ${[...widths][0]} px o tempo todo; o rabo em seta com a ponta no lugar; nunca vazio nem dobrado`);
       } else {
-        assert.ok(Math.abs(first.w - end.w) < 1 && Math.abs(first.h - end.h) < 1, `reduzir: o grande abriu com mola (${first.w} → ${end.w})`);
-        checks.push(`(Reduzir movimento) abrir: o grande já no tamanho dele no 1º quadro (${Math.round(end.w)} × ${Math.round(end.h)}), com o rabo em seta`);
+        assert.ok(Math.abs(first.w - end.w) < 1 && Math.abs(first.h - end.h) < 1, `${tag}: o grande abriu com mola (${first.w} → ${end.w})`);
+        checks.push(`${label} abrir: o grande já no tamanho dele no 1º quadro (${Math.round(end.w)} × ${Math.round(end.h)}), com o rabo em seta`);
       }
 
       // Fechar (Esc).
@@ -295,12 +310,12 @@ try {
         assert.deepEqual([...jw, ...jh], [], `fechar: salto isolado (largura ${JSON.stringify(jw)}, altura ${JSON.stringify(jh)})`);
         checks.push(`(mola) fechar: ${Math.round(shrink[0]!.big!.w)} × ${Math.round(shrink[0]!.big!.h)} → ${Math.round(last.w)} × ${Math.round(last.h)} px em ${shrink.length} quadros, sem salto; o texto some no fim (vidro vazio ${emptyMs} ms); o pequeno volta no mesmo quadro em que o grande sai`);
       } else {
-        checks.push("(Reduzir movimento) fechar: o grande sai na hora e o pequeno volta no mesmo quadro");
+        checks.push(`${label} fechar: o grande sai na hora e o pequeno volta no mesmo quadro`);
       }
       await settle(p);
       await p.screenshot({ path: join(out, `${tag}-3-de-volta.png`) });
 
-      if (motion) {
+      if (video) {
         // Para o vídeo: abre e fecha mais uma vez, devagar o bastante para ver.
         await p.waitForTimeout(500);
         await peekKiwi(p); // depois do Esc, o mouse longe do Kiwi esconde o pequeno (spec #32534)
