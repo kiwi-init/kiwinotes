@@ -10,11 +10,15 @@
 // - fechar (Esc): encolhe até o pequeno, sem salto, e o pequeno volta no mesmo quadro em que o grande sai;
 // - o vidro: o contorno do grande e do pequeno sem a cor do Kiwi (como o overlay, T3020);
 // - "Reduzir movimento": abre e fecha na hora, sem mola.
+// - a CPU do WebKit (todos os processos dele: a página, a GPU, a rede) abrindo e fechando o [Ver mais] sem parar, com a
+//   mola e com o Reduzir movimento (os mesmos cliques, sem mola): a diferença é o custo da mola. O teto é o do "Ver mais"
+//   do overlay no `glass-cpu-check` (+25 pontos). Só os processos que este roteiro abriu; pegue o `kiwi lock bench`.
 //
 // Sai na pasta: `mola.webm` (o vídeo do PR), `quadros.json` e os prints.
 //
 //   bun scripts/bubble-more-spring-check.ts [pasta]
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -135,7 +139,32 @@ function jumps(values: number[]): { i: number; step: number }[] {
   return out;
 }
 
+/** Os processos do WebKit do Playwright (os XPC dele são filhos do launchd, então se acham pelo caminho). */
+function webkitCpu(): Map<number, number> {
+  const out = new Map<number, number>();
+  const ps = spawnSync("ps", ["-axo", "pid=,time=,command="], { encoding: "utf8" }).stdout;
+  for (const line of ps.split("\n")) {
+    const m = /^\s*(\d+)\s+(\S+)\s+(.*)$/.exec(line);
+    if (!m || !m[3]!.includes("ms-playwright/webkit")) continue;
+    const parts = m[2]!.split(":").map(Number);
+    out.set(Number(m[1]), parts.reduce((a, v) => a * 60 + v, 0));
+  }
+  return out;
+}
+const CPU_LOOP_MS = 8000;
+const SPRING_CAP = 25;
+const cpu: Record<string, number> = {};
+
+const others = new Set(webkitCpu().keys());
 const browser = await webkit.launch({ headless: true });
+/** A CPU (% de um núcleo) dos processos do WebKit deste roteiro enquanto `work` roda. */
+async function cpuDuring(work: () => Promise<void>): Promise<number> {
+  const mine = (m: Map<number, number>) => [...m].filter(([pid]) => !others.has(pid)).reduce((a, [, s]) => a + s, 0);
+  const t0 = performance.now();
+  const c0 = mine(webkitCpu());
+  await work();
+  return ((mine(webkitCpu()) - c0) / ((performance.now() - t0) / 1000)) * 100;
+}
 const checks: string[] = [];
 const all: Record<string, Frame[]> = {};
 try {
@@ -153,6 +182,10 @@ try {
     const p = w.page;
     try {
       await p.waitForSelector('.kn-kiwicat[data-ready="true"]');
+      // Nas Notas, com o gato no canto (como o `bubble-wide-check`).
+      await p.locator('[role="tab"][data-section="notes"]').click();
+      await p.waitForFunction(() => !document.querySelector<HTMLElement>(".kn-hub")?.dataset.catAt);
+      await p.keyboard.press("Escape");
       // O vidro de CSS do Hub, como o app liga quando o helper diz que o vidro vale (`app.glass`).
       await p.evaluate(() => document.querySelector<HTMLElement>(".kn-hub")!.setAttribute("data-glass", "true"));
       await peekKiwi(p);
@@ -223,14 +256,16 @@ try {
       await p.waitForTimeout(150);
       const close = await stopFrames(p);
       all[`${tag}-fechar`] = close;
+      // Sem mola, o grande pode sair antes do 1º quadro amostrado (o Esc e o commit do React vêm antes dele).
       const lastBig = close.findLastIndex((f) => f.big);
-      assert.ok(lastBig >= 0 && lastBig < close.length - 1, "fechar: o grande saiu");
+      assert.ok(lastBig < close.length - 1, "fechar: o grande saiu");
+      assert.ok(motion ? lastBig >= 0 : lastBig <= 1, `fechar: ${motion ? "o grande saiu sem mola" : `o grande ficou ${lastBig + 1} quadros`}`);
       const after = close[lastBig + 1]!;
       assert.ok(after.small, "fechar: o pequeno não voltou no quadro em que o grande saiu");
       for (const f of close.slice(0, lastBig + 1)) assert.ok(!f.small, `fechar: os dois à vista (${f.t} ms)`);
       const shrink = close.slice(0, lastBig + 1);
-      const last = shrink.at(-1)!.big!;
       if (motion) {
+        const last = shrink.at(-1)!.big!;
         assert.ok(Math.abs(last.w - after.smallBox!.w) <= 2 && Math.abs(last.h - after.smallBox!.h) <= 2,
           `fechar: o último quadro do grande (${Math.round(last.w)} × ${Math.round(last.h)}) não chegou ao pequeno (${Math.round(after.smallBox!.w)} × ${Math.round(after.smallBox!.h)})`);
         const jw = jumps(shrink.map((f) => f.big!.w));
@@ -238,15 +273,27 @@ try {
         assert.deepEqual([...jw, ...jh], [], `fechar: salto isolado (largura ${JSON.stringify(jw)}, altura ${JSON.stringify(jh)})`);
         checks.push(`(mola) fechar: ${Math.round(shrink[0]!.big!.w)} × ${Math.round(shrink[0]!.big!.h)} → ${Math.round(last.w)} × ${Math.round(last.h)} px em ${shrink.length} quadros, sem salto; o pequeno volta no mesmo quadro em que o grande sai`);
       } else {
-        assert.ok(shrink.length <= 2, `reduzir: o grande ficou ${shrink.length} quadros depois do Esc`);
         checks.push("(Reduzir movimento) fechar: o grande sai na hora e o pequeno volta no mesmo quadro");
       }
       await settle(p);
       await p.screenshot({ path: join(out, `${tag}-3-de-volta.png`) });
 
+      // A CPU: o [Ver mais] abrindo e fechando sem parar (a mesma conta nas duas janelas; só a mola muda).
+      cpu[tag] = await cpuDuring(async () => {
+        const t0 = performance.now();
+        while (performance.now() - t0 < CPU_LOOP_MS) {
+          await peekKiwi(p);
+          await p.locator(`${SMALL} .kn-bubble-more`).click();
+          await p.waitForTimeout(500);
+          await p.keyboard.press("Escape");
+          await p.waitForTimeout(500);
+        }
+      });
+
       if (motion) {
         // Para o vídeo: abre e fecha mais uma vez, devagar o bastante para ver.
         await p.waitForTimeout(500);
+        await peekKiwi(p); // depois do Esc, o mouse longe do Kiwi esconde o pequeno (spec #32534)
         await p.locator(`${SMALL} .kn-bubble-more`).click();
         await p.waitForTimeout(1200);
         await p.keyboard.press("Escape");
@@ -261,7 +308,10 @@ try {
       if (webm) renameSync(join(video, webm), join(out, "mola.webm"));
     }
   }
-  writeFileSync(join(out, "quadros.json"), JSON.stringify(all, null, 1));
+  writeFileSync(join(out, "quadros.json"), JSON.stringify({ ...all, cpu }, null, 1));
+  const cost = cpu.mola! - cpu.reduzir!;
+  assert.ok(cost <= SPRING_CAP, `a mola custa ${cost.toFixed(1)} pontos de CPU do WebKit (teto ${SPRING_CAP})`);
+  checks.push(`CPU do WebKit abrindo e fechando por ${CPU_LOOP_MS / 1000} s: com a mola ${cpu.mola!.toFixed(1)} %, sem ela ${cpu.reduzir!.toFixed(1)} %: a mola custa ${cost >= 0 ? "+" : ""}${cost.toFixed(1)} (teto +${SPRING_CAP})`);
   for (const c of checks) console.log(`ok  ${c}`);
   console.log(`o vídeo em ${join(out, "mola.webm")}`);
 } finally {
