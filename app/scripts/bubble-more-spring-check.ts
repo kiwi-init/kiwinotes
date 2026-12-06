@@ -28,6 +28,7 @@ import { webkit, type Page } from "playwright-core";
 import { connect, request } from "./cli";
 import { openWindow, peekKiwi, type UiContext } from "./ui-page";
 import { fakeRegistry } from "../src/agent/fake/registry";
+import { GLASS_SPRING_EASE } from "../ui/catoverlay/glass";
 
 const app = resolve(import.meta.dir, "..");
 const out = resolve(process.argv[2] ?? join(tmpdir(), "kiwi-T4430-mola"));
@@ -91,6 +92,8 @@ type Frame = {
   smallTip: { x: number; y: number } | null;
   textW: number | null;
   textOp: number | null;
+  /** A mola da moldura neste quadro: o tempo dela, o início no relógio da página e os tamanhos do começo e do fim. */
+  spring: { ct: number; start: number; dur: number; from: { w: number; h: number }; to: { w: number; h: number } } | null;
 };
 
 /** O amostrador: um quadro por `requestAnimationFrame`, até o `stop`. */
@@ -123,6 +126,14 @@ const startFrames = (p: Page) =>
         textW: text ? text.getBoundingClientRect().width : null,
         // O esmaecer é do invólucro do texto (`bigText` no CatBubble).
         textOp: text?.parentElement ? Number(getComputedStyle(text.parentElement).opacity) : null,
+        spring: (() => {
+          const a = big?.getAnimations().find((x) => (x.effect as KeyframeEffect | null)?.getKeyframes().some((k) => k.width !== undefined));
+          if (!a || a.currentTime === null || a.startTime === null) return null;
+          const effect = a.effect as KeyframeEffect;
+          const ks = effect.getKeyframes();
+          const size = (k: ComputedKeyframe) => ({ w: parseFloat(String(k.width)), h: parseFloat(String(k.height)) });
+          return { ct: Number(a.currentTime), start: Number(a.startTime) / a.playbackRate, dur: Number(effect.getTiming().duration), from: size(ks[0]!), to: size(ks.at(-1)!) };
+        })(),
       });
       if (!w.__stop) requestAnimationFrame(loop);
     };
@@ -158,6 +169,45 @@ function jumps(values: number[], times: number[]): { i: number; step: number; dt
   const firstMove = steps.findIndex((st) => st > 0.5);
   if (firstMove >= 0 && dts[firstMove]! > 2 * median) add(firstMove, `a mola contou num quadro de ${Math.round(dts[firstMove]!)} ms antes de pintar`);
   return found;
+}
+
+/** A curva `cubic-bezier(x1, y1, x2, y2)`: o progresso na hora `p` (0 a 1). */
+function bezier(ease: string): (p: number) => number {
+  const [x1, y1, x2, y2] = /cubic-bezier\(([^)]*)\)/.exec(ease)![1]!.split(",").map(Number) as [number, number, number, number];
+  const at = (a: number, b: number, s: number) => 3 * a * s * (1 - s) ** 2 + 3 * b * s ** 2 * (1 - s) + s ** 3;
+  return (p) => {
+    let lo = 0, hi = 1;
+    for (let k = 0; k < 40; k++) { const mid = (lo + hi) / 2; if (at(x1, x2, mid) < p) lo = mid; else hi = mid; }
+    return at(y1, y2, (lo + hi) / 2);
+  };
+}
+const springCurve = bezier(GLASS_SPRING_EASE);
+
+/**
+ * A mola de verdade, quadro a quadro (lead #4841: a régua tem de pegar a mola que pula no meio):
+ * - **na curva**: o tamanho de cada quadro é o da curva do overlay no tempo da mola (até 3 px; a sobra da mola
+ *   passa do fim e a moldura pode parar no máximo dela, então os dois lados ficam entre o começo e o fim). Um corte, um
+ *   pulo nos quadros-chave ou a moldura que vai direto ao fim saem da curva;
+ * - **sem pulo no tempo**: o início da mola no relógio da página é o mesmo em todos os quadros. A mola que pula para a
+ *   frente, ou que recomeça, muda o início.
+ */
+function offSpring(seq: Frame[]): string[] {
+  const out: string[] = [];
+  const withSpring = seq.filter((f) => f.spring && f.big);
+  const start = withSpring[0]?.spring!.start;
+  for (const f of withSpring) {
+    const sp = f.spring!;
+    if (Math.abs(sp.start - start!) > 1) out.push(`a mola pulou ou recomeçou (${f.t} ms: o início foi de ${Math.round(start!)} a ${Math.round(sp.start)} ms)`);
+    const e = springCurve(Math.min(1, Math.max(0, sp.ct / sp.dur)));
+    for (const k of ["w", "h"] as const) {
+      const lo = Math.min(sp.from[k], sp.to[k]), hi = Math.max(sp.from[k], sp.to[k]);
+      const clamp = (v: number) => Math.min(hi, Math.max(lo, v));
+      const want = clamp(sp.from[k] + (sp.to[k] - sp.from[k]) * e);
+      const got = clamp(f.big![k]);
+      if (Math.abs(got - want) > 3) out.push(`fora da curva (${f.t} ms, mola em ${Math.round(sp.ct)} ms: ${k === "w" ? "largura" : "altura"} ${got.toFixed(1)} × ${want.toFixed(1)})`);
+    }
+  }
+  return out.slice(0, 4);
 }
 
 /** Os processos do WebKit do Playwright (os XPC dele são filhos do launchd, então se acham pelo caminho). */
@@ -295,10 +345,13 @@ try {
         const jw = jumps(seq.map((f) => f.big!.w), seq.map((f) => f.t));
         const jh = jumps(seq.map((f) => f.big!.h), seq.map((f) => f.t));
         assert.deepEqual([...jw, ...jh], [], `abrir: salto (largura ${JSON.stringify(jw)}, altura ${JSON.stringify(jh)})`);
+        assert.deepEqual(offSpring(seq), [], "abrir: a mola não andou como a do overlay");
+        const openCurve = seq.filter((f) => f.spring).length;
+        assert.ok(openCurve >= 8, `abrir: só ${openCurve} quadros com a mola para conferir a curva`);
         const widths = new Set(seq.filter((f) => f.textW !== null).map((f) => Math.round(f.textW!)));
         assert.equal(widths.size, 1, `abrir: o texto mudou de largura durante a mola (${[...widths].join(", ")})`);
         assert.ok(seq[0]!.textOp! < 0.5 && seq.at(-1)!.textOp === 1, `abrir: o texto não esmaeceu para dentro (${seq[0]!.textOp} → ${seq.at(-1)!.textOp})`);
-        checks.push(`${label} abrir: ${Math.round(first.w)} × ${Math.round(first.h)} → ${Math.round(end.w)} × ${Math.round(end.h)} px em ${moving} quadros (${seq.at(-1)!.t - seq[0]!.t} ms), sem salto isolado; o texto em ${[...widths][0]} px o tempo todo; o rabo em seta com a ponta no lugar; nunca vazio nem dobrado`);
+        checks.push(`${label} abrir: ${Math.round(first.w)} × ${Math.round(first.h)} → ${Math.round(end.w)} × ${Math.round(end.h)} px em ${moving} quadros (${seq.at(-1)!.t - seq[0]!.t} ms), sem salto isolado; o texto em ${[...widths][0]} px o tempo todo; o rabo em seta com a ponta no lugar; nunca vazio nem dobrado; ${openCurve} quadros na curva da mola, sem pulo no tempo`);
       } else {
         assert.ok(Math.abs(first.w - end.w) < 1 && Math.abs(first.h - end.h) < 1, `${tag}: o grande abriu com mola (${first.w} → ${end.w})`);
         checks.push(`${label} abrir: o grande já no tamanho dele no 1º quadro (${Math.round(end.w)} × ${Math.round(end.h)}), com o rabo em seta`);
@@ -332,7 +385,10 @@ try {
         const jw = jumps(shrink.map((f) => f.big!.w), shrink.map((f) => f.t));
         const jh = jumps(shrink.map((f) => f.big!.h), shrink.map((f) => f.t));
         assert.deepEqual([...jw, ...jh], [], `fechar: salto (largura ${JSON.stringify(jw)}, altura ${JSON.stringify(jh)})`);
-        checks.push(`${label} fechar: ${Math.round(shrink[0]!.big!.w)} × ${Math.round(shrink[0]!.big!.h)} → ${Math.round(last.w)} × ${Math.round(last.h)} px em ${shrink.length} quadros, sem salto; o texto some no fim (vidro vazio ${emptyMs} ms); o pequeno volta no mesmo quadro em que o grande sai`);
+        assert.deepEqual(offSpring(shrink), [], "fechar: a mola não andou como a do overlay");
+        const closeCurve = shrink.filter((f) => f.spring).length;
+        assert.ok(closeCurve >= 8, `fechar: só ${closeCurve} quadros com a mola para conferir a curva`);
+        checks.push(`${label} fechar: ${Math.round(shrink[0]!.big!.w)} × ${Math.round(shrink[0]!.big!.h)} → ${Math.round(last.w)} × ${Math.round(last.h)} px em ${shrink.length} quadros, sem salto; o texto some no fim (vidro vazio ${emptyMs} ms); o pequeno volta no mesmo quadro em que o grande sai; ${closeCurve} quadros na curva da mola, sem pulo no tempo`);
       } else {
         checks.push(`${label} fechar: o grande sai na hora e o pequeno volta no mesmo quadro`);
       }
