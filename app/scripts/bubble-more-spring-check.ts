@@ -11,9 +11,10 @@
 // - fechar (Esc): encolhe até o pequeno, sem salto, e o pequeno volta no mesmo quadro em que o grande sai;
 // - o vidro: o contorno do grande e do pequeno sem a cor do Kiwi (como o overlay, T3020);
 // - "Reduzir movimento": abre e fecha na hora, sem mola.
-// - a CPU do WebKit (todos os processos dele: a página, a GPU, a rede) abrindo e fechando o [Ver mais] sem parar, com a
-//   mola e com o Reduzir movimento (os mesmos cliques, sem mola): a diferença é o custo da mola. O teto é o do "Ver mais"
-//   do overlay no `glass-cpu-check` (+25 pontos). Só os processos que este roteiro abriu; pegue o `kiwi lock bench`.
+// - a CPU do WebKit (todos os processos dele: a página, a GPU, a rede) abrindo e fechando o [Ver mais] sem parar, com o
+//   vidro, em rodadas: o número sai por rodada. Só os processos que este roteiro abriu; pegue o `kiwi lock bench`.
+//   `CPU_ONLY=1` pula os quadros e só mede (funciona também no código de antes do T4430, para o A/B com a base:
+//   o mesmo roteiro nos dois worktrees, alternados no mesmo lease).
 //
 // Sai na pasta: `mola.webm` (o vídeo do PR), `quadros.json` e os prints.
 //
@@ -77,6 +78,9 @@ async function invoke(cap: string, args: unknown = {}) {
 }
 
 const SMALL = '.kn-bubble-slot:not([data-phase="exit"]) > .kn-bubble[data-answer]';
+/** O pequeno da resposta também no código de antes do T4430 (sem o `data-answer`), para o A/B da CPU. */
+const SMALL_ANY = '.kn-bubble-slot:not([data-phase="exit"]) > .kn-bubble:not(.kn-proposal-bubble)';
+const CPU_ONLY = process.env.CPU_ONLY === "1";
 const settle = (p: Page) => p.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
 
 type Frame = {
@@ -156,11 +160,9 @@ function webkitCpu(): Map<number, number> {
   return out;
 }
 const CPU_LOOP_MS = 8000;
-const SPRING_CAP = 25;
-/** As rodadas da CPU, alternando com e sem mola, para a deriva da máquina cair nas duas; julga a mediana. */
-const CPU_RUNS = Number(process.env.CPU_RUNS ?? 3);
-const cpu: Record<"mola" | "reduzir", number[]> = { mola: [], reduzir: [] };
-const median = (v: number[]) => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)]!;
+/** As rodadas da CPU. */
+const CPU_RUNS = Number(process.env.CPU_RUNS ?? 1);
+const cpu: number[] = [];
 
 const others = new Set(webkitCpu().keys());
 const browser = await webkit.launch({ headless: true });
@@ -177,7 +179,7 @@ async function hubWithAnswer(motion: boolean, video?: string) {
   await p.evaluate(() => document.querySelector<HTMLElement>(".kn-hub")!.setAttribute("data-glass", "true"));
   await peekKiwi(p);
   await invoke("agent.ask", { text: `/diga ${LONGA}` });
-  await p.waitForSelector(`${SMALL} .kn-bubble-more`, { timeout: 30_000 });
+  await p.waitForSelector(`${SMALL_ANY} .kn-bubble-more`, { timeout: 30_000 });
   await p.waitForTimeout(700);
   await settle(p);
   return w;
@@ -201,7 +203,7 @@ try {
   await invoke("settings.set", { kiwicat: { overlay: false, show: true } });
   for (let n = 0; (await invoke("agent.status")).adapter.phase !== "ready"; n++) { assert.ok(n < 200); await Bun.sleep(100); }
 
-  for (const motion of [true, false]) {
+  for (const motion of CPU_ONLY ? [] : [true, false]) {
     const tag = motion ? "mola" : "reduzir";
     const video = motion ? join(out, "video") : undefined;
     const w = await hubWithAnswer(motion, video);
@@ -316,33 +318,27 @@ try {
       if (webm) renameSync(join(video, webm), join(out, "mola.webm"));
     }
   }
-  // A CPU: o [Ver mais] abrindo e fechando sem parar, a mesma conta com a mola e sem ela (o Reduzir movimento da página,
-  // que também para as outras animações: a diferença é um teto do custo da mola), em rodadas alternadas.
+  // A CPU: o [Ver mais] abrindo e fechando sem parar, com as animações e o vidro. O custo da mola se julga no A/B com a
+  // base (`CPU_ONLY=1` nos dois worktrees, alternados), não aqui: o Reduzir movimento da página para também o gato.
   for (let run = 0; run < CPU_RUNS; run++) {
-    for (const motion of [true, false]) {
-      const w = await hubWithAnswer(motion);
-      const p = w.page;
-      try {
-        cpu[motion ? "mola" : "reduzir"].push(await cpuDuring(async () => {
-          const t0 = performance.now();
-          while (performance.now() - t0 < CPU_LOOP_MS) {
-            await peekKiwi(p);
-            await p.locator(`${SMALL} .kn-bubble-more`).click();
-            await p.waitForTimeout(500);
-            await p.keyboard.press("Escape");
-            await p.waitForTimeout(500);
-          }
-        }));
-      } finally {
-        await w.close();
-      }
+    const w = await hubWithAnswer(true);
+    const p = w.page;
+    try {
+      cpu.push(await cpuDuring(async () => {
+        const t0 = performance.now();
+        while (performance.now() - t0 < CPU_LOOP_MS) {
+          await peekKiwi(p);
+          await p.locator(`${SMALL_ANY} .kn-bubble-more`).click();
+          await p.waitForTimeout(500);
+          await p.keyboard.press("Escape");
+          await p.waitForTimeout(500);
+        }
+      }));
+    } finally {
+      await w.close();
     }
   }
-  writeFileSync(join(out, "quadros.json"), JSON.stringify({ ...all, cpu }, null, 1));
-  const cost = median(cpu.mola) - median(cpu.reduzir);
-  const list = (v: number[]) => v.map((x) => x.toFixed(1)).join(" / ");
-  assert.ok(cost <= SPRING_CAP, `a mola custa ${cost.toFixed(1)} pontos de CPU do WebKit (teto ${SPRING_CAP}): com ${list(cpu.mola)}, sem ${list(cpu.reduzir)}`);
-  checks.push(`CPU do WebKit abrindo e fechando por ${CPU_LOOP_MS / 1000} s, ${CPU_RUNS} rodadas alternadas: com a mola ${list(cpu.mola)} %, sem ela ${list(cpu.reduzir)} %: a mola custa ${cost >= 0 ? "+" : ""}${cost.toFixed(1)} na mediana (teto +${SPRING_CAP})`);
+  if (cpu.length) checks.push(`CPU do WebKit abrindo e fechando o Ver mais por ${CPU_LOOP_MS / 1000} s, com o vidro: ${cpu.map((x) => x.toFixed(1)).join(" / ")} %`);
   for (const c of checks) console.log(`ok  ${c}`);
   console.log(`o vídeo em ${join(out, "mola.webm")}`);
 } finally {
