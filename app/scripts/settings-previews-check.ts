@@ -9,7 +9,9 @@
 //   - nada chama a ilha nem o Kiwi de verdade: o engine só recebe o `settings.set`.
 //
 //   bun scripts/settings-previews-check.ts [--shots <pasta>] [--video <pasta>] [--cpu]
+//   bun scripts/settings-previews-check.ts --demo <pasta>
 //
+// `--demo` só grava o passeio do vídeo do PR (cada opção trocada com calma, o Ver de novo) e sai, sem conferir nada.
 // `--video` grava a sessão de cada prévia (WebM; o PR leva o MP4). `--cpu` mede a CPU do navegador headless parado e
 // tocando a prévia sem parar (o [Ver de novo] a cada fim), e depois do fim. Usa o WebKit do cache do Playwright, o mais
 // perto do WKWebView do app.
@@ -32,7 +34,8 @@ const arg = (name: string) => {
 const shots = arg("--shots");
 const video = arg("--video");
 const cpu = process.argv.includes("--cpu");
-for (const dir of [shots, video]) if (dir) mkdirSync(dir, { recursive: true });
+const demo = arg("--demo");
+for (const dir of [shots, video, demo]) if (dir) mkdirSync(dir, { recursive: true });
 
 const server = Bun.serve({
   hostname: "127.0.0.1",
@@ -188,6 +191,38 @@ async function waitDone(page: Page, kind: PreviewKind) {
   await page.waitForFunction((k) => document.querySelector(`.kn-prefs-tabpanel:not([hidden]) .kn-pv[data-kind="${k}"]`)?.getAttribute("data-state") === "done", kind, {
     timeout: previewMs(kind) + 1500,
   });
+}
+
+// ------------------------------------------------------------------ o passeio do vídeo
+
+if (demo) {
+  const d = await open({ record: demo });
+  const pause = (ms: number) => d.page.waitForTimeout(ms);
+  const tour: [PreviewKind, string[]][] = [
+    ["island-look", ["glass", "black"]],
+    ["island-dictation", ["drop", "center", "wings"]],
+    ["island-kiwi", ["cat", "grow"]],
+    ["live-text", ["on", "off"]],
+  ];
+  for (const [kind, values] of tour) {
+    await show(d.page, kind);
+    await d.page.evaluate((k) => document.querySelector(`.kn-prefs-tabpanel:not([hidden]) .kn-pv[data-kind="${k}"]`)?.closest(".kn-pv-row")?.scrollIntoView({ block: "center" }), kind);
+    await pause(900);
+    for (const v of values) {
+      await choose(d.page, kind, v);
+      await pause(previewMs(kind) + 700);
+    }
+    if (kind === "island-dictation") {
+      await preview(d.page, kind).getByRole("button", { name: /^Ver de novo a prévia: / }).click();
+      await pause(previewMs(kind) + 700);
+    }
+  }
+  const path = await d.page.video()?.path();
+  await d.close();
+  console.log(`vídeo   ${path}`);
+  await browser.close();
+  server.stop();
+  process.exit(0);
 }
 
 // ------------------------------------------------------------------ os quadros finais de referência
