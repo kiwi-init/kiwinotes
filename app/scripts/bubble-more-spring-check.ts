@@ -274,10 +274,14 @@ try {
         assert.ok(Math.abs(last.w - after.smallBox!.w) <= 2 && Math.abs(last.h - after.smallBox!.h) <= 2,
           `fechar: o último quadro do grande (${Math.round(last.w)} × ${Math.round(last.h)}) não chegou ao pequeno (${Math.round(after.smallBox!.w)} × ${Math.round(after.smallBox!.h)})`);
         assert.ok(shrink.at(-1)!.textOp! < 0.1, `fechar: o texto ainda à vista no fim da mola (${shrink.at(-1)!.textOp})`);
+        // O vidro vazio (o texto já fora, o grande ainda na tela) só no fim, por pouco tempo, antes de o resumo entrar.
+        const empty = shrink.filter((f) => f.textOp! < 0.05);
+        const emptyMs = empty.length ? empty.at(-1)!.t - empty[0]!.t : 0;
+        assert.ok(emptyMs <= 100, `fechar: o vidro ficou vazio ${emptyMs} ms antes do resumo`);
         const jw = jumps(shrink.map((f) => f.big!.w));
         const jh = jumps(shrink.map((f) => f.big!.h));
         assert.deepEqual([...jw, ...jh], [], `fechar: salto isolado (largura ${JSON.stringify(jw)}, altura ${JSON.stringify(jh)})`);
-        checks.push(`(mola) fechar: ${Math.round(shrink[0]!.big!.w)} × ${Math.round(shrink[0]!.big!.h)} → ${Math.round(last.w)} × ${Math.round(last.h)} px em ${shrink.length} quadros, sem salto; o pequeno volta no mesmo quadro em que o grande sai`);
+        checks.push(`(mola) fechar: ${Math.round(shrink[0]!.big!.w)} × ${Math.round(shrink[0]!.big!.h)} → ${Math.round(last.w)} × ${Math.round(last.h)} px em ${shrink.length} quadros, sem salto; o texto some no fim (vidro vazio ${emptyMs} ms); o pequeno volta no mesmo quadro em que o grande sai`);
       } else {
         checks.push("(Reduzir movimento) fechar: o grande sai na hora e o pequeno volta no mesmo quadro");
       }

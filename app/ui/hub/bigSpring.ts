@@ -14,8 +14,11 @@ import { GLASS_SPRING_EASE, GLASS_SPRING_MS } from "../catoverlay/glass";
 
 /** O texto entrando no abrir: mais curto que a mola, para estar inteiro antes de ela assentar. */
 export const TEXT_IN_MS = Math.round(GLASS_SPRING_MS * 0.65);
-/** O texto saindo no fechar: some antes de a moldura chegar ao pequeno. */
-export const TEXT_OUT_MS = Math.round(GLASS_SPRING_MS * 0.5);
+/**
+ * O texto saindo no fechar: some no fim da mola, e não na metade. A moldura chega perto do pequeno com ~55 % da mola e
+ * assenta no resto; um texto que sumisse na metade deixava o vidro vazio ~200 ms antes de o resumo entrar.
+ */
+export const TEXT_OUT_MS = Math.round(GLASS_SPRING_MS * 0.85);
 
 export interface Size {
   w: number;
