@@ -138,8 +138,9 @@ async function show(page: Page, kind: PreviewKind) {
   await preview(page, kind).waitFor();
   await preview(page, kind).scrollIntoViewIfNeeded();
 }
-const preview = (page: Page, kind: PreviewKind) => page.locator(`.kn-prefs-topic:not([hidden]) .kn-prefs-tabpanel:not([hidden]) .kn-pv[data-kind="${kind}"]`);
-const rowOf = (page: Page, kind: PreviewKind) => page.locator(".kn-pv-row", { has: preview(page, kind) });
+const VISIBLE_TAB = ".kn-prefs-topic:not([hidden]) .kn-prefs-tabpanel:not([hidden])";
+const preview = (page: Page, kind: PreviewKind) => page.locator(`${VISIBLE_TAB} .kn-pv[data-kind="${kind}"]`);
+const rowOf = (page: Page, kind: PreviewKind) => page.locator(`${VISIBLE_TAB} .kn-pv-row:has(.kn-pv[data-kind="${kind}"])`);
 
 /** Escolhe a opção pelo controle da linha (o seletor, ou o interruptor do texto ao vivo). */
 async function choose(page: Page, kind: PreviewKind, value: string) {
@@ -160,7 +161,7 @@ const running = (page: Page, kind: PreviewKind) =>
     const pv = document.querySelector(`.kn-prefs-tabpanel:not([hidden]) .kn-pv[data-kind="${k}"]`)!;
     return document.getAnimations().filter((a) => a.playState === "running" && pv.contains((a.effect as KeyframeEffect | null)?.target ?? null)).length;
   }, kind);
-/** O desenho como está agora: o lugar, o tamanho e a opacidade de cada peça (o "quadro"). */
+/** O desenho como está agora: o lugar, o tamanho, a opacidade e o fundo de cada peça (o "quadro"). */
 const frame = (page: Page, kind: PreviewKind) =>
   page.evaluate((k) => {
     const stage = document.querySelector(`.kn-prefs-tabpanel:not([hidden]) .kn-pv[data-kind="${k}"] .kn-pv-stage`)!;
@@ -170,7 +171,7 @@ const frame = (page: Page, kind: PreviewKind) =>
       .map((e) => {
         const r = e.getBoundingClientRect();
         const cs = getComputedStyle(e);
-        return `${e.className}:${Math.round(r.x - base.x)},${Math.round(r.y - base.y)},${Math.round(r.width)}x${Math.round(r.height)},o${Number(cs.opacity).toFixed(2)}`;
+        return `${e.className}:${Math.round(r.x - base.x)},${Math.round(r.y - base.y)},${Math.round(r.width)}x${Math.round(r.height)},o${Number(cs.opacity).toFixed(2)},${cs.backgroundColor}`;
       })
       .join(" | ");
   }, kind);
