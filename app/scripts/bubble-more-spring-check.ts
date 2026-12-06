@@ -136,25 +136,28 @@ const stopFrames = (p: Page) =>
   }) as Promise<Frame[]>;
 
 /**
- * Os saltos isolados de uma série: o passo > 3 px e 3× o maior dos vizinhos (a régua dos filmes do #1942).
- * Um quadro que a máquina perdeu no meio da mola (o intervalo > 1,5× o mediano) anda mais por ter mais tempo: não
- * conta, mas vai para `dropped`. O 1º passo da mola conta sempre: um quadro longo ali é o da mola que começou a contar
- * antes de o balão pintar (a queda da rodada 1 do T4430), e é isso que a régua barra.
+ * Os saltos de uma série de quadros, com o tempo de cada um (revisão do T4430, rodada 1).
+ * - **Salto isolado** (a régua dos filmes do #1942, no tempo): o passo > 3 px, numa velocidade (px/ms) > 3× a dos
+ *   vizinhos. Os quadros do WebKit headless não têm intervalo fixo (5 a 30 ms), e a mola do overlay começa a ~3,75× a
+ *   velocidade média: em px por quadro, um passo de 23 ms ao lado de um de 9 ms parecia um corte sem ser. O quadro que
+ *   a máquina perde no meio da mola anda mais por ter mais tempo, na mesma velocidade, e também não é corte.
+ * - **A mola que contou antes de pintar** (a queda da rodada 1): o 1º passo da mola veio depois de um quadro longo
+ *   (> 2× o intervalo mediano). Ali a mola já andava sem nada na tela, e o 1º quadro pintado sai com um pedaço dela.
  */
-function jumps(values: number[], times: number[]): { found: { i: number; step: number; dt: number }[]; dropped: number } {
+function jumps(values: number[], times: number[]): { i: number; step: number; dt: number; why: string }[] {
   const steps = values.slice(1).map((v, i) => Math.abs(v - values[i]!));
   const dts = times.slice(1).map((t, i) => t - times[i]!);
+  const speed = steps.map((st, i) => st / Math.max(dts[i]!, 8));
   const median = [...dts].sort((a, b) => a - b)[Math.floor(dts.length / 2)] ?? 16;
-  const firstMove = steps.findIndex((st) => st > 0.5);
-  const found: { i: number; step: number; dt: number }[] = [];
-  let dropped = 0;
+  const found: { i: number; step: number; dt: number; why: string }[] = [];
+  const add = (i: number, why: string) => found.push({ i: i + 1, step: Math.round(steps[i]! * 10) / 10, dt: Math.round(dts[i]!), why });
   for (let i = 0; i < steps.length; i++) {
-    const near = Math.max(steps[i - 1] ?? 0, steps[i + 1] ?? 0);
-    if (!(steps[i]! > 3 && steps[i]! > 3 * near)) continue;
-    if (i !== firstMove && dts[i]! > 1.5 * median) { dropped++; continue; }
-    found.push({ i: i + 1, step: Math.round(steps[i]! * 10) / 10, dt: Math.round(dts[i]!) });
+    const near = Math.max(speed[i - 1] ?? 0, speed[i + 1] ?? 0);
+    if (steps[i]! > 3 && speed[i]! > 3 * near) add(i, "salto isolado");
   }
-  return { found, dropped };
+  const firstMove = steps.findIndex((st) => st > 0.5);
+  if (firstMove >= 0 && dts[firstMove]! > 2 * median) add(firstMove, `a mola contou num quadro de ${Math.round(dts[firstMove]!)} ms antes de pintar`);
+  return found;
 }
 
 /** Os processos do WebKit do Playwright (os XPC dele são filhos do launchd, então se acham pelo caminho). */
@@ -291,12 +294,11 @@ try {
         assert.ok(moving >= 8, `abrir: a mola andou só ${moving} quadros`);
         const jw = jumps(seq.map((f) => f.big!.w), seq.map((f) => f.t));
         const jh = jumps(seq.map((f) => f.big!.h), seq.map((f) => f.t));
-        assert.deepEqual([...jw.found, ...jh.found], [], `abrir: salto isolado (largura ${JSON.stringify(jw.found)}, altura ${JSON.stringify(jh.found)})`);
-        const openDropped = Math.max(jw.dropped, jh.dropped);
+        assert.deepEqual([...jw, ...jh], [], `abrir: salto (largura ${JSON.stringify(jw)}, altura ${JSON.stringify(jh)})`);
         const widths = new Set(seq.filter((f) => f.textW !== null).map((f) => Math.round(f.textW!)));
         assert.equal(widths.size, 1, `abrir: o texto mudou de largura durante a mola (${[...widths].join(", ")})`);
         assert.ok(seq[0]!.textOp! < 0.5 && seq.at(-1)!.textOp === 1, `abrir: o texto não esmaeceu para dentro (${seq[0]!.textOp} → ${seq.at(-1)!.textOp})`);
-        checks.push(`${label} abrir: ${Math.round(first.w)} × ${Math.round(first.h)} → ${Math.round(end.w)} × ${Math.round(end.h)} px em ${moving} quadros (${seq.at(-1)!.t - seq[0]!.t} ms), sem salto isolado; o texto em ${[...widths][0]} px o tempo todo; o rabo em seta com a ponta no lugar; nunca vazio nem dobrado${openDropped ? ` (${openDropped} quadro perdido pela máquina no meio)` : ""}`);
+        checks.push(`${label} abrir: ${Math.round(first.w)} × ${Math.round(first.h)} → ${Math.round(end.w)} × ${Math.round(end.h)} px em ${moving} quadros (${seq.at(-1)!.t - seq[0]!.t} ms), sem salto isolado; o texto em ${[...widths][0]} px o tempo todo; o rabo em seta com a ponta no lugar; nunca vazio nem dobrado`);
       } else {
         assert.ok(Math.abs(first.w - end.w) < 1 && Math.abs(first.h - end.h) < 1, `${tag}: o grande abriu com mola (${first.w} → ${end.w})`);
         checks.push(`${label} abrir: o grande já no tamanho dele no 1º quadro (${Math.round(end.w)} × ${Math.round(end.h)}), com o rabo em seta`);
@@ -329,9 +331,8 @@ try {
         assert.ok(emptyMs <= 100, `fechar: o vidro ficou vazio ${emptyMs} ms antes do resumo`);
         const jw = jumps(shrink.map((f) => f.big!.w), shrink.map((f) => f.t));
         const jh = jumps(shrink.map((f) => f.big!.h), shrink.map((f) => f.t));
-        assert.deepEqual([...jw.found, ...jh.found], [], `fechar: salto isolado (largura ${JSON.stringify(jw.found)}, altura ${JSON.stringify(jh.found)})`);
-        const closeDropped = Math.max(jw.dropped, jh.dropped);
-        checks.push(`${label} fechar: ${Math.round(shrink[0]!.big!.w)} × ${Math.round(shrink[0]!.big!.h)} → ${Math.round(last.w)} × ${Math.round(last.h)} px em ${shrink.length} quadros, sem salto; o texto some no fim (vidro vazio ${emptyMs} ms); o pequeno volta no mesmo quadro em que o grande sai${closeDropped ? ` (${closeDropped} quadro perdido pela máquina no meio)` : ""}`);
+        assert.deepEqual([...jw, ...jh], [], `fechar: salto (largura ${JSON.stringify(jw)}, altura ${JSON.stringify(jh)})`);
+        checks.push(`${label} fechar: ${Math.round(shrink[0]!.big!.w)} × ${Math.round(shrink[0]!.big!.h)} → ${Math.round(last.w)} × ${Math.round(last.h)} px em ${shrink.length} quadros, sem salto; o texto some no fim (vidro vazio ${emptyMs} ms); o pequeno volta no mesmo quadro em que o grande sai`);
       } else {
         checks.push(`${label} fechar: o grande sai na hora e o pequeno volta no mesmo quadro`);
       }
