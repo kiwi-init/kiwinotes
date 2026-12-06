@@ -270,15 +270,22 @@ try {
     s = await stats(p);
     assert.equal(s.bubbleOpen, true, "a pergunta não fecha o Ver mais");
     assert.equal(await p.evaluate(() => document.getElementById("bubble-text")!.scrollTop), scrolled, "nem volta o texto");
-    await shot(p, `5-aberto-pergunta-${theme}.png`, `Aberto (${tema}): a pergunta embaixo, e o × do balão`, width, height);
-    // O × do balão: o helper recebe o fechar.
-    await p.click("#bubble-close");
+    await shot(p, `5-aberto-pergunta-${theme}.png`, `Aberto (${tema}): a pergunta embaixo, sem o ×`, width, height);
+    // O balão sem × (harry #3014, #4415, T4429). O Esc com o mouse no balão: o primeiro fecha o Ver mais, o segundo, o
+    // balão (o helper recebe o fechar).
+    assert.equal(await p.locator("#bubble-close, .kn-x").count(), 0, "o balão sem ×");
+    let n = (await posts(p)).length;
+    await p.evaluate(() => (window as any).kiwiOverlay.escape());
+    await settle(p);
+    assert.equal((await stats(p)).bubbleOpen, false, "o Esc fecha o Ver mais primeiro");
+    assert.equal((await posts(p)).slice(n).some((m: any) => m.closed), false, "o primeiro Esc não fecha o balão");
+    await p.evaluate(() => (window as any).kiwiOverlay.escape());
     last = (await posts(p)).at(-1)!;
     assert.deepEqual(last, { closed: true });
     // O clique no gato (T3020, lead #3126): sem o mouse sobre ele, nada (no app, o clique nem chega: passa ao app de
     // trás); com o mouse sobre ele, fecha, com balão ou sem.
     await p.evaluate(() => (window as any).kiwiOverlay.set({ catHover: false }));
-    let n = (await posts(p)).length;
+    n = (await posts(p)).length;
     await p.dispatchEvent("#cat", "click");
     assert.equal((await posts(p)).slice(n).some((m: any) => m.closed), false, "sem o mouse no gato, o clique não fecha");
     await p.evaluate(() => (window as any).kiwiOverlay.set({ catHover: true }));
@@ -293,7 +300,7 @@ try {
     await p.evaluate(() => (window as any).kiwiOverlay.escape());
     assert.ok((await posts(p)).slice(n).some((m: any) => m.closed === true), "sem balão, o Esc com o mouse no gato fecha");
     await p.evaluate(() => (window as any).kiwiOverlay.set({ catHover: false }));
-    report.checks.push(`(${theme}) the question appears under the answer without closing 'Ver mais' or moving the text; no head ×, the cat takes the click on hover and closes, with or without a bubble, and Esc too; scrolling sends touch; the bubble × sends closed; VoiceOver gets the whole answer and the question`);
+    report.checks.push(`(${theme}) the question appears under the answer without closing 'Ver mais' or moving the text; no head ×, the cat takes the click on hover and closes, with or without a bubble, and Esc too; scrolling sends touch; no bubble × (T4429): Esc closes 'Ver mais', then the bubble; VoiceOver gets the whole answer and the question`);
     await ctx.close();
   }
 
@@ -458,7 +465,6 @@ try {
     const { ctx, p, width, height } = await openPage("escala=1.00&lado=right&balao=acima&lang=en", "dark", 360);
     assert.equal(await p.evaluate(() => document.documentElement.lang), "en");
     assert.equal(await p.getAttribute("#cat", "aria-label"), "Close Kiwi");
-    assert.equal(await p.getAttribute("#bubble-close", "aria-label"), "Close");
     await p.evaluate((t) => (window as any).kiwiOverlay.set({ estado: "pronto", visible: true, bubbleHover: true, sala: 360, bubble: { text: t, error: false, ask: true }, catHover: true }), EN);
     await settle(p);
     assert.equal(await p.textContent("#bubble-more"), "See more");

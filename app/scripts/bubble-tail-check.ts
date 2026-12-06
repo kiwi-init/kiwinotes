@@ -198,8 +198,9 @@ try {
         what = `hub ${size.name} (${size.width}×${size.height}), ${lugar}, resposta`;
         checkTip(m, what);
         await clipShot(p, m, `hub-${size.width}-${where}-resposta.png`, `Hub ${size.width}×${size.height}, ${lugar}: a resposta`);
-        // O clique no balão não fecha mais; quem fecha é o × (spec #32534, Cena 3).
-        await p.locator(".kn-bubble-slot:not([data-phase='exit']) .kn-bubble-close").click();
+        // O clique no balão não fecha (spec #32534, Cena 3), e o × saiu (harry #4415, T4429): o Esc com o mouse no balão.
+        await p.locator(".kn-bubble-slot:not([data-phase='exit']) .kn-bubble").hover();
+        await p.keyboard.press("Escape");
         await p.waitForSelector(".kn-bubble-slot .kn-bubble", { state: "detached" });
       }
       assert.deepEqual(w.report.problems, [], "problemas na página");

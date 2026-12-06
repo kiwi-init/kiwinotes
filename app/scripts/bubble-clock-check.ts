@@ -3,9 +3,9 @@
 // - o Hub de verdade, no headless com o agente falso (`/diga`), o mouse do Playwright e o relógio dele
 //   (`context.clock`): o clique no balão não fecha; 45 s parado, a pergunta "Precisa de mais alguma coisa?" (com a
 //   marca, se o mouse está longe); o mouse em cima segura, com a pergunta à vista; mais 15 s, e o balão sai; o mouse no
-//   Kiwi traz a última resposta de volta; o × e o Esc fecham, e ela ainda volta.
+//   Kiwi traz a última resposta de volta; o Esc fecha (o × saiu, T4429), e ela ainda volta.
 // - o overlay: a página de verdade (dist/catoverlay), com os comandos como o helper manda. O clique no balão manda o
-//   `touch` (recomeça a espera), nunca o `closed`; o × manda o `closed`; a pergunta com o mouse longe acende a marca.
+//   `touch` (recomeça a espera), nunca o `closed`; o Esc manda o `closed` (sem ×, T4429); a pergunta com o mouse longe acende a marca.
 //   O relógio do overlay é o do app (`cat-overlay.ts`), com os mesmos tempos, e o `bun test` o prova com o relógio falso.
 //
 // Nada nativo na tela, nenhum agente de verdade, nenhum microfone. Sai a prancha `prancha.webp`. Tudo inventado.
@@ -102,12 +102,13 @@ async function overlay(theme: "light" | "dark") {
     await p.screenshot({ path: join(out, `overlay-pergunta-${theme}.png`) });
     shots.push({ file: `overlay-pergunta-${theme}.png`, caption: `Overlay (${tema}): a pergunta, com o mouse no Kiwi` });
 
-    // 3. O × do balão fecha (o `closed`).
+    // 3. O balão não tem × (harry #4415, T4429); o Esc com o mouse no Kiwi fecha (o `closed`), como o helper manda.
+    assert.equal(await p.locator("#bubble-close, .kn-x").count(), 0, "overlay: o balão sem ×");
     n = await count();
-    await p.locator("#bubble-close").click();
+    await p.evaluate(() => (window as any).kiwiOverlay.escape());
     after = await postsSince(n);
-    assert.ok(after.some((m) => m.closed === true), "overlay: o × fecha");
-    checks.push(`overlay (${theme}): the click on the bubble only touches (restarts the wait), never closes; the question lights the mark with the mouse away and shows with it; the × closes`);
+    assert.ok(after.some((m) => m.closed === true), "overlay: o Esc fecha");
+    checks.push(`overlay (${theme}): the click on the bubble only touches (restarts the wait), never closes; the question lights the mark with the mouse away and shows with it; no ×, Esc closes`);
     assert.deepEqual(problems, [], "overlay: erros na página");
   } finally {
     await ctx.close();
@@ -181,7 +182,7 @@ async function hub(theme: "light" | "dark") {
     await p.mouse.click(box.x + 20, box.y + box.height / 2);
     await Bun.sleep(800);
     assert.equal(await bubbleText(p), CURTA, "hub: o clique no balão não fecha");
-    await shot(`hub-clique-${theme}.png`, `Hub (${tema}): depois do clique, o balão fica, com o ×`);
+    await shot(`hub-clique-${theme}.png`, `Hub (${tema}): depois do clique, o balão fica`);
     checks.push(`hub (${theme}): the click on the bubble does not close it`);
 
     // 2. O relógio: 45 s parado (o mouse longe), a pergunta, e a marca acende.
@@ -223,17 +224,19 @@ async function hub(theme: "light" | "dark") {
     assert.equal(await hasAsk(p), false, "hub: volta sem a pergunta");
     await shot(`hub-volta-${theme}.png`, `Hub (${tema}): o balão saiu; o mouse no Kiwi traz a última resposta`);
 
-    // 6. O × fecha; ela ainda volta no próximo mouse no Kiwi. O Esc (com o mouse no Kiwi) também fecha.
-    await p.locator(`${BUBBLE} .kn-bubble-close`).click();
+    // 6. Sem × (harry #4415, T4429): o Esc (com o mouse no Kiwi) fecha; ela ainda volta no próximo mouse no Kiwi.
+    assert.equal(await p.locator(`${BUBBLE} .kn-bubble-close`).count(), 0, "hub: o balão sem ×");
+    await Bun.sleep(400);
+    await p.keyboard.press("Escape");
     await p.waitForFunction((s) => !document.querySelector(s), BUBBLE, { timeout: 5_000 });
     await away(p);
     await peekKiwi(p);
     await p.waitForFunction((s) => document.querySelector(s), BUBBLE, { timeout: 5_000 });
-    assert.equal(await bubbleText(p), CURTA, "hub: depois do ×, ela volta com o mouse no Kiwi");
+    assert.equal(await bubbleText(p), CURTA, "hub: depois do Esc, ela volta com o mouse no Kiwi");
     await Bun.sleep(400);
     await p.keyboard.press("Escape");
     await p.waitForFunction((s) => !document.querySelector(s), BUBBLE, { timeout: 5_000 });
-    checks.push(`hub (${theme}): after it left, the mouse on Kiwi brings the last answer back; the × and Esc close it`);
+    checks.push(`hub (${theme}): after it left, the mouse on Kiwi brings the last answer back; no ×, Esc closes it`);
 
     // 7. Até o próximo pedido: um pedido novo, e a resposta de antes não volta mais; volta a nova.
     await away(p);
@@ -242,7 +245,7 @@ async function hub(theme: "light" | "dark") {
     await peekKiwi(p);
     await p.waitForFunction(([s, t]) => document.querySelector(`${s} .kn-bubble-typed`)?.textContent === t, [BUBBLE, OUTRA] as const, { timeout: 5_000 });
     await Bun.sleep(400);
-    await p.locator(`${BUBBLE} .kn-bubble-close`).click();
+    await p.keyboard.press("Escape");
     await p.waitForFunction((s) => !document.querySelector(s), BUBBLE, { timeout: 5_000 });
     await away(p);
     await Bun.sleep(PEEK_LEAVE_MS + 150);
@@ -275,7 +278,7 @@ try {
   await sheet.setContent(
     `<body style="margin:0;padding:24px;background:#eceae4;font:600 15px -apple-system,sans-serif;color:#222">` +
       `<h1 style="margin:0 0 6px;font-size:24px">O clique, o relógio e a resposta de volta (T33179, spec #32534)</h1>` +
-      `<p style="margin:0 0 18px;font-weight:500">O clique no balão não fecha; o × e o Esc fecham. 45 s parado, "${ASK}", mais 15 s, e o balão sai; o mouse em cima segura. Depois, o mouse no Kiwi traz a última resposta.</p>` +
+      `<p style="margin:0 0 18px;font-weight:500">O clique no balão não fecha; o Esc fecha (sem ×). 45 s parado, "${ASK}", mais 15 s, e o balão sai; o mouse em cima segura. Depois, o mouse no Kiwi traz a última resposta.</p>` +
       group("overlay") + group("hub") + `</body>`,
   );
   await sheet.screenshot({ path: join(out, "prancha.png"), fullPage: true });

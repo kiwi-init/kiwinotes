@@ -7,7 +7,6 @@ export const ptCatOverlay = {
   "catOverlay.more": "Ver mais",
   "catOverlay.less": "Ver menos",
   "catOverlay.ask": "Precisa de mais alguma coisa?",
-  "catOverlay.closeBubble": "Fechar",
   "catOverlay.closeCat": "Fechar o Kiwi",
   // O andamento do pedido (spec #32534, T33177): cancela o que o Kiwi está fazendo.
   "catOverlay.stop": "Parar",

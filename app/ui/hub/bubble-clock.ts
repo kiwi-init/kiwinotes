@@ -29,7 +29,7 @@ export class BubbleClock {
     this.restart();
   }
 
-  /** O balão saiu (o ×, o Esc, um pedido novo): o relógio para, sem a pergunta. */
+  /** O balão saiu (o Esc, um pedido novo): o relógio para, sem a pergunta. */
   stop(): void {
     this.running = false;
     this.cancel();

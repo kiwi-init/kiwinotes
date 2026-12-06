@@ -453,15 +453,6 @@
 /* A web desligada (spec #104, T235): o [Ligar a pesquisa na web] embaixo da resposta, como o [Parar]; ligada, a frase. */
 .kn-bubble-web { display: block; }
 .kn-bubble-web-on { margin-top: 4px; color: var(--text-2); font-weight: 600; }
-/* O × do balão (spec #32534, Cena 3): o clique no balão não fecha, o × sim. Um selo no canto de cima, fora do texto,
-   como o × da cabeça do Kiwi no overlay; o texto e a medida do balão não mudam. */
-.kn-bubble-close {
-  position: absolute; top: -9px; right: -9px; z-index: 1;
-  display: grid; place-items: center; width: 22px; height: 22px; padding: 0;
-  border: 2px solid var(--text); border-radius: 50%; background: var(--surface); box-shadow: 2px 2px 0 var(--text);
-  color: var(--text); font: 600 14px / 1 var(--ui, inherit); cursor: pointer;
-}
-.kn-bubble-close:hover { background: var(--accent-soft, var(--surface)); }
 /* A pergunta antes de sair (o relógio, spec #32534): uma linha embaixo da resposta, que fica onde estava. */
 .kn-bubble-ask { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); font-weight: 600; }
 

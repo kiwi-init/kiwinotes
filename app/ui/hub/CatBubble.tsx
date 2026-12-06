@@ -2,8 +2,8 @@
 // janela principal. Quem decide o que aparece é o `BubbleFeed` (bubble-state.ts); aqui só a tela.
 //
 // - O clique no balão nunca fecha (spec #32534, Cena 3): ele recomeça a espera do relógio (`bubble-clock.ts`). Quem
-//   fecha é o × do balão, o Esc (com o mouse no Kiwi ou no balão, ou o foco no Kiwi) e o relógio: 45 s parado, a
-//   pergunta, mais 15 s. O mouse em cima segura. Depois que ele saiu, o mouse no Kiwi traz a última resposta de volta
+//   fecha é o Esc (com o mouse no Kiwi ou no balão, ou o foco no Kiwi), o clique no Kiwi (o campo abre e a resposta
+//   sai), o [Parar] e o relógio: 45 s parado, a pergunta, mais 15 s. O × do balão saiu (harry #3014, #4415, T4429). O mouse em cima segura. Depois que ele saiu, o mouse no Kiwi traz a última resposta de volta
 //   (o `recall`), até o próximo pedido. O resto do canto continua deixando o clique passar.
 // - Nunca tira o foco: o mousedown não move o foco, e nada recebe `focus()`. Quem digita numa nota continua digitando.
 // - [Ver mais] abre o balão grande, com a resposta inteira e rolagem; fecha com um clique fora ou com Esc. O Esc só é
@@ -119,7 +119,7 @@ export function CatBubble({ reduced, hidden = false, onShown, drop, yieldTo = fa
     feed.current = f;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let announceTimer: ReturnType<typeof setTimeout> | undefined;
-    // O relógio do balão (spec #32534): no fim, ele sai como no ×; a resposta fica para o `recall`.
+    // O relógio do balão (spec #32534): no fim, ele sai como no Esc; a resposta fica para o `recall`.
     // A pergunta é texto novo: o Kiwi acende a marca, se o mouse está longe (`onAsk`).
     clock.current = new BubbleClock({ ask: (on) => { setAsking(on); if (on) onAskRef.current?.(); }, leave: () => { f.close(); refresh(); } });
     const refresh = () => {
@@ -219,8 +219,8 @@ export function CatBubble({ reduced, hidden = false, onShown, drop, yieldTo = fa
   useEffect(() => { clock.current?.hold(hovering || bigOpen || hidden); }, [hovering, bigOpen, hidden]);
 
   /**
-   * O × do balão e o Esc: fecha agora; a resposta fica para voltar com o mouse no Kiwi. Com o pedido ainda correndo
-   * (decisão #33542), os dois fazem o mesmo que o [Parar], como no overlay: o `done` cancelado tira o balão.
+   * O Esc: fecha agora; a resposta fica para voltar com o mouse no Kiwi. Com o pedido ainda correndo
+   * (decisão #33542), ele faz o mesmo que o [Parar], como no overlay: o `done` cancelado tira o balão.
    */
   const closeBubble = () => {
     if (feed.current?.working()) {
@@ -293,19 +293,6 @@ export function CatBubble({ reduced, hidden = false, onShown, drop, yieldTo = fa
               <div className="kn-bubble-typed">{withLinks(view.text, view.links)}</div>
             </div>
             {asking && settled ? <div className="kn-bubble-ask" aria-hidden="true">{t("hub.bubble.ask")}</div> : null}
-            <button
-              type="button"
-              className="kn-bubble-close"
-              tabIndex={-1}
-              aria-label={t("hub.bubble.close")}
-              onMouseDown={keepFocus}
-              onClick={(e) => {
-                e.stopPropagation();
-                closeBubble();
-              }}
-            >
-              ×
-            </button>
             {view.more ? (
               <button
                 type="button"
