@@ -52,23 +52,6 @@
         }
       }
     },
-    "island.kiwi.close": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Close"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fechar"
-          }
-        }
-      }
-    },
     "island.kiwi.done": {
       "extractionState": "manual",
       "localizations": {

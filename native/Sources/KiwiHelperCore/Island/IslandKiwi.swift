@@ -100,6 +100,23 @@ public struct IslandKiwi: Equatable {
     public var hasBody: Bool { field || asked != nil || bubble != nil }
 }
 
+/// Como a conversa do Kiwi fecha na ilha, sem o ✕ (spec #4418, parte 4, harry #4943): o Esc, o clique fora e o mouse
+/// saindo. Fechar é o mesmo `catOverlay.close` do ✕: o app tira o Kiwi e, com o pedido em andamento, o cancela.
+public enum IslandKiwiClose {
+    /// O Esc fecha com a conversa na ilha (a forma A) e o ponteiro nela, como o Esc do balão do gato com o mouse em cima
+    /// (spec #32534): fora disso, o Esc é dos outros apps. Vale também no meio do pedido, para cancelar como o ✕ fazia.
+    /// Com o campo aberto, não: lá o Esc é do campo, que tem o teclado.
+    public static func escape(_ k: IslandKiwi, form: IslandKiwiForm, shown: Bool, pointerInside: Bool) -> Bool {
+        shown && form == .grow && !k.field && k.hasBody && pointerInside
+    }
+
+    /// O clique fora e o mouse saindo fecham só a resposta (não o andamento): passar pela ilha no meio do pedido, ou
+    /// clicar em outro app enquanto o Kiwi pensa, não cancela nada.
+    public static func answer(_ k: IslandKiwi, form: IslandKiwiForm, shown: Bool) -> Bool {
+        shown && form == .grow && !k.field && k.bubble.map { !$0.progress } == true
+    }
+}
+
 /// As medidas do Kiwi na ilha.
 public enum IslandKiwiLayout {
     /// As asas, dos lados da câmera: o ponto do Kiwi (8 pt) à esquerda, o andamento (os pontinhos, 18 pt) à direita, com a

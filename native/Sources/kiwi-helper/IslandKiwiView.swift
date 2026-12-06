@@ -16,7 +16,6 @@ final class IslandKiwiState: ObservableObject {
 
     var onSubmit: (String) -> Void = { _ in }
     var onCancel: () -> Void = {}
-    var onClose: () -> Void = {}
     var onOpenPath: (String) -> Void = { _ in }
     var onWebOn: () -> Void = {}
 }
@@ -96,7 +95,7 @@ private struct IslandKiwiProgress: View {
     }
 }
 
-/// A conversa da forma A, abaixo da câmera: o campo (ou o pedido enviado, com o ✕), e embaixo o pensando, o andamento ou a
+/// A conversa da forma A, abaixo da câmera: o campo (ou o pedido enviado), e embaixo o pensando, o andamento ou a
 /// resposta, que cresce até o teto e rola. `kiwi` é a foto da cena; do modelo, só o texto do campo e as ações.
 private struct IslandKiwiConversation: View {
     @ObservedObject var model: IslandKiwiState
@@ -111,13 +110,11 @@ private struct IslandKiwiConversation: View {
             if k.field {
                 field
             } else if let asked = k.asked {
-                HStack(spacing: 8) {
-                    Text(asked).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.tail)
-                        .foregroundStyle(.white.opacity(0.92))
-                    Spacer(minLength: 8)
-                    close
-                }
-                .frame(height: IslandKiwiLayout.line)
+                // Sem o ✕ (spec #4418, parte 4, harry #4943): a resposta fecha pelo Esc, pelo clique fora e pelo mouse saindo.
+                Text(asked).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.tail)
+                    .foregroundStyle(.white.opacity(0.92))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(height: IslandKiwiLayout.line)
             }
             if let b = k.bubble {
                 if b.progress {
@@ -207,15 +204,6 @@ private struct IslandKiwiConversation: View {
         .font(.system(size: 12, weight: .medium))
         .foregroundStyle(.white.opacity(0.9))
         .frame(height: IslandKiwiLayout.actions)
-    }
-
-    private var close: some View {
-        Button { model.onClose() } label: {
-            Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white.opacity(0.6))
-                .frame(width: 20, height: 20).background(Circle().fill(Color.white.opacity(0.1)))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(HelperLocale.text("island.kiwi.close"))
     }
 
     /// O painel acabou de virar a janela de teclado: o foco vai ao campo no quadro seguinte.

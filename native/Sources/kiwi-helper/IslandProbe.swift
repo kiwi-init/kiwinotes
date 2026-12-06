@@ -474,6 +474,8 @@ enum IslandProbe {
         var holds: [Bool] = []
         island.onKiwiAsk = { asked.append($0) }
         island.onKiwiHold = { holds.append($0) }
+        var closes = 0
+        island.onKiwiClose = { closes += 1 }
         check("kiwi-route-grow", island.kiwiRoute == .grow, island.kiwiRoute?.rawValue ?? "nil")
 
         // O teclado (revisão do T2441, #2850): o campo aberto aceita o teclado e liga o monitor do clique; cada saída
@@ -525,6 +527,16 @@ enum IslandProbe {
         try? await Task.sleep(for: .milliseconds(300))
         let thinking = island.state.shape.height
         check("kiwi-grow-routes-to-island", island.kiwiShown && rig.cat?.probePanel?.isVisible != true)
+        // Sem o ✕ (spec #4418, parte 4, harry #4943): a linha do pedido tem o texto à esquerda e nada no canto direito,
+        // onde o ✕ ficava (20 pt antes da margem).
+        if let below = island.state.scene?.below {
+            let pad = IslandKiwiLayout.padding(notch: true), row = CGRect(x: 0, y: 8, width: IslandKiwiLayout.width, height: IslandKiwiLayout.line)
+            let text = ink(below, in: CGRect(x: pad, y: row.minY, width: 80, height: row.height))
+            let corner = ink(below, in: CGRect(x: row.maxX - pad - 30, y: row.minY, width: 32, height: row.height))
+            check("kiwi-no-close-button", (text ?? 0) > 50 && corner == 0, "texto \(text ?? -1) px, canto \(corner ?? -1) px")
+        } else {
+            check("kiwi-no-close-button", false, "sem a conversa")
+        }
         rig.catState("pronto")
         rig.catBubble(kiwiAnswer + " " + kiwiAnswer + " " + kiwiAnswer)
         try? await Task.sleep(for: .milliseconds(500))
@@ -563,9 +575,53 @@ enum IslandProbe {
         // A pessoa com a resposta: o app segura a saída enquanto o ponteiro está na conversa.
         rig.pointer(inside: true)
         try? await Task.sleep(for: .milliseconds(100))
+        let escArmed = island.kiwiEscapeArmed
         rig.pointer(inside: false)
         try? await Task.sleep(for: .milliseconds(100))
         check("kiwi-hold-while-reading", holds == [true, false], holds)
+
+        // Fechar sem o ✕ (spec #4418, parte 4, harry #4943): cada jeito manda o `catOverlay.close` (o `onKiwiClose`), e
+        // a ilha não sai sozinha, porque quem a tira é o app. O mouse saindo, que acabou de acontecer, é o primeiro.
+        check("kiwi-close-mouse-leaves", closes == 1, closes)
+        closes = 0
+        check("kiwi-close-esc-only-on-island", escArmed && !island.kiwiEscapeArmed, "dentro \(escArmed), fora \(island.kiwiEscapeArmed)")
+        island.kiwiEscape()
+        check("kiwi-close-esc-off-island-nothing", closes == 0, closes)
+        rig.pointer(inside: true)
+        try? await Task.sleep(for: .milliseconds(100))
+        island.kiwiEscape()
+        check("kiwi-close-esc", closes == 1, closes)
+        // O clique fora: o monitor liga com a resposta; o clique o desliga (a resposta já pediu para sair).
+        rig.pointer(inside: false)
+        try? await Task.sleep(for: .milliseconds(100))
+        closes = 0
+        // Uma resposta nova (na sondagem não há app para tirar a de antes) liga o monitor de novo.
+        rig.catBubble(kiwiAnswer + " " + kiwiAnswer)
+        try? await Task.sleep(for: .milliseconds(200))
+        let watching = rig.clickOutside != nil
+        rig.clickOutside?()
+        check("kiwi-close-click-outside", watching && closes == 1 && rig.clickOutside == nil, "monitor \(watching), \(closes)")
+        // No andamento, sair da ilha ou clicar em outro app não cancela o pedido; o Esc com o ponteiro nela, sim (como o ✕).
+        closes = 0
+        rig.catState("agindo")
+        rig.catBubble(kiwiProgress, progress: true)
+        try? await Task.sleep(for: .milliseconds(200))
+        let progressWatch = rig.clickOutside != nil
+        rig.pointer(inside: true)
+        try? await Task.sleep(for: .milliseconds(100))
+        rig.pointer(inside: false)
+        try? await Task.sleep(for: .milliseconds(100))
+        check("kiwi-progress-not-closed", !progressWatch && closes == 0, "monitor \(progressWatch), \(closes)")
+        rig.pointer(inside: true)
+        try? await Task.sleep(for: .milliseconds(100))
+        island.kiwiEscape()
+        check("kiwi-progress-esc-cancels", closes == 1, closes)
+        rig.pointer(inside: false)
+        try? await Task.sleep(for: .milliseconds(100))
+        rig.catState("pronto")
+        rig.catBubble(kiwiAnswer)
+        try? await Task.sleep(for: .milliseconds(300))
+        closes = 0
 
         // A saída: a ilha volta ao ponto, e a resposta sai junto com a forma, sem virar o "Pensando…" no caminho (revisão
         // do T2441, #2850). A conversa que sai é a foto da cena: desenhada antes e depois de o modelo zerar, é a mesma.
@@ -587,6 +643,8 @@ enum IslandProbe {
         rig.catHide()
         try? await Task.sleep(for: .milliseconds(600))
         check("kiwi-hide-back-to-dot", island.state.scene == nil && !island.kiwiShown)
+        check("kiwi-hide-stops-closing", rig.clickOutside == nil && !island.kiwiEscapeArmed && closes == 0,
+              "monitor \(rig.clickOutside != nil), esc \(island.kiwiEscapeArmed), \(closes)")
 
         // Desligada nos Ajustes: o gato volta para a janela de hoje.
         island.apply(IslandSettings(on: false, appearance: .black, kiwi: .grow))
@@ -627,6 +685,28 @@ enum IslandProbe {
             unsetenv("KIWI_REDUCE_MOTION")
         }
         return (ok, rows)
+    }
+
+    /// Os pixels de tinta (alfa ≥ 100) num retângulo da conversa desenhada (em pt, origem em cima, à esquerda).
+    private static func ink(_ view: AnyView, in rect: CGRect) -> Int? {
+        let r = ImageRenderer(content: view.frame(width: IslandKiwiLayout.width, height: 220).environment(\.colorScheme, .dark))
+        r.scale = 2
+        guard let cg = r.cgImage else { return nil }
+        let w = cg.width, h = cg.height
+        var data = [UInt8](repeating: 0, count: w * h * 4)
+        let drawn = data.withUnsafeMutableBytes { buf -> Bool in
+            guard let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drawn else { return nil }
+        var n = 0
+        for y in max(0, Int(rect.minY * 2))..<min(h, Int(rect.maxY * 2)) {
+            for x in max(0, Int(rect.minX * 2))..<min(w, Int(rect.maxX * 2)) where data[(y * w + x) * 4 + 3] >= 100 { n += 1 }
+        }
+        return n
     }
 
     // MARK: - A CPU

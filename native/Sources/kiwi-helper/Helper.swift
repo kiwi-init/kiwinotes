@@ -170,8 +170,10 @@ final class Helper {
             guard let self else { return false }
             switch id {
             // Esc: while recording, and while the agent's text is being transcribed (it drops it).
-            // And while a bubble of the cat overlay shows with the mouse on it (spec #32534, #32777).
-            case "cancel": return self.audio.isRecording || self.debugPlaying || self.agentTranscribing || MainActor.assumeIsolated { self.catOverlay.escapeArmed }
+            // And while a bubble of the cat overlay shows with the mouse on it (spec #32534, #32777), or the Kiwi's
+            // conversation in the island with the pointer on it (spec #4418, part 4: it has no ✕ anymore).
+            case "cancel": return self.audio.isRecording || self.debugPlaying || self.agentTranscribing
+                || MainActor.assumeIsolated { self.catOverlay.escapeArmed || self.island.kiwiEscapeArmed }
             // The Control: not while the agent is busy (spec #9876).
             case "agent": return !self.agentBusy
             default: return true
@@ -709,7 +711,9 @@ final class Helper {
         guard audio.isRecording || debugPlaying else {
             // Spec #32534: nothing to cancel, and a bubble of the overlay under the mouse: Esc closes it.
             if !agentTranscribing {
-                MainActor.assumeIsolated { catOverlay.escape() }
+                MainActor.assumeIsolated {
+                    if island.kiwiEscapeArmed { island.kiwiEscape() } else { catOverlay.escape() }
+                }
                 return
             }
             // Spec #9876: Esc while the agent's speech is being transcribed: the text that comes is dropped.

@@ -25,7 +25,7 @@ final class Island {
     var onStopRecording: (() -> Void)?
     /// A ilha apareceu ou saiu (ligada e desligada nos Ajustes).
     var onVisibleChange: ((Bool) -> Void)?
-    /// O Kiwi (T2441): o pedido do campo, o ✕ da conversa, a pessoa com a resposta (o ponteiro na ilha) e a forma do gato
+    /// O Kiwi (T2441): o pedido do campo, o fechar da conversa (o Esc, o clique fora, o mouse saindo), a pessoa com a resposta (o ponteiro na ilha) e a forma do gato
     /// trocada nos Ajustes (a página dele carrega de novo).
     var onKiwiAsk: ((String) -> Void)?
     var onKiwiClose: (() -> Void)?
@@ -43,6 +43,8 @@ final class Island {
     var kiwiPending: Timer?
     /// O monitor do clique em outro app, só com o campo aberto (ele fecha o campo).
     private(set) var kiwiClickMonitor: Any?
+    /// O monitor do clique em outro app com a resposta à vista (ele a fecha, spec #4418, parte 4).
+    private(set) var kiwiAnswerClickMonitor: Any?
     /// Como o monitor do clique é ligado e desligado. A sondagem troca pelos de mentira: o clique de quem usa o Mac em
     /// outro app não fecha o campo da sondagem, e ela confere quando o monitor liga e desliga.
     var watchClicks: (@escaping @MainActor () -> Void) -> Any? = { fn in
@@ -76,7 +78,6 @@ final class Island {
     init() {
         kiwi.onSubmit = { [weak self] text in self?.submitKiwi(text) }
         kiwi.onCancel = { [weak self] in self?.cancelKiwiField() }
-        kiwi.onClose = { [weak self] in self?.onKiwiClose?() }
         kiwi.onOpenPath = { [weak self] path in self?.onKiwiOpenPath?(path) }
         kiwi.onWebOn = { [weak self] in self?.onKiwiWebOn?() }
         state.onShapeTap = { [weak self] in self?.click() }
@@ -525,6 +526,7 @@ extension Island {
         kiwiPending?.invalidate()
         kiwiPending = nil
         takeKeyboard(false)
+        watchAnswerClicks(false)
         if kiwiHeld {
             kiwiHeld = false
             onKiwiHold?(false)
@@ -539,16 +541,59 @@ extension Island {
     fileprivate func showKiwi(_ animation: Animation) {
         kiwiShownSet()
         present(IslandKiwiScene.make(kiwi, notch: state.screen.hasNotch, reduceMotion: state.reduceMotion), animation: animation)
+        watchAnswerClicks(answerShown)
     }
 
-    /// A pessoa está com a resposta (o ponteiro na conversa): o app segura a saída do Kiwi, como no balão do gato.
+    /// A pessoa está com a resposta (o ponteiro na conversa): o app segura a saída do Kiwi, como no balão do gato. O
+    /// ponteiro que sai da ilha com a resposta à vista a fecha (spec #4418, parte 4, harry #4943).
     func kiwiPointer(inside: Bool) {
         if inside, kiwiShown, kiwi.form == .grow, kiwi.kiwi.bubble != nil, !kiwiHeld {
             kiwiHeld = true
             onKiwiHold?(true)
-        } else if !inside, kiwiHeld {
-            kiwiHeld = false
-            onKiwiHold?(false)
+        } else if !inside {
+            if kiwiHeld {
+                kiwiHeld = false
+                onKiwiHold?(false)
+            }
+            if answerShown { closeKiwi() }
+        }
+    }
+
+    // MARK: Fechar sem o ✕ (spec #4418, parte 4, harry #4943)
+
+    /// A resposta pronta na conversa da ilha: o clique fora e o mouse saindo a fecham.
+    private var answerShown: Bool { IslandKiwiClose.answer(kiwi.kiwi, form: kiwi.form, shown: kiwiShown) }
+
+    /// O Esc pode fechar a conversa agora: ela na ilha e o ponteiro nela. O tap de atalhos só engole o Esc nessa hora.
+    var kiwiEscapeArmed: Bool {
+        running && IslandKiwiClose.escape(kiwi.kiwi, form: kiwi.form, shown: kiwiShown, pointerInside: hover.inside)
+    }
+
+    /// O Esc com o ponteiro na conversa: fecha, como o ✕ fazia (no meio do pedido, o app o cancela).
+    func kiwiEscape() {
+        guard kiwiEscapeArmed else { return }
+        closeKiwi()
+    }
+
+    /// O `catOverlay.close`: o app tira o Kiwi (o `catOverlay.hide` chega e o `endKiwi` volta a ilha ao ponto). O que o
+    /// app ainda não mostrou (o erro do campo, a espera do pedido) a ilha mesma tira.
+    private func closeKiwi() {
+        watchAnswerClicks(false)
+        onKiwiClose?()
+        if kiwiPending != nil { endKiwi() }
+    }
+
+    /// O clique em outro app com a resposta à vista. O clique na própria ilha não chega aqui: o monitor global só vê os
+    /// cliques que vão a outros apps.
+    private func watchAnswerClicks(_ on: Bool) {
+        if on, kiwiAnswerClickMonitor == nil {
+            kiwiAnswerClickMonitor = watchClicks { [weak self] in
+                guard let self, self.answerShown else { return }
+                self.closeKiwi()
+            }
+        } else if !on, let m = kiwiAnswerClickMonitor {
+            unwatchClicks(m)
+            kiwiAnswerClickMonitor = nil
         }
     }
 
