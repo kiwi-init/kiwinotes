@@ -101,6 +101,12 @@ export const ptSettings = {
   "island.kiwi.moved.open": "Abrir",
   "island.kiwi.grow": "Na ilha",
   "island.kiwi.cat": "Saindo dela",
+  // A prévia das escolhas visuais (spec #4418, T4428).
+  "preview.label": "Prévia: {name}",
+  "preview.again": "Ver de novo",
+  "preview.againOf": "Ver de novo a prévia: {name}",
+  "preview.liveOn": "com as palavras",
+  "preview.liveOff": "só as ondas",
   "precise.label": "Modo preciso",
   "precise.off": "Erra menos termos técnicos, com o seu dicionário. Leva ~0,3 s a mais por ditado. Ligar baixa o modelo ({size} MB) uma vez.",
   "precise.downloading": "Baixando o modelo: {pct}% de {size} MB, uma vez só. Até terminar, o ditado sai como sempre.",
