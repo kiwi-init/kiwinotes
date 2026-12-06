@@ -346,6 +346,8 @@ try {
   for (const c of checks) console.log(`ok  ${c}`);
   console.log(`o vídeo em ${join(out, "mola.webm")}`);
 } finally {
+  // Os quadros saem também quando um passo falha, para ver o salto.
+  writeFileSync(join(out, "quadros.json"), JSON.stringify({ ...all, cpu }, null, 1));
   await browser.close();
   await cli(["stop"]).catch(() => {});
   registry.stop();

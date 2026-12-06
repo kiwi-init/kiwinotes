@@ -277,19 +277,33 @@ export function CatBubble({ reduced, hidden = false, onShown, drop, yieldTo = fa
   }, [bigOpen]);
   useEffect(() => () => spring.current(), []);
   /** O Esc e o clique fora: o grande encolhe até o pequeno e sai no fim; sem o pequeno, ou sem mola, sai na hora. */
+  // A mola do fechar parte depois do commit (no layout effect abaixo), e não no Esc: com a máquina ocupada, o render do
+  // fechar levava dezenas de ms, e o 1º quadro pintado já saía no meio da mola (um salto de ~80 px).
+  const closeFrom = useRef<Size | null>(null);
   const closeBig = () => {
     const el = big.current;
-    const small = smallShell();
+    // O tamanho na tela agora, também no meio da mola do abrir (soltá-la antes o levaria ao tamanho cheio).
+    closeFrom.current = el && smallShell() ? sizeOf(el) : null;
     spring.current();
     setBigOpen(false);
-    if (!el || !small) return;
-    setBigClosing(true);
-    spring.current = springSize(el, bigText.current, sizeOf(el), sizeOf(small), {
+    if (closeFrom.current) setBigClosing(true);
+  };
+  useLayoutEffect(() => {
+    const el = big.current;
+    const small = smallShell();
+    const from = closeFrom.current;
+    closeFrom.current = null;
+    if (!bigClosing || !el || !from) return;
+    if (!small) {
+      setBigClosing(false);
+      return;
+    }
+    spring.current = springSize(el, bigText.current, from, sizeOf(small), {
       reduced: reducedNow(reduced),
       hold: true,
       done: () => setBigClosing(false),
     });
-  };
+  }, [bigClosing]);
   const bigShown = bigOpen || bigClosing;
   // Quem mais usa o canto (a proposta da reunião, spec #8360) espera o balão da resposta sair.
   const showing = !!view || bigOpen;
