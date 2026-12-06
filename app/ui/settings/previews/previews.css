@@ -103,7 +103,12 @@
   position: absolute; top: 24px; left: calc(50% - 10px); width: 78px; box-sizing: border-box; padding: 7px 8px; display: grid; gap: 4px;
   border-radius: 9px; background: rgb(255 255 255 / 0.93); box-shadow: 0 2px 6px rgb(0 0 0 / 0.18); transform-origin: 0 40%;
 }
-.kn-pv-bubble .kn-pv-line { background: rgb(0 0 0 / 0.5); }
+/* O bico em seta, para o Kiwi, como o balão do overlay (#1942). */
+.kn-pv-bubble::before {
+  content: ""; position: absolute; left: -4px; top: 11px; width: 8px; height: 8px; border-radius: 1px;
+  background: inherit; transform: rotate(45deg);
+}
+.kn-pv-bubble .kn-pv-line { position: relative; background: rgb(0 0 0 / 0.5); }
 
 /* ------------------------------------------------------------ o texto ao vivo */
 

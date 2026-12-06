@@ -6,8 +6,8 @@ export const PREVIEW_KINDS = ["island-look", "island-dictation", "island-kiwi", 
 export type PreviewKind = (typeof PREVIEW_KINDS)[number];
 
 /**
- * Quanto a prévia toca, do começo ao quadro final. Cada peça do desenho acaba antes ou junto (o `previews.test.ts`
- * confere no CSS), e o relógio da prévia usa este número.
+ * Quanto a prévia toca, do começo ao quadro final. Cada peça do desenho acaba antes ou junto, e o relógio da prévia usa
+ * este número. O `scripts/settings-previews-check.ts` confere, no navegador, o fim de cada animação de cada opção.
  */
 const MS: Record<PreviewKind, number> = {
   "island-look": 900,

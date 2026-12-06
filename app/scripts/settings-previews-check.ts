@@ -15,6 +15,8 @@
 // `--video` grava a sessão de cada prévia (WebM; o PR leva o MP4). `--cpu` mede a CPU do navegador headless parado e
 // tocando a prévia sem parar (o [Ver de novo] a cada fim), e depois do fim. Usa o WebKit do cache do Playwright, o mais
 // perto do WKWebView do app.
+//
+// A CPU se mede sem o `--video`: o gravador entra na conta (passa de 30 % tocando), e o roteiro recusa os dois juntos.
 
 import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -39,6 +41,7 @@ const shots = arg("--shots");
 const video = arg("--video");
 const cpu = process.argv.includes("--cpu");
 const demo = arg("--demo");
+if (cpu && video) throw new Error("--cpu com --video: o gravador entra na medida da CPU. Rode um de cada vez.");
 for (const dir of [shots, video, demo]) if (dir) mkdirSync(dir, { recursive: true });
 
 const server = Bun.serve({
@@ -182,6 +185,29 @@ const running = (page: Page, kind: PreviewKind) =>
     const pv = document.querySelector(`.kn-prefs-tabpanel:not([hidden]) .kn-pv[data-kind="${k}"]`)!;
     return document.getAnimations().filter((a) => a.playState === "running" && pv.contains((a.effect as KeyframeEffect | null)?.target ?? null)).length;
   }, kind);
+/**
+ * Onde cada animação da prévia acaba (delay + duração × repetições), lida do navegador no começo do toque: pega também
+ * os atrasos por variável (`--start`, `--step`, `--i`). Uma peça que acaba depois do relógio pularia para o quadro final
+ * num quadro só quando a prévia vira `done` (o corte isolado do #1942), e o quadro do fim não mostra isso.
+ */
+const lateParts = (page: Page, kind: PreviewKind, limit: number) =>
+  page.evaluate(([k, max]) => {
+    const pv = document.querySelector(`.kn-prefs-tabpanel:not([hidden]) .kn-pv[data-kind="${k}"]`)!;
+    const all = document.getAnimations().filter((a) => {
+      const t = (a.effect as KeyframeEffect | null)?.target;
+      return t && pv.contains(t) && !(t as Element).classList.contains("kn-pv-clock");
+    });
+    const late = all
+      .map((a) => ({ who: `${((a.effect as KeyframeEffect).target as Element).className} ${(a as CSSAnimation).animationName}`, end: Number(a.effect!.getComputedTiming().endTime) }))
+      .filter((x) => !(x.end <= max));
+    return { count: all.length, late: late.map((x) => `${x.who} acaba em ${Math.round(x.end)} ms`) };
+  }, [kind, limit] as const);
+async function allEndInTime(page: Page, kind: PreviewKind, what: string) {
+  const { count, late } = await lateParts(page, kind, previewMs(kind));
+  if (!count) throw new Error(`${what}: nenhuma animação para medir`);
+  if (late.length) throw new Error(`${what}: peça depois do fim da prévia (${previewMs(kind)} ms): ${late.join("; ")}`);
+}
+
 /** O desenho como está agora: o lugar, o tamanho, a opacidade e o fundo de cada peça (o "quadro"). */
 const frame = (page: Page, kind: PreviewKind) =>
   page.evaluate((k) => {
@@ -274,13 +300,14 @@ await step("cada opção tem um quadro final diferente das outras da mesma escol
 // ------------------------------------------------------------------ tocar, parar no fim, ver de novo
 
 const w = await open({ record: video });
-await step("trocar a opção toca a prévia uma vez: anima, para no fim, e o fim é o quadro final da opção", async () => {
+await step("trocar a opção toca a prévia uma vez: anima, cada peça acaba antes do fim dela, para no fim, e o fim é o quadro final da opção", async () => {
   for (const kind of PREVIEW_KINDS) {
     await show(w.page, kind);
     for (const o of OPTIONS[kind].slice(1).concat(OPTIONS[kind][0]!)) {
       const t0 = Date.now();
       await choose(w.page, kind, o.value);
       if ((await state(w.page, kind)) !== "playing") throw new Error(`${kind}=${o.value}: não tocou`);
+      await allEndInTime(w.page, kind, `${kind}=${o.value}`);
       await w.page.waitForTimeout(Math.round(previewMs(kind) * 0.3));
       const mid = await frame(w.page, kind);
       const n = await running(w.page, kind);
@@ -308,6 +335,7 @@ await step("o [Ver de novo] toca de novo, uma vez, e volta ao mesmo quadro final
     await preview(w.page, kind).getByRole("button", { name: /^Ver de novo a prévia: / }).click();
     if ((await state(w.page, kind)) !== "playing") throw new Error(`${kind}: não tocou`);
     if (Number(await preview(w.page, kind).getAttribute("data-run")) !== run + 1) throw new Error(`${kind}: não recomeçou`);
+    await allEndInTime(w.page, kind, `${kind} (Ver de novo)`);
     await w.page.waitForTimeout(80);
     if (!(await running(w.page, kind))) throw new Error(`${kind}: nada anima`);
     await waitDone(w.page, kind);
