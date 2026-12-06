@@ -331,6 +331,8 @@ await step("Reduzir movimento do macOS: trocar a opção mostra o quadro final n
       await preview(r.page, kind).getByRole("button", { name: /^Ver de novo a prévia: / }).click();
       if (await running(r.page, kind)) throw new Error(`${kind}=${o.value}: o Ver de novo anima`);
     }
+    // De volta à primeira: a aparência da ilha vale também nas prévias do ditado e do Kiwi.
+    await choose(r.page, kind, OPTIONS[kind][0]!.value);
   }
   if (r.problems.length) throw new Error(r.problems.join(" | "));
   await r.close();
@@ -346,6 +348,7 @@ await step("Movimento Reduzido do app (Ajustes › Aparência): o mesmo, com o m
     if ((await state(r.page, kind)) !== "done") throw new Error(`${kind}: ${await state(r.page, kind)}, devia ser done`);
     if (await running(r.page, kind)) throw new Error(`${kind}: anima`);
     sameFrame(`${kind}=${o.value}`, await frame(r.page, kind), rest[`${kind}=${o.value}`]);
+    await choose(r.page, kind, OPTIONS[kind][0]!.value);
   }
   await r.close();
 });
