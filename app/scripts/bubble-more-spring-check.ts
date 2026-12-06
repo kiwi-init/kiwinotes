@@ -135,15 +135,26 @@ const stopFrames = (p: Page) =>
     return w.__frames;
   }) as Promise<Frame[]>;
 
-/** Os saltos isolados de uma série: o passo > 3 px e 3× o maior dos vizinhos (a régua dos filmes do #1942). */
-function jumps(values: number[]): { i: number; step: number }[] {
+/**
+ * Os saltos isolados de uma série: o passo > 3 px e 3× o maior dos vizinhos (a régua dos filmes do #1942).
+ * Um quadro que a máquina perdeu no meio da mola (o intervalo > 1,5× o mediano) anda mais por ter mais tempo: não
+ * conta, mas vai para `dropped`. O 1º passo da mola conta sempre: um quadro longo ali é o da mola que começou a contar
+ * antes de o balão pintar (a queda da rodada 1 do T4430), e é isso que a régua barra.
+ */
+function jumps(values: number[], times: number[]): { found: { i: number; step: number; dt: number }[]; dropped: number } {
   const steps = values.slice(1).map((v, i) => Math.abs(v - values[i]!));
-  const out: { i: number; step: number }[] = [];
+  const dts = times.slice(1).map((t, i) => t - times[i]!);
+  const median = [...dts].sort((a, b) => a - b)[Math.floor(dts.length / 2)] ?? 16;
+  const firstMove = steps.findIndex((st) => st > 0.5);
+  const found: { i: number; step: number; dt: number }[] = [];
+  let dropped = 0;
   for (let i = 0; i < steps.length; i++) {
     const near = Math.max(steps[i - 1] ?? 0, steps[i + 1] ?? 0);
-    if (steps[i]! > 3 && steps[i]! > 3 * near) out.push({ i: i + 1, step: Math.round(steps[i]! * 10) / 10 });
+    if (!(steps[i]! > 3 && steps[i]! > 3 * near)) continue;
+    if (i !== firstMove && dts[i]! > 1.5 * median) { dropped++; continue; }
+    found.push({ i: i + 1, step: Math.round(steps[i]! * 10) / 10, dt: Math.round(dts[i]!) });
   }
-  return out;
+  return { found, dropped };
 }
 
 /** Os processos do WebKit do Playwright (os XPC dele são filhos do launchd, então se acham pelo caminho). */
@@ -209,10 +220,18 @@ try {
     { tag: "mola", motion: true, page: true, app: false },
     { tag: "reduzir", motion: false, page: false, app: false },
     { tag: "reduzir-app", motion: false, page: true, app: true },
+    // A mola com um quadro pesado (60 ms) logo depois do clique e do Esc: a máquina ocupada da rodada 1, sempre.
+    { tag: "carga", motion: true, page: true, app: false },
   ] as const;
+  /** O próximo quadro depois do `type` (clique ou tecla) leva 60 ms, como o quadro do React com a máquina ocupada. */
+  const heavyNextFrame = (p: Page, type: "click" | "keydown") =>
+    p.evaluate((type) => addEventListener(type, () => requestAnimationFrame(() => {
+      const t0 = performance.now();
+      while (performance.now() - t0 < 60) { /* o quadro pesado */ }
+    }), { once: true, capture: true }), type);
   for (const pass of CPU_ONLY ? [] : passes) {
     const { tag, motion } = pass;
-    const label = tag === "mola" ? "(mola)" : tag === "reduzir" ? "(Reduzir movimento do macOS)" : "(Reduzir movimento do app, o macOS sem ele)";
+    const label = { mola: "(mola)", carga: "(mola, com um quadro de 60 ms logo depois do clique e do Esc)", reduzir: "(Reduzir movimento do macOS)", "reduzir-app": "(Reduzir movimento do app, o macOS sem ele)" }[tag];
     const video = tag === "mola" ? join(out, "video") : undefined;
     const w = await hubWithAnswer(pass.page, video, pass.app);
     const p = w.page;
@@ -241,6 +260,7 @@ try {
 
       // Abrir.
       await startFrames(p);
+      if (tag === "carga") await heavyNextFrame(p, "click");
       await p.locator(`${SMALL} .kn-bubble-more`).click();
       await p.waitForSelector(".kn-bubble-big.kn-bubble-answer");
       await p.waitForTimeout(motion ? 700 : 200);
@@ -269,13 +289,14 @@ try {
           `abrir: o 1º quadro do grande (${Math.round(first.w)} × ${Math.round(first.h)}) não tem o tamanho do pequeno (${Math.round(pre.smallBox!.w)} × ${Math.round(pre.smallBox!.h)})`);
         const moving = seq.filter((f) => Math.abs(f.big!.w - end.w) > 0.5 || Math.abs(f.big!.h - end.h) > 0.5).length;
         assert.ok(moving >= 8, `abrir: a mola andou só ${moving} quadros`);
-        const jw = jumps(seq.map((f) => f.big!.w));
-        const jh = jumps(seq.map((f) => f.big!.h));
-        assert.deepEqual([...jw, ...jh], [], `abrir: salto isolado (largura ${JSON.stringify(jw)}, altura ${JSON.stringify(jh)})`);
+        const jw = jumps(seq.map((f) => f.big!.w), seq.map((f) => f.t));
+        const jh = jumps(seq.map((f) => f.big!.h), seq.map((f) => f.t));
+        assert.deepEqual([...jw.found, ...jh.found], [], `abrir: salto isolado (largura ${JSON.stringify(jw.found)}, altura ${JSON.stringify(jh.found)})`);
+        const openDropped = Math.max(jw.dropped, jh.dropped);
         const widths = new Set(seq.filter((f) => f.textW !== null).map((f) => Math.round(f.textW!)));
         assert.equal(widths.size, 1, `abrir: o texto mudou de largura durante a mola (${[...widths].join(", ")})`);
         assert.ok(seq[0]!.textOp! < 0.5 && seq.at(-1)!.textOp === 1, `abrir: o texto não esmaeceu para dentro (${seq[0]!.textOp} → ${seq.at(-1)!.textOp})`);
-        checks.push(`(mola) abrir: ${Math.round(first.w)} × ${Math.round(first.h)} → ${Math.round(end.w)} × ${Math.round(end.h)} px em ${moving} quadros (${seq.at(-1)!.t - seq[0]!.t} ms), sem salto isolado; o texto em ${[...widths][0]} px o tempo todo; o rabo em seta com a ponta no lugar; nunca vazio nem dobrado`);
+        checks.push(`${label} abrir: ${Math.round(first.w)} × ${Math.round(first.h)} → ${Math.round(end.w)} × ${Math.round(end.h)} px em ${moving} quadros (${seq.at(-1)!.t - seq[0]!.t} ms), sem salto isolado; o texto em ${[...widths][0]} px o tempo todo; o rabo em seta com a ponta no lugar; nunca vazio nem dobrado${openDropped ? ` (${openDropped} quadro perdido pela máquina no meio)` : ""}`);
       } else {
         assert.ok(Math.abs(first.w - end.w) < 1 && Math.abs(first.h - end.h) < 1, `${tag}: o grande abriu com mola (${first.w} → ${end.w})`);
         checks.push(`${label} abrir: o grande já no tamanho dele no 1º quadro (${Math.round(end.w)} × ${Math.round(end.h)}), com o rabo em seta`);
@@ -283,6 +304,7 @@ try {
 
       // Fechar (Esc).
       await startFrames(p);
+      if (tag === "carga") await heavyNextFrame(p, "keydown");
       await p.keyboard.press("Escape");
       await p.waitForSelector(".kn-bubble-big.kn-bubble-answer", { state: "detached" });
       await p.waitForTimeout(150);
@@ -305,10 +327,11 @@ try {
         const empty = shrink.filter((f) => f.textOp! < 0.05);
         const emptyMs = empty.length ? empty.at(-1)!.t - empty[0]!.t : 0;
         assert.ok(emptyMs <= 100, `fechar: o vidro ficou vazio ${emptyMs} ms antes do resumo`);
-        const jw = jumps(shrink.map((f) => f.big!.w));
-        const jh = jumps(shrink.map((f) => f.big!.h));
-        assert.deepEqual([...jw, ...jh], [], `fechar: salto isolado (largura ${JSON.stringify(jw)}, altura ${JSON.stringify(jh)})`);
-        checks.push(`(mola) fechar: ${Math.round(shrink[0]!.big!.w)} × ${Math.round(shrink[0]!.big!.h)} → ${Math.round(last.w)} × ${Math.round(last.h)} px em ${shrink.length} quadros, sem salto; o texto some no fim (vidro vazio ${emptyMs} ms); o pequeno volta no mesmo quadro em que o grande sai`);
+        const jw = jumps(shrink.map((f) => f.big!.w), shrink.map((f) => f.t));
+        const jh = jumps(shrink.map((f) => f.big!.h), shrink.map((f) => f.t));
+        assert.deepEqual([...jw.found, ...jh.found], [], `fechar: salto isolado (largura ${JSON.stringify(jw.found)}, altura ${JSON.stringify(jh.found)})`);
+        const closeDropped = Math.max(jw.dropped, jh.dropped);
+        checks.push(`${label} fechar: ${Math.round(shrink[0]!.big!.w)} × ${Math.round(shrink[0]!.big!.h)} → ${Math.round(last.w)} × ${Math.round(last.h)} px em ${shrink.length} quadros, sem salto; o texto some no fim (vidro vazio ${emptyMs} ms); o pequeno volta no mesmo quadro em que o grande sai${closeDropped ? ` (${closeDropped} quadro perdido pela máquina no meio)` : ""}`);
       } else {
         checks.push(`${label} fechar: o grande sai na hora e o pequeno volta no mesmo quadro`);
       }
