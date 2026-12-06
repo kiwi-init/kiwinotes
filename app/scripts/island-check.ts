@@ -12,11 +12,15 @@
 // 3. A CPU parada (`--island-cpu`): o processo inteiro, em cada cena. Os tetos são o medido com folga para o ruído da
 //    máquina; o que passar deles é regressão. Medidos com o helper release, o que vai no app.
 // 4. `--video <pasta>`: as cenas em vídeo (WebP e MP4), com e sem notch, preta e vidro, para o `evidence/T<n>/`.
+// 5. A margem interna (spec #4418, harry #4409, `--margins`): em cada estado parado de cada cena, com e sem notch, preta e
+//    vidro, a menor distância do texto e dos ícones até a borda da forma (e da gota), linha por linha; o piso é
+//    `IslandLayout.inset` (16 pt) menos 1 de antialias. Leva ~5 min: `--margins-only` só esta parte, `--no-margins` sem
+//    ela (as duas cabem cada uma num lease de 10 min do bench).
 //
 // Máquina compartilhada: pegue `kiwi lock bench --ttl 10m` antes (AGENTS.md).
 //
 //   (cd ../native && swift build -c release --product kiwi-helper)
-//   bun scripts/island-check.ts [--seconds 6] [--video <pasta> [--video-only kiwi]] [--no-checks] [--json <arquivo>]
+//   bun scripts/island-check.ts [--seconds 6] [--video <pasta> [--video-only kiwi]] [--no-checks] [--margins-only | --no-margins] [--json <arquivo>]
 //
 // `--json <arquivo>`: o JSON inteiro da sondagem das conferências, como o helper o devolveu (para achar uma falha que só
 // aparece de vez em quando, #3154). Um `ok: false` fora das conferências (o ditado, o gato numa tela de verdade) também
@@ -148,6 +152,8 @@ type Probe = {
   catOnRealScreen?: number;
   cpu?: Record<string, number>;
   scenes?: { name: string; frames: number }[];
+  margins?: { name: string; ok: boolean; samples: number; left?: number; right?: number; low?: unknown[] }[];
+  error?: string;
 };
 
 function probe(args: string[], timeout = 240_000, json?: string): Probe {
@@ -190,6 +196,24 @@ function cpu(): void {
   }
 }
 
+// MARK: 5. A margem interna
+
+/** As cenas, com e sem notch, preta e vidro (sem vidro neste Mac, a de vidro sai preta, e mede o mesmo). */
+const MARGIN_SCENES = "abrir,clique,gravacao,audio-do-mac,kiwi-cresce,kiwi-gato,ditado-asas,ditado-gota,ditado-centro";
+function margins(): void {
+  const r = probe(["--margins", "--scenes", MARGIN_SCENES, "--screens", "notch,no-notch", "--appearances", "black,glass", "--cat-page", CAT_PAGE], 600_000);
+  const list = r.margins ?? [];
+  if (!list.length) fail(`margem: nenhuma cena voltou (${r.error ?? "sem erro"})`);
+  for (const m of list) {
+    if (!m.ok) fail(`margem: ${m.name} ${m.left ?? "?"}/${m.right ?? "?"} pt (${m.samples} estados) ${JSON.stringify(m.low ?? [])}`);
+  }
+  if (list.length && list.every((m) => m.ok)) {
+    const low = Math.min(...list.map((m) => Math.min(m.left ?? 99, m.right ?? 99)));
+    const states = list.reduce((n, m) => n + m.samples, 0);
+    console.log(`ok margem: ${list.length} cenas, ${states} estados parados, a menor ${low} pt (piso 15)`);
+  }
+}
+
 // MARK: 4. Os vídeos
 
 function videos(out: string): void {
@@ -225,10 +249,12 @@ function videos(out: string): void {
 
 try {
   // `--no-checks`: só os vídeos (num lease do bench à parte, quando as conferências já passaram no mesmo sha).
-  if (!process.argv.includes("--no-checks")) {
+  if (process.argv.includes("--margins-only")) margins();
+  else if (!process.argv.includes("--no-checks")) {
     await ipc();
     checks();
     cpu();
+    if (!process.argv.includes("--no-margins")) margins();
   }
   if (VIDEO) videos(path.resolve(VIDEO));
 } finally {
