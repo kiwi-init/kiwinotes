@@ -229,7 +229,7 @@ try {
     await ctx.close();
   }
 
-  // 2. A conversa contínua (spec #13380): a pergunta sem fechar o Ver mais, o toque, os dois × e o VoiceOver.
+  // 2. A conversa contínua (spec #13380): a pergunta sem fechar o Ver mais, o toque, o balão sem × (T4429) e o VoiceOver.
   for (const theme of ["light", "dark"] as const) {
     const tema = theme === "light" ? "claro" : "escuro";
     const { ctx, p, width, height } = await openPage("escala=1.00&lado=right&balao=acima", theme, 360);
@@ -454,7 +454,7 @@ try {
   report.checks.push("markdown: closed, the summary has no **, #, |, ` or [x]; open, the heading, bold, italics, tasks, the table (no pipes), code and link are elements; <script> and <img onerror> stay text; the link has no href and only a click sends it to the helper");
 
   // 8. O app em English (T29351, spec #28171): o helper passa a língua na URL (`lang=en`) e, quando ela muda, por
-  // `set({lang})`. O "See more"/"See less", a pergunta, os dois × e o VoiceOver saem em inglês; a troca volta ao pt
+  // `set({lang})`. O "See more"/"See less", a pergunta, o rótulo do gato e o VoiceOver saem em inglês; a troca volta ao pt
   // sem mexer no balão aberto.
   {
     const EN = "I read the three notes from yesterday's meeting. The deadline moved to April, and Ana takes the test " +
@@ -494,7 +494,7 @@ try {
     assert.equal((await stats(p)).lang, "pt");
     await ctx.close();
   }
-  report.checks.push("English (lang=en): See more/See less, the question, the bubble ×, the cat's label and the VoiceOver line in English, no pt text on the page; set({lang}) switches back to pt with the bubble still open");
+  report.checks.push("English (lang=en): See more/See less, the question, the cat's label and the VoiceOver line in English, no pt text on the page; set({lang}) switches back to pt with the bubble still open");
 
   // A folha em WebP: cada print sobre um fundo de mesa, como por cima de outro app.
   const sheet = await browser.newPage({ deviceScaleFactor: 1, viewport: { width: 1480, height: 900 } });
