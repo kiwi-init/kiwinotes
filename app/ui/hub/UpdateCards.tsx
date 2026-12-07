@@ -66,6 +66,8 @@ function useLookPending(): [string | null, (v: string | null) => void] {
 function useCheckUpdates(): boolean {
   const [on, setOn] = useState(true);
   useEffect(() => {
+    // Fora do app (o Vite dos roteiros) não há engine, e o `invoke` lança na hora: o hub segue, sem cartão nenhum.
+    if (!has("settings.get")) return;
     let alive = true;
     let heard = false;
     const off = api.settings.onChanged((s) => {
