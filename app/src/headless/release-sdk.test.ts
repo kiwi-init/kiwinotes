@@ -12,6 +12,9 @@ import { tempDir } from "../../test/tmp.ts";
 const appDir = path.resolve(import.meta.dirname, "..", "..");
 const root = path.resolve(appDir, "..");
 const mac = process.platform === "darwin";
+// O 1º `xcrun` de um runner frio passa dos 5 s do bun (release da v2026.12.6, #5133): o `beforeAll` que compila tem
+// um teto próprio. Aqui, quente, leva ~1 s.
+const XCRUN_FRIO_MS = 60_000;
 
 describe("o SDK do release (spec #2980)", () => {
   test("native/release-sdk.txt tem uma versão de SDK", () => {
@@ -44,7 +47,7 @@ describe.skipIf(!mac)("a cópia remarcada (spec #2980)", () => {
     expect(cc.status, cc.stderr).toBe(0);
     writeFileSync(sdkFile, `${SDK}\n`);
     minos = buildVersion(bin).minos!;
-  });
+  }, XCRUN_FRIO_MS);
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   test("ao lado do helper, com o SDK do arquivo, a mesma versão mínima, assinada e rodando", () => {
