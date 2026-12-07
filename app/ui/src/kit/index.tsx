@@ -37,13 +37,16 @@ declare global {
   }
 }
 
-/** Avisa o AppEngine que a UI subiu, depois do primeiro commit do React (não espera pintura: rAF para em janela oculta). */
-function Booted({ children }: { children: ReactNode }) {
+/**
+ * Avisa o AppEngine que a UI subiu, depois do primeiro commit do React (não espera pintura: rAF para em janela oculta).
+ * `banner`: a faixa "Nova aparência pronta"; o hub a troca pelo cartão dele (spec #5000), e as outras janelas a mantêm.
+ */
+function Booted({ children, banner }: { children: ReactNode; banner: boolean }) {
   useEffect(() => engineReady(), []);
   return (
     <>
       {children}
-      <UpdateReady />
+      {banner ? <UpdateReady /> : null}
     </>
   );
 }
@@ -84,8 +87,11 @@ export function UpdateReady() {
   );
 }
 
-/** Monta a janela em #root. */
-export function mount(node: ReactNode): void {
+/**
+ * Monta a janela em #root. `updateBanner: false` tira a faixa "Nova aparência pronta": o hub mostra a aparência nova
+ * nos cartões de atualização dele (spec #5000, T5005).
+ */
+export function mount(node: ReactNode, { updateBanner = true }: { updateBanner?: boolean } = {}): void {
   const root = document.getElementById("root");
   if (!root) throw new Error("no #root");
   // A Aparência antes do primeiro render: a janela já pinta no tema escolhido (T2503). Espera o engine no máximo
@@ -93,7 +99,7 @@ export function mount(node: ReactNode): void {
   startScrollbars();
   // A língua (spec #28171) vai junto: a primeira tela já sai nela.
   const appearance = Promise.race([Promise.all([startAppearance(), startLocale()]), new Promise<void>((r) => setTimeout(r, 300))]);
-  void appearance.then(() => createRoot(root).render(<Booted>{node}</Booted>));
+  void appearance.then(() => createRoot(root).render(<Booted banner={updateBanner}>{node}</Booted>));
 }
 
 // ---------------------------------------------------------------- Window

@@ -321,4 +321,13 @@ export const ptHub = {
   "uiUpdate.ready": "Nova aparência pronta",
   "uiUpdate.reload": "Recarregar",
   "uiUpdate.later": "Depois",
+  // Os cartões de atualização do hub (spec #5000, T5005); a aparência nova usa o `uiUpdate.ready`.
+  "updateCards.label": "Atualizações",
+  "updateCards.switch": "Trocar",
+  "updateCards.downloading": "Baixando o Kiwi Notes {version}",
+  "updateCards.ready": "Kiwi Notes {version} está pronto",
+  "updateCards.restart": "Reiniciar",
+  "updateCards.restarting": "Reiniciando…",
+  "updateCards.failed": "Não deu para instalar o Kiwi Notes {version}",
+  "updateCards.why": "Ver por quê",
 } as const;

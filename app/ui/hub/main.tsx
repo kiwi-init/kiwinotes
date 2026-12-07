@@ -11,6 +11,7 @@ import { tabsClip, tabsFade, tabsScrollToShow } from "./tabs-fit.ts";
 import { KiwiCat, useAgentCat } from "./KiwiCat";
 import { Onboarding } from "./onboarding/Onboarding.tsx";
 import { Welcome } from "./onboarding/Welcome.tsx";
+import { UpdateCards } from "./UpdateCards.tsx";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -386,6 +387,8 @@ function Hub() {
         {/* A pergunta na dúvida do guardrail (spec #9873): por cima das seções, em qualquer aba. */}
         <DoubtCard />
         <KiwiCat status={agentStatus} settings={settings} atHome={section === "home"} />
+        {/* Os cartões de atualização (spec #5000): no canto de baixo à esquerda, longe do Kiwi, em toda aba. */}
+        <UpdateCards onAbout={() => openSettings("about")} />
         {/* O onboarding do agente (spec #11955): por cima de tudo, na primeira vez que o agente liga. */}
         <Onboarding />
         {firstRun === "open" && settings ? <Welcome settings={settings} onClosed={() => setFirstRun("closed")} /> : null}
@@ -414,4 +417,5 @@ function Hub() {
   );
 }
 
-mount(<Hub />);
+// A aparência nova sai no cartão do hub, e não na faixa das outras janelas (spec #5000).
+mount(<Hub />, { updateBanner: false });

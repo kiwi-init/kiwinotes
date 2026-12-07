@@ -360,10 +360,16 @@ export class AppUpdates {
     return this.state;
   }
 
-  /** A última checagem que terminou, ou null antes da 1ª, com a mensagem na língua pedida. */
+  /**
+   * A última checagem que terminou, ou null antes da 1ª, com a mensagem na língua pedida. O erro de uma versão nova (a
+   * recusada, o download que falhou, a troca que voltou: a mensagem dela leva a `version`) diz qual (T5005): o hub
+   * mostra o cartão só desse erro, e não do da checagem.
+   */
   lastCheck(locale: Locale = "pt"): LastCheck | null {
     const l = this.last;
-    return l?.result === "error" ? { ...l, message: updateMessageText(l.message, locale) } : l;
+    if (l?.result !== "error") return l;
+    const version = l.message.params?.version;
+    return { ...l, message: updateMessageText(l.message, locale), ...(typeof version === "string" && version ? { version } : {}) };
   }
 
   private finish(result: LastCheck["result"], extra: { version?: string; message?: UpdateMessage } = {}): UpdateState {
