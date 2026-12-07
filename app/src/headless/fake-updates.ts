@@ -1,7 +1,8 @@
 // O atualizador de mentira do headless (T17098, spec #16837): `KIWI_FAKE_UPDATES` é o `UpdatesView` em JSON que o
 // `app.about` mostra, para os prints e os roteiros de cada estado da faixa do Sobre. Nada vai à rede: o "Verificar"
 // devolve o mesmo estado, e o "Atualizar e reiniciar" só passa a `applying` (não fecha nem troca nada). Cada mudança vai
-// ao `onChange` (o headless a manda no `updates.status`, como o app manda ao hub: os cartões, T5005).
+// ao `onChange` (o headless a manda no `updates.status`, como o app manda ao hub: os cartões, T5005). O "Buscar
+// atualizações" desligado segue o app: só o parado e o procurando vão a `off`.
 
 import type { CapabilityDeps } from "../bun/ui-capabilities.ts";
 import { type AppAbout, UPDATES_OFF_BY_SETTING, type UpdatesView } from "../shared/ui-contract.ts";
@@ -24,7 +25,8 @@ export function fakeAbout(raw: string, onChange: (v: UpdatesView) => void = () =
     view: () => view,
     check: async () => view,
     checkUpdatesChanged: (on) => {
-      if (!on && !before) [before, view] = [view, { state: "off", reason: UPDATES_OFF_BY_SETTING, lastCheck: view.lastCheck }];
+      // Como o `AppUpdates.settingChanged`: só o parado e o procurando vão a `off`; uma versão baixando ou já baixada segue.
+      if (!on && !before && (view.state === "idle" || view.state === "checking")) [before, view] = [view, { state: "off", reason: UPDATES_OFF_BY_SETTING, lastCheck: view.lastCheck }];
       else if (on && before) [view, before] = [before, null];
       else return;
       onChange(view);

@@ -219,6 +219,7 @@ try {
     if (want("erro")) await failed();
     if (want("desligado")) await off();
     if (want("ingles")) await english();
+    if (want("fim")) await endOfLists();
   }
 } catch (e) {
   problems.push(String((e as Error).stack ?? e));
@@ -280,6 +281,8 @@ async function downloading() {
   await step("o balão pequeno e o do [Ver mais] ficam por cima, sem tocar nos cartões", async () => {
     await p.locator(".kn-tab[data-section=notes]").click();
     await p.waitForFunction(() => !document.querySelector<HTMLElement>(".kn-hub")?.dataset.catAt);
+    // O vidro de CSS do hub, como o app liga quando o helper diz que ele vale (`app.glass`): o print sai como no app.
+    await p.evaluate(() => document.querySelector<HTMLElement>(".kn-hub")!.setAttribute("data-glass", "true"));
     await peekKiwi(p);
     await invoke("agent.ask", { text: `/diga ${LONGA}` });
     const small = '.kn-bubble-slot:not([data-phase="exit"]) > .kn-bubble[data-answer]';
@@ -328,6 +331,90 @@ async function downloading() {
     }
     await closeAll();
   });
+}
+
+/**
+ * Rola até o fim toda área que rola (a aba à vista e o que abre por cima, como a árvore das Notas) e devolve os itens
+ * que dá para clicar cuja caixa toca a dos cartões, com a área que rola de cada um. A caixa inteira, e não só o centro:
+ * um tema com o centro logo acima dos cartões ainda fica com a metade de baixo tampada.
+ */
+function coveredAtEnd(p: Page) {
+  return p.evaluate(async () => {
+    const cards = document.querySelector(".kn-update-cards");
+    if (!cards) return [];
+    const c = cards.getBoundingClientRect();
+    const visible = (e: Element) => !e.closest("[hidden]") && !cards.contains(e);
+    const scrollers = [...document.querySelectorAll<HTMLElement>("*")].filter((e) => {
+      const o = getComputedStyle(e).overflowY;
+      return visible(e) && (o === "auto" || o === "scroll") && e.scrollHeight > e.clientHeight + 1;
+    });
+    for (const e of scrollers) e.scrollTop = e.scrollHeight;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const items = [...document.querySelectorAll<HTMLElement>('button, a[href], input, textarea, select, [role="button"], [role="treeitem"], [role="option"], [role="row"], [role="link"], [role="radio"], [role="checkbox"], [role="switch"], [role="menuitem"], [tabindex="0"]')];
+    const out: string[] = [];
+    for (const it of items) {
+      if (!visible(it)) continue;
+      const r = it.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2 || getComputedStyle(it).visibility === "hidden") continue;
+      if (!(r.x < c.right && c.x < r.right && r.y < c.bottom && c.y < r.bottom)) continue;
+      // Fora da tela de verdade (recortado pela área que rola), não conta.
+      const sc = scrollers.find((e) => e.contains(it));
+      if (sc) {
+        const v = sc.getBoundingClientRect();
+        if (r.bottom <= v.top || r.top >= v.bottom) continue;
+      }
+      const name = (it.getAttribute("aria-label") || it.textContent || "").trim().replace(/\s+/g, " ").slice(0, 40);
+      out.push(`${it.tagName.toLowerCase()}.${[...it.classList].join(".")} "${name}" (rola em: ${sc ? sc.tagName.toLowerCase() + "." + [...sc.classList].join(".") : "nada"})`);
+    }
+    if ((window as any).__debugScrollers) {
+      for (const e of document.querySelectorAll<HTMLElement>("*")) {
+        const o = getComputedStyle(e).overflowY;
+        const r = e.getBoundingClientRect();
+        if (visible(e) && (o === "auto" || o === "scroll") && r.x < c.right && c.x < r.right && r.y < c.bottom && c.y < r.bottom)
+          out.push(`SCROLLER ${e.tagName.toLowerCase()}.${[...e.classList].join(".")} pb=${getComputedStyle(e).paddingBottom} ${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)} over=${e.scrollHeight > e.clientHeight + 1}`);
+      }
+    }
+    return out;
+  });
+}
+
+async function endOfLists() {
+  await start({ updates: READY, ui: LOOK });
+  // As listas longas: 40 notas inventadas, em duas pastas.
+  for (let i = 1; i <= 40; i++) await invoke("notes.create", { folder: i % 2 ? "Receitas" : "Viagens", title: `Exemplo ${i}`, content: `# Exemplo ${i}\n\nTexto de exemplo.\n` });
+  const { page: p } = await hub("light");
+  await p.waitForSelector(card("ready"), { timeout: 10000 });
+  if (process.env.DEBUG_SCROLLERS) await p.evaluate(() => ((window as any).__debugScrollers = true));
+  await step("no fim de cada lista, nada que dá para clicar fica embaixo dos cartões (as abas, as Notas com a barra lateral e Ajustes › Aparência)", async () => {
+    const found: string[] = [];
+    for (const tab of TABS) {
+      await p.locator(`.kn-tab[data-section=${tab}]`).click();
+      await settle(p);
+      await Bun.sleep(400);
+      for (const c of await coveredAtEnd(p)) found.push(`${tab}: ${c}`);
+      if (tab === "settings") {
+        for (const topic of ["appearance", "agent", "about"]) {
+          await p.locator(`.kn-prefs-item[data-topic=${topic}]`).click();
+          await settle(p);
+          await Bun.sleep(400);
+          for (const c of await coveredAtEnd(p)) found.push(`settings/${topic}: ${c}`);
+          if (topic === "appearance") await p.screenshot({ path: join(out, "10-fim-aparencia.png") });
+        }
+      }
+      if (tab === "notes") {
+        // A árvore das Notas, aberta pela pasta no canto de cima à esquerda, com a lista longa.
+        await p.locator('.kn-hub-pane[data-section="notes"] .kn-crumb, .kn-hub-start button').first().click();
+        await p.waitForSelector('[role="tree"], .kn-tree', { timeout: 5000 }).catch(() => {});
+        await settle(p);
+        for (const c of await coveredAtEnd(p)) found.push(`notes/árvore: ${c}`);
+        await p.screenshot({ path: join(out, "10-fim-notas.png") });
+        await p.keyboard.press("Escape");
+      }
+    }
+    for (const f of found) console.log(`        tampado: ${f}`);
+    assert.equal(found.filter((f) => !f.includes("SCROLLER")).length, 0, `${found.length} itens embaixo dos cartões no fim da rolagem`);
+  });
+  await closeAll();
 }
 
 async function ready() {
@@ -402,16 +489,33 @@ async function off() {
   });
   await closeAll();
   await start({ updates: READY, ui: LOOK });
-  await step("Buscar atualizações desligado em Ajustes: os cartões saem na hora, e voltam ao ligar", async () => {
+  await step("Buscar atualizações desligado em Ajustes, com a versão já baixada: o app a segue `ready` (o menu e o Sobre), e os cartões saem na hora; voltam ao ligar", async () => {
     const { page: p } = await hub("light");
     await p.waitForSelector(card("ready"), { timeout: 10000 });
     assert.deepEqual((await cardsNow(p)).map((c) => c.kind), ["look", "ready"]);
+    assert.equal(await p.locator(".kn-hub[data-update-cards]").count(), 1, "com os cartões, o espaço no fim das listas");
     await invoke("settings.set", { checkUpdates: false });
     await p.waitForSelector(CARDS, { state: "detached", timeout: 5000 });
+    assert.equal(await p.locator(".kn-hub[data-update-cards]").count(), 0, "sem os cartões, o espaço sai");
+    // O que o hub recebe segue `ready` (T25110): quem tira os cartões é o interruptor, e não o estado.
+    assert.equal((await invoke("app.about")).updates.state, "ready");
     await invoke("settings.set", { checkUpdates: true });
     await p.waitForSelector(card("ready"), { timeout: 5000 });
     assert.deepEqual((await cardsNow(p)).map((c) => c.kind), ["look", "ready"]);
   });
+  await closeAll();
+  await start({ updates: REFUSED });
+  await step("Buscar atualizações desligado em Ajustes, com o erro de uma versão nova: o cartão sai e volta", async () => {
+    const { page: p } = await hub("light");
+    await p.waitForSelector(card("error"), { timeout: 10000 });
+    await invoke("settings.set", { checkUpdates: false });
+    await p.waitForSelector(CARDS, { state: "detached", timeout: 5000 });
+    assert.equal((await invoke("app.about")).updates.state, "off");
+    await invoke("settings.set", { checkUpdates: true });
+    await p.waitForSelector(card("error"), { timeout: 5000 });
+  });
+  await closeAll();
+  await start({ updates: READY, ui: LOOK });
   await step("nas outras janelas (Notas, Ajustes), a faixa \"Nova aparência pronta\" continua", async () => {
     for (const window of ["notes", "settings"] as const) {
       const h = await openWindow(browser, ctx, { window, scale: 1, theme: "light", width: 900, height: 640, motion: false, browser: "webkit", query: {} });

@@ -626,6 +626,12 @@
   pointer-events: none;
 }
 .kn-update-cards > ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+/* O fim das listas sobe acima dos cartões (a altura deles vem do `UpdateCards`, mais o canto de 12 e uma folga de 12):
+   as áreas que rolam no canto deles ganham o espaço embaixo, só enquanto há cartão. A Início rola no próprio painel; a
+   árvore das Notas, as janelas do kit (Reuniões, Ditado), a grade do Calendário e as duas colunas dos Ajustes, em si. */
+.kn-hub[data-update-cards] :is(.kn-hub-pane[data-section="home"], .kn-side, .kn-hub-pane .kn-content, .kn-cal-scroll, .kn-prefs-panel, .kn-prefs-side) {
+  padding-bottom: calc(var(--kn-update-cards-h, 0px) + 24px);
+}
 .kn-update-card {
   display: flex;
   flex-wrap: wrap;

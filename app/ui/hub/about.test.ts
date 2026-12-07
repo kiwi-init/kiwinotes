@@ -158,16 +158,23 @@ describe("o atualizador de mentira do headless (KIWI_FAKE_UPDATES, T17098)", () 
   test("cada mudança sai no onChange, como o updates.status do app (os cartões do hub, T5005)", async () => {
     const { fakeAbout } = await import("../../src/headless/fake-updates.ts");
     const seen: UpdatesView[] = [];
-    const about = fakeAbout('{"state":"ready","version":"2026.11.3"}', (v) => seen.push(v));
-    await about.check();
+    const idle = fakeAbout('{"state":"idle"}', (v) => seen.push(v));
+    await idle.check();
     expect(seen).toEqual([]);
-    about.checkUpdatesChanged!(false);
-    about.checkUpdatesChanged!(false);
-    about.checkUpdatesChanged!(true);
-    expect(seen.map((v) => v.state)).toEqual(["off", "ready"]);
-    await about.apply();
-    await about.apply();
-    expect(seen.map((v) => v.state)).toEqual(["off", "ready", "applying"]);
+    idle.checkUpdatesChanged!(false);
+    idle.checkUpdatesChanged!(false);
+    idle.checkUpdatesChanged!(true);
+    expect(seen.map((v) => v.state)).toEqual(["off", "idle"]);
+    // Como o `AppUpdates.settingChanged` (T25110): uma versão já baixada segue `ready` com o Buscar desligado.
+    const shown: UpdatesView[] = [];
+    const ready = fakeAbout('{"state":"ready","version":"2026.11.3"}', (v) => shown.push(v));
+    ready.checkUpdatesChanged!(false);
+    expect(ready.view().state).toBe("ready");
+    expect(shown).toEqual([]);
+    ready.checkUpdatesChanged!(true);
+    await ready.apply();
+    await ready.apply();
+    expect(shown.map((v) => v.state)).toEqual(["applying"]);
   });
 });
 

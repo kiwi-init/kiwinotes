@@ -61,6 +61,11 @@ describe("quais cartões aparecem", () => {
     const off: UpdatesView = { state: "off", reason: UPDATES_OFF_BY_SETTING, lastCheck: { at, result: "error", message: "x", version: "2026.12.6" } };
     expect(updateCards(off, "2026.12.7")).toEqual([]);
     expect(updateCards({ state: "off", reason: "KIWI_DEBUG=1", lastCheck: null }, "2026.12.7")).toEqual([]);
+    // O Buscar desligado com uma versão já baixada: o app a segue `ready` (o menu e o Sobre), e o hub não mostra nada.
+    const ready: UpdatesView = { state: "ready", version: "2026.12.6", lastCheck: null };
+    expect(updateCards(ready, "2026.12.7", null, false)).toEqual([]);
+    expect(updateCards({ state: "idle", lastCheck: { at, result: "error", message: "x", version: "2026.12.6" } }, null, null, false)).toEqual([]);
+    expect(updateCards(ready, null, null, true).map((c) => c.kind)).toEqual(["ready"]);
   });
 });
 

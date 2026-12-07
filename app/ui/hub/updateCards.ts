@@ -4,7 +4,8 @@
 // - a aparência nova: a UI que o canal baixou e conferiu (`ui.status`/`ui.updateReady`), com o [Trocar] (o `ui.reload`);
 // - a versão nova do app (`updates.status`): baixando com o %, pronta com o [Reiniciar] (o `updates.apply`), ou o erro de
 //   uma versão nova, que leva ao Sobre.
-// Com as atualizações desligadas (`off`: em Ajustes ou no build sem atualizador), nenhum cartão.
+// Com as atualizações desligadas, nenhum cartão: no build sem atualizador (`off`) e com o "Buscar atualizações" desligado
+// em Ajustes, que vale também para uma versão já baixada (o app a segue `ready` para o menu e o Sobre, T25110).
 
 import type { UpdatesView } from "../../src/shared/ui-contract.ts";
 import { downloadProgress } from "./aboutText.ts";
@@ -18,10 +19,10 @@ export type UpdateCard =
 /**
  * Os cartões na ordem da pilha: a aparência primeiro, depois o app. `view` null é antes da 1ª resposta (nada do app);
  * `look`, a UI nova que espera (ou null). `lastReady` é a versão do último `ready` visto: o `applying` não diz a versão,
- * e o cartão segue com ela enquanto o app fecha.
+ * e o cartão segue com ela enquanto o app fecha. `checkUpdates`: o "Buscar atualizações" de Ajustes (false, nenhum).
  */
-export function updateCards(view: UpdatesView | null, look: string | null, lastReady: string | null = null): UpdateCard[] {
-  if (view?.state === "off") return [];
+export function updateCards(view: UpdatesView | null, look: string | null, lastReady: string | null = null, checkUpdates = true): UpdateCard[] {
+  if (!checkUpdates || view?.state === "off") return [];
   const cards: UpdateCard[] = [];
   if (look) cards.push({ kind: "look", version: look });
   const app = view ? appCard(view, lastReady) : null;

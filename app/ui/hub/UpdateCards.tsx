@@ -2,7 +2,7 @@
 // à esquerda, longe do Kiwi e do balão (do outro lado), iguais em toda aba, e só somem quando o estado muda. Cada um é
 // uma linha de texto com o botão à direita. A conta de quais cartões aparecem fica no `updateCards.ts`.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { formatNumber } from "../../src/shared/i18n/index.ts";
 import type { UpdatesView } from "../../src/shared/ui-contract.ts";
@@ -59,16 +59,67 @@ function useLookPending(): [string | null, (v: string | null) => void] {
   return [pending, setPending];
 }
 
+/**
+ * O "Buscar atualizações" de Ajustes (T25110): desligado, nenhum cartão, também com uma versão já baixada (o app a segue
+ * `ready` para o menu e o Sobre). Sem a resposta, ligado, como o padrão.
+ */
+function useCheckUpdates(): boolean {
+  const [on, setOn] = useState(true);
+  useEffect(() => {
+    let alive = true;
+    let heard = false;
+    const off = api.settings.onChanged((s) => {
+      heard = true;
+      if (alive) setOn(s.checkUpdates !== false);
+    });
+    api.settings.get().then(
+      (s) => alive && !heard && setOn(s.checkUpdates !== false),
+      () => {},
+    );
+    return () => {
+      alive = false;
+      off();
+    };
+  }, []);
+  return on;
+}
+
+/**
+ * O espaço dos cartões no fim das listas: com eles à vista, a altura deles vai ao `.kn-hub` (`--kn-update-cards-h` e o
+ * `data-update-cards`), e o hub.css a soma ao fim das áreas que rolam. Assim o último item de uma lista sobe acima dos
+ * cartões e dá para clicar.
+ */
+function useReserve() {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const hub = el?.closest<HTMLElement>(".kn-hub");
+    if (!el || !hub) return;
+    const place = () => hub.style.setProperty("--kn-update-cards-h", `${Math.ceil(el.getBoundingClientRect().height)}px`);
+    place();
+    hub.dataset.updateCards = "true";
+    const ro = new ResizeObserver(place);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      delete hub.dataset.updateCards;
+      hub.style.removeProperty("--kn-update-cards-h");
+    };
+  }, [el]);
+  return setEl;
+}
+
 export function UpdateCards({ onAbout }: { onAbout: () => void }) {
   const { t } = useT();
   const [view, setView] = useUpdatesView();
   const [look, setLook] = useLookPending();
+  const checkUpdates = useCheckUpdates();
   // O `applying` não diz a versão: o cartão "pronta" fica com a do último `ready`, com o "Reiniciando…".
   const lastReady = useRef<string | null>(null);
   if (view?.state === "ready") lastReady.current = view.version;
   const [busy, setBusy] = useState<"look" | "restart" | null>(null);
+  const reserve = useReserve();
 
-  const cards = updateCards(view, look, lastReady.current);
+  const cards = updateCards(view, look, lastReady.current, checkUpdates);
   if (!cards.length) return null;
 
   const switchLook = () => {
@@ -83,7 +134,7 @@ export function UpdateCards({ onAbout }: { onAbout: () => void }) {
   };
 
   return (
-    <section className="kn-update-cards" aria-label={t("updateCards.label")}>
+    <section className="kn-update-cards" aria-label={t("updateCards.label")} ref={reserve}>
       <ul role="status">
         {cards.map((c) => (
           <Card key={cardKey(c)} card={c} busy={busy} onSwitch={switchLook} onRestart={restart} onAbout={onAbout} />
