@@ -424,7 +424,9 @@ export type { NoteModel };
 // 1.130.0 (T2441, spec #1957): o Kiwi na ilha. A `island.kiwi` nas settings, `grow` (de fábrica: a conversa cresce dentro
 //   da ilha) ou `cat` (o gato sai de trás dela), e o `settings.set {island: {kiwi}}`. Com o agente ligado, o atalho Kiwi
 //   da ilha abre o campo nela, em vez da Início. Só acréscimo.
-export const UI_CONTRACT_VERSION = "1.130.0";
+// 1.131.0 (T5005, spec #5000): o `version` no `lastCheck` de erro do `UpdatesView`, quando o erro é de uma versão nova
+//   (recusada na conferência, o download que falhou ou a troca que voltou), para o cartão do hub. Só acréscimo.
+export const UI_CONTRACT_VERSION = "1.131.0";
 
 /** A voz do Kiwi pelo ElevenLabs nos Ajustes (T31628): só se há chave, nunca ela. */
 export interface ElevenLabsStatus {
@@ -1904,7 +1906,11 @@ export type AppChannel = "stable" | "dev";
 export type UpdatesLastCheck =
   | { at: string; result: "latest" }
   | { at: string; result: "available"; version: string }
-  | { at: string; result: "error"; message: string };
+  /**
+   * `version` (1.131.0, T5005): a versão nova que não entrou (recusada na conferência, o download que falhou ou a troca
+   * que voltou). Sem ela, o erro é da checagem (sem internet, o servidor), e o hub não mostra cartão.
+   */
+  | { at: string; result: "error"; message: string; version?: string };
 
 /** O estado das atualizações, como a seção Sobre mostra (T2386). */
 export type UpdatesView = { lastCheck: UpdatesLastCheck | null } & (

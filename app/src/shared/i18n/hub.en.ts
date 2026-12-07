@@ -322,4 +322,13 @@ export const enHub: { readonly [K in keyof typeof ptHub]: Entry } = {
   "uiUpdate.ready": "New look ready",
   "uiUpdate.reload": "Reload",
   "uiUpdate.later": "Later",
+  // The hub's update cards (spec #5000, T5005); the new look uses `uiUpdate.ready`.
+  "updateCards.label": "Updates",
+  "updateCards.switch": "Switch",
+  "updateCards.downloading": "Downloading Kiwi Notes {version}",
+  "updateCards.ready": "Kiwi Notes {version} is ready",
+  "updateCards.restart": "Restart",
+  "updateCards.restarting": "Restarting…",
+  "updateCards.failed": "Couldn't install Kiwi Notes {version}",
+  "updateCards.why": "See why",
 };

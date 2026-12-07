@@ -454,7 +454,7 @@ describe("a última checagem, para a seção Sobre (T2386)", () => {
         verify: () => "not signed by the Kiwi Init Developer ID",
       });
       await refused.check();
-      expect(refused.lastCheck()).toEqual({ at, result: "error", message: "A 0.2.0 foi recusada: a assinatura não confere." });
+      expect(refused.lastCheck()).toEqual({ at, result: "error", message: "A 0.2.0 foi recusada: a assinatura não confere.", version: "0.2.0" });
       expect(refused.status().kind).toBe("idle");
 
       const download = new AppUpdates({
@@ -463,7 +463,7 @@ describe("a última checagem, para a seção Sobre (T2386)", () => {
         log: () => {},
       });
       await download.check();
-      expect(download.lastCheck()).toMatchObject({ result: "error", message: "O download da 0.2.0 falhou. Tente de novo." });
+      expect(download.lastCheck()).toEqual({ at, result: "error", message: "O download da 0.2.0 falhou. Tente de novo.", version: "0.2.0" });
     }));
 
   test("uma exceção da rede também vira erro dito, e não trava", () =>
@@ -538,7 +538,7 @@ describe("a última checagem, para a seção Sobre (T2386)", () => {
       expect(u.lastCheck()).toBeNull();
       onStatus!({ status: "error" });
       await Bun.sleep(5);
-      expect(u.lastCheck()).toEqual({ at, result: "error", message: "A 0.2.0 foi baixada, mas não deu para trocar o app. Tente de novo; se continuar, instale pelo .dmg do release." });
+      expect(u.lastCheck()).toEqual({ at, result: "error", message: "A 0.2.0 foi baixada, mas não deu para trocar o app. Tente de novo; se continuar, instale pelo .dmg do release.", version: "0.2.0" });
       expect(views).toEqual(["error"]); // o hub aberto ficou sabendo
       onStatus!({ status: "error" }); // uma vez só
       await Bun.sleep(5);

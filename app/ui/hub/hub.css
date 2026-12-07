@@ -611,3 +611,67 @@
    Quando o emote sai e o balão segue não visto, ela acende. */
 .kn-hub[data-bubble-unseen="true"]:not(:has(> .kn-kiwicat[data-emote-shown="true"])) > .kn-kiwicat-mark { opacity: 1; transform: none; }
 @media (prefers-reduced-motion: reduce) { .kn-bubble-shell:not(.kn-cat-ask), .kn-kiwicat-mark { transition: none; } }
+
+/* Os cartões de atualização (spec #5000, T5005), no desenho do `.side-card` do Channels e nas cores do tema: no canto de
+   baixo à esquerda, o oposto do Kiwi (embaixo à direita, com o balão abrindo para a esquerda e para cima dele), iguais em
+   toda aba. Ficam abaixo do Kiwi (6) e dos balões (7 e 8): numa janela estreita, o balão passa por cima, nunca o cartão.
+   Por cima do onboarding e da boas-vindas, não. Só os cartões recebem clique; o canto em volta deixa passar. */
+.kn-update-cards {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 5;
+  width: min(300px, calc(100% - 24px - 120px));
+  pointer-events: none;
+}
+.kn-update-cards > ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.kn-update-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 8px 8px 8px 12px;
+  border-radius: var(--r-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+  color: var(--text);
+  font-size: var(--t-ui);
+  pointer-events: auto;
+  animation: rise var(--slow) var(--ease);
+}
+.kn-update-card-text { flex: 1 1 auto; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; text-wrap: pretty; }
+.kn-update-card-pct { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.kn-update-card[data-kind="error"] .kn-update-card-text { color: var(--danger); }
+.kn-update-card .kn-button { flex: none; height: 24px; padding: 0 10px; font-size: var(--text-sm); }
+/* A barra fina do download, numa linha só dela embaixo do texto. Sem os bytes, ela anda de um lado ao outro. */
+.kn-update-card-bar {
+  position: relative;
+  flex: 1 0 100%;
+  display: block;
+  block-size: 3px;
+  margin-inline-end: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  overflow: hidden;
+}
+.kn-update-card-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: inline-size var(--slow) var(--ease);
+}
+.kn-update-card-bar[data-indeterminate] > .kn-update-card-fill { inline-size: 35%; animation: kn-update-card-slide 1.4s ease-in-out infinite; }
+@keyframes kn-update-card-slide {
+  from { left: -35%; }
+  to { left: 100%; }
+}
+/* O Reduzir movimento do macOS e o Movimento Reduzido do app: o cartão entra parado, e a barra sem os bytes fica cheia e
+   clara (o 0,01 ms do base.css com o `infinite` do app piscaria). */
+@media (prefers-reduced-motion: reduce) {
+  .kn-update-card { animation: none; }
+  .kn-update-card-bar[data-indeterminate] > .kn-update-card-fill { left: 0; inline-size: 100%; opacity: 0.35; animation: none; }
+}
+:root[data-motion="reduced"] .kn-update-card { animation: none; }
+:root[data-motion="reduced"] .kn-update-card-bar[data-indeterminate] > .kn-update-card-fill { left: 0; inline-size: 100%; opacity: 0.35; animation: none; }

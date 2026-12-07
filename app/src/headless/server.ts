@@ -189,8 +189,11 @@ export async function startHeadless(o: HeadlessOptions): Promise<{ stop(): Promi
   let fakeClipboard = "";
   let catOverlay: import("../bun/cat-overlay.ts").AttachedCatOverlay | undefined;
   let agentVoice: import("../bun/agent-voice.ts").AttachedAgentVoice | undefined;
-  // O Sobre com um estado de atualização de mentira (T17098): `KIWI_FAKE_UPDATES` é o UpdatesView em JSON.
-  const about = process.env.KIWI_FAKE_UPDATES ? (await import("./fake-updates.ts")).fakeAbout(process.env.KIWI_FAKE_UPDATES) : undefined;
+  // O Sobre com um estado de atualização de mentira (T17098): `KIWI_FAKE_UPDATES` é o UpdatesView em JSON. Cada mudança
+  // sai no `updates.status`, como o `AppUpdates.onChange` do app manda ao hub (os cartões, T5005).
+  const about = process.env.KIWI_FAKE_UPDATES
+    ? (await import("./fake-updates.ts")).fakeAbout(process.env.KIWI_FAKE_UPDATES, (v) => event("updates.status", v))
+    : undefined;
   // O passo da primeira abertura (T20796): `KIWI_FAKE_SETUP` é o estado de mentira; com o helper, o estado dele, mas o
   // botão nunca pede ao macOS no headless (nenhum diálogo na tela de ninguém).
   const setup: CapabilityDeps["setup"] = process.env.KIWI_FAKE_SETUP

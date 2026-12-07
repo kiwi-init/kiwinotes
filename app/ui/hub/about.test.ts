@@ -154,6 +154,21 @@ describe("o atualizador de mentira do headless (KIWI_FAKE_UPDATES, T17098)", () 
     expect(await about.check()).toMatchObject({ state: "ready" });
     expect(await about.apply()).toEqual({ state: "applying", lastCheck: null });
   });
+
+  test("cada mudança sai no onChange, como o updates.status do app (os cartões do hub, T5005)", async () => {
+    const { fakeAbout } = await import("../../src/headless/fake-updates.ts");
+    const seen: UpdatesView[] = [];
+    const about = fakeAbout('{"state":"ready","version":"2026.11.3"}', (v) => seen.push(v));
+    await about.check();
+    expect(seen).toEqual([]);
+    about.checkUpdatesChanged!(false);
+    about.checkUpdatesChanged!(false);
+    about.checkUpdatesChanged!(true);
+    expect(seen.map((v) => v.state)).toEqual(["off", "ready"]);
+    await about.apply();
+    await about.apply();
+    expect(seen.map((v) => v.state)).toEqual(["off", "ready", "applying"]);
+  });
 });
 
 describe("Buscar atualizações (T25110)", () => {
