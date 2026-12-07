@@ -621,7 +621,8 @@
   left: 12px;
   bottom: 12px;
   z-index: 5;
-  width: min(300px, calc(100% - 24px - 120px));
+  /* Larga o bastante para o texto e o botão numa linha só (o erro é o mais longo); numa janela estreita, quebra. */
+  width: min(400px, calc(100% - 24px - 120px));
   pointer-events: none;
 }
 .kn-update-cards > ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
